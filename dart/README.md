@@ -11,8 +11,7 @@ in the app and the other way round.
 
 ```yaml
 dependencies:
-  uplink_sdk:
-    git: { url: https://github.com/UplinkMessenger/uplink-sdk, path: dart }
+  uplink_sdk: ^0.1.0
 ```
 
 ```dart

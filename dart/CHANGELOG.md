@@ -2,7 +2,7 @@
 
 ## 0.1.0
 
-Not published yet.
+The first version on pub.dev.
 
 - Spaces, their chat, roles and signed rosters, sealed end to end, as `PROTOCOL.md` at the top of the repository says.
 - The automod: held messages, approvals that cover what a message says, and the owner's rules.
