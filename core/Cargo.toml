@@ -1,6 +1,6 @@
 [package]
 name = "uplink-core"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 license = "MIT"
 description = "The Uplink protocol in Rust: identity, the relay's hub, spaces and their chat, sealed end to end."
@@ -23,6 +23,8 @@ serde_json = { version = "1", features = ["preserve_order"] }
 thiserror = "1"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "net"] }
 tokio-tungstenite = { version = "0.24", features = ["rustls-tls-webpki-roots"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+webpki-roots = "1"
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
 url = "2"
 regex = "1"

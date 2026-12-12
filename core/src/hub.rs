@@ -33,6 +33,23 @@ pub mod kind {
     pub const TO_ROOM_ONE: u8 = 0x09;
 }
 
+/// The TLS a `wss://` hub is reached over. Its cryptography is named here, as rustls has none of its own by default and
+/// stops the program when a build holds none, or two: what else a program is built with must not decide that.
+#[allow(deprecated)] // ring lacks post-quantum TLS; what is said is sealed end to end before TLS, and ring builds anywhere
+fn tls() -> Result<tokio_tungstenite::Connector, Error> {
+    let roots = rustls::RootCertStore {
+        roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
+    };
+    let config = rustls::ClientConfig::builder_with_provider(Arc::new(
+        rustls::crypto::ring::default_provider(),
+    ))
+    .with_safe_default_protocol_versions()
+    .map_err(|e| Error::Other(format!("tls: {e}")))?
+    .with_root_certificates(roots)
+    .with_no_client_auth();
+    Ok(tokio_tungstenite::Connector::Rustls(Arc::new(config)))
+}
+
 /// What the hub says, as it says it.
 #[derive(Clone, Debug)]
 pub enum HubEvent {
@@ -201,8 +218,13 @@ impl Hub {
         let mut config = tokio_tungstenite::tungstenite::protocol::WebSocketConfig::default();
         config.max_message_size = Some(MESSAGE_MOST);
         config.max_frame_size = Some(MESSAGE_MOST);
-        let (ws, _) =
-            tokio_tungstenite::connect_async_with_config(url, Some(config), false).await?;
+        let (ws, _) = tokio_tungstenite::connect_async_tls_with_config(
+            url,
+            Some(config),
+            false,
+            Some(tls()?),
+        )
+        .await?;
         let (mut sink, mut stream) = ws.split();
 
         // The hub speaks first, with a number made for this connection.

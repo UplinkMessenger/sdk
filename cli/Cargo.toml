@@ -1,6 +1,6 @@
 [package]
 name = "uplink-cli"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 license = "MIT"
 description = "uplink: make a space for your platform (its global chat, say) and run it from the command line or a server."
@@ -15,6 +15,6 @@ name = "uplink"
 path = "src/main.rs"
 
 [dependencies]
-uplink-core = { path = "../core", version = "0.1.0" }
+uplink-core = { path = "../core", version = "0.1.1" }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "signal"] }
 serde_json = { version = "1", features = ["preserve_order"] }
