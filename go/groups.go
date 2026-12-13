@@ -34,7 +34,7 @@ type Channel struct {
 	ID string
 	// Name is its name, 64 characters at most.
 	Name string
-	// Kind is what it is for: "chat" (anyone who may chat posts) or "posts" (only those who lead the group post); a
+	// Kind is what it is for: "chat" (anyone who may chat posts) or "posts" (only hosts of the group post); a
 	// kind a reader doesn't know is read as "posts".
 	Kind string
 	// Emoji is shown beside it; "" for none.

@@ -28,7 +28,7 @@ export const PROFILE_TOPIC_MOST = 32;
 export const PROFILE_REQUEST_KEYS_MOST = 8;
 const PLACE_MOST = 2_147_483_647;
 
-/** What a channel is for: anyone who may chat posts (`chat`), or only those who lead the group (`posts`, and any other). */
+/** What a channel is for: anyone who may chat posts (`chat`), or only hosts of the group (`posts`, and any other). */
 export type ChannelKind = 'chat' | 'posts' | (string & {});
 
 /** A channel of a group, as its list says it. */

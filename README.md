@@ -180,7 +180,7 @@ const group = Space.create('Book club', ownerKeys);                 // or Space.
 const chat = await SpaceChat.open(hub, group, 'Host');
 chat.setChannels([
   { id: 'general', name: 'General' },                                 // kind 'chat': anyone who may chat posts
-  { id: 'announcements', name: 'Announcements', kind: 'posts', emoji: '📣', place: 1 },  // only those who lead post
+  { id: 'announcements', name: 'Announcements', kind: 'posts', emoji: '📣', place: 1 },  // only hosts post
   { id: 'questions', name: 'Questions', kind: 'posts', noComments: true },  // comments off until a post's switch
 ]);
 chat.setProfile({ name: 'Book club', description: 'One book a month', topics: ['books'], links: [{ kind: 'web', url: 'https://club.example' }] });

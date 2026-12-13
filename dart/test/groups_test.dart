@@ -175,8 +175,8 @@ void main() {
       expect(mNews.group, same(m));
       expect(mNews.channels, isEmpty);
       expect(() => mNews.setChannels(const []), throwsStateError);
-      // In a channel for posts, only those who lead the group post; everyone comments.
-      await expectLater(mNews.send('my news'), _notAllowed('only those who lead the group post in this channel'));
+      // In a channel for posts, only hosts of the group post; everyone comments.
+      await expectLater(mNews.send('my news'), _notAllowed('only hosts of the group post in this channel'));
       final post = await oNews.send('Big news');
       await settle();
       final c = await mNews.send('Nice', thread: post.id);

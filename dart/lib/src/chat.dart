@@ -1138,7 +1138,7 @@ class SpaceChat {
     if (!_roster.can(_me, Perm.toWrite(inThread: thread != null))) {
       throw NotAllowed(_roster.can(_me, Perm.comment) ? "this space's roles let you comment, not post" : "this space's roles don't let you write");
     }
-    if (thread == null && !_mayPost(_me)) throw const NotAllowed('only those who lead the group post in this channel');
+    if (thread == null && !_mayPost(_me)) throw const NotAllowed('only hosts of the group post in this channel');
     if (post != null && !commentsOpen(post)) throw const NotAllowed('comments are turned off on this post');
     // What the automod would block isn't sent at all; what it would hold goes, and waits for a moderator.
     final draft = Message(id: '', from: _me, name: _name, text: t, at: 0, embeds: read);

@@ -16,7 +16,7 @@ import (
 // markKinds are what "marks" hands on: pin lists, comment switches, a group's channels and its profile.
 var markKinds = map[string]bool{"pins": true, "cmts": true, "group": true, "gprof": true}
 
-// mayPost says whether id may post here: one who may chat, and in a channel for posts, one who leads the group. Holds
+// mayPost says whether id may post here: one who may chat, and in a channel for posts, one who hosts the group. Holds
 // c.mu.
 func (c *SpaceChat) mayPost(id string) bool {
 	return c.roster.Can(id, PermChat) && (c.channel == nil || c.channel.Kind == "chat" || IsLeader(c.roster, id))

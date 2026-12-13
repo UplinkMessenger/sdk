@@ -233,8 +233,8 @@ func TestAGroupListsChannelsAndAProfileAndEachChannelGoesByTheGroupsRoster(t *te
 	if e, _ := mNews.Channel(); e.Name != "News" {
 		t.Fatal(e)
 	}
-	// In a channel for posts, only those who lead the group post; everyone comments.
-	if _, err := mNews.Send("my news"); err == nil || !strings.Contains(err.Error(), "only those who lead the group post") {
+	// In a channel for posts, only hosts of the group post; everyone comments.
+	if _, err := mNews.Send("my news"); err == nil || !strings.Contains(err.Error(), "only hosts of the group post") {
 		t.Fatal(err)
 	}
 	post := must[Message](t)(oNews.Send("Big news"))

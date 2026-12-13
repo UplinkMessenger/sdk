@@ -197,9 +197,9 @@ async fn a_group_lists_channels_and_a_profile_and_each_channel_goes_by_the_group
     let m_qa = m.open_channel("qa").await.unwrap();
     assert!(m.open_channel("nope").await.is_err());
     assert_eq!(m_news.channel().unwrap().name, "News");
-    // In a channel for posts, only those who lead the group post; everyone comments.
+    // In a channel for posts, only hosts of the group post; everyone comments.
     let err = m_news.send("my news").await.unwrap_err().to_string();
-    assert!(err.contains("only those who lead the group post"), "{err}");
+    assert!(err.contains("only hosts of the group post"), "{err}");
     let post = o_news.send("Big news").await.unwrap();
     settle().await;
     let opts = |thread: &str| SendOptions {

@@ -941,7 +941,7 @@ export class SpaceChat {
           : "not allowed: this space's roles don't let you write",
       );
     if (thread === null && !this.#mayPost(this.#me))
-      throw new Error('not allowed: only those who lead the group post in this channel');
+      throw new Error('not allowed: only hosts of the group post in this channel');
     if (thread !== null && !this.commentsOpen(thread)) throw new Error('not allowed: comments are turned off on this post');
     const draft: Message = { id: '', from: this.#me, name: this.#name, text: first(t, WORDS_MOST), at: 0, edited: null, replyTo: null, thread: null, parent: null, depth: 0, embeds, raw: {}, signed: true, packet: null, editPacket: null };
     // What the automod would block isn't sent at all; what it would hold goes, and waits for a moderator.
@@ -999,7 +999,7 @@ export class SpaceChat {
     return c ? { ...c } : null;
   }
 
-  /** Whether `id` may post here: one who may chat, and in a channel for posts, one who leads the group. */
+  /** Whether `id` may post here: one who may chat, and in a channel for posts, one who hosts the group. */
   #mayPost(id: string): boolean {
     if (!this.#roster.can(id, 'chat')) return false;
     const c = this.channel;

@@ -1506,7 +1506,7 @@ func (c *SpaceChat) SendWith(text string, o SendOptions) (Message, error) {
 	leads := o.Thread != "" || c.mayPost(c.me)
 	c.mu.Unlock()
 	if may && !leads {
-		return Message{}, ErrNotAllowed("only those who lead the group post in this channel")
+		return Message{}, ErrNotAllowed("only hosts of the group post in this channel")
 	}
 	if !may {
 		if comments {

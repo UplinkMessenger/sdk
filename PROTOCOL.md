@@ -261,7 +261,7 @@ channels is as above, byte for byte.
 - **Its roster** is the group's: a roster is believed in a channel where it is believed in the group (`rm` is the group's
   chat room). The libraries say every change to it in the group room and hand it to the group's channels open there.
 - **Posting.** In a channel whose `k` is `"chat"`, whoever may `chat` posts. In any other (`"posts"`, or a kind a reader
-  doesn't know), a post is taken only from one who may `chat` and **leads** the group: the owner, or one whose role
+  doesn't know), a post is taken only from one who may `chat` and **hosts** the group: the owner, or one whose role
   outranks the role newcomers get (as push says). Everyone who may `comment` comments, in either. A writer refuses to
   post where it may not.
 - **Comments off.** A channel with `nc: true` has comments off on every post in it from the start, as if each post had an

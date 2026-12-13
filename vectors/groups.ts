@@ -147,12 +147,12 @@ check({
 
 packets.push({ about: 'the roster naming `mod` a moderator', in: 'group', from: owner.id, text: stringify({ t: 'roster', r: r1.toJson() }) });
 
-// In a channel for posts with comments off: only those who lead the group post; comments wait for a switch.
+// In a channel for posts with comments off: only hosts of the group post; comments wait for a switch.
 say('a post by a member, in a channel for posts: not taken', 'qa', member, 'msg', msg('p1', 4000, 'A question?'));
 say('a post by the moderator: taken', 'qa', mod, 'msg', msg('p2', 4100, 'Ask here'));
 say('a post by the owner: taken', 'qa', owner, 'msg', msg('p3', 4200, 'Welcome'));
 say('a comment by a member: comments are off in the channel', 'qa', member, 'msg', msg('c1', 4300, 'Me first', { th: 'p2' }));
-check({ about: 'leaders post; comments wait', in: 'qa', shown: ['p2', 'p3'], hidden: ['p1', 'c1'], open: { p2: false, p3: false } });
+check({ about: 'hosts post; comments wait', in: 'qa', shown: ['p2', 'p3'], hidden: ['p1', 'c1'], open: { p2: false, p3: false } });
 
 say('the moderator turns comments on p2 on', 'qa', mod, 'cmts', { id: 'p2', on: true, at: T + 4400 });
 say('a comment after that: taken', 'qa', member, 'msg', msg('c2', 4500, 'Now', { th: 'p2' }));

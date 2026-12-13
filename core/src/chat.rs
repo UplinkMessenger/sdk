@@ -605,7 +605,7 @@ impl State {
         }
     }
 
-    /// Whether `id` may post here: one who may chat, and in a channel for posts, one who leads the group.
+    /// Whether `id` may post here: one who may chat, and in a channel for posts, one who hosts the group.
     fn may_post(&self, id: &str) -> bool {
         self.roster.can(id, Perm::Chat)
             && self
@@ -2244,7 +2244,7 @@ impl SpaceChat {
                 }
             } else if s.roster.can(&s.me, Perm::Chat) && !s.may_post(&s.me) {
                 return Err(Error::NotAllowed(
-                    "only those who lead the group post in this channel",
+                    "only hosts of the group post in this channel",
                 ));
             }
             (

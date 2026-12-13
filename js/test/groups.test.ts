@@ -85,8 +85,8 @@ test("a group: the owner lists channels and a profile, each channel goes by the 
   await assert.rejects(member.openChannel('nope'), /no such channel/);
   assert.equal(mNews.channel?.name, 'News');
   assert.equal(mNews.group, member);
-  // In a channel for posts, only those who lead the group post; everyone comments.
-  await assert.rejects(mNews.send('my news'), /only those who lead the group post in this channel/);
+  // In a channel for posts, only hosts of the group post; everyone comments.
+  await assert.rejects(mNews.send('my news'), /only hosts of the group post in this channel/);
   const post = await oNews.send('Big news');
   await settle();
   const c = await mNews.send('Nice', { thread: post.id });

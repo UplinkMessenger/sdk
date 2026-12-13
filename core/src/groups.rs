@@ -31,7 +31,7 @@ pub struct Channel {
     pub id: String,
     /// Its name, 64 characters at most.
     pub name: String,
-    /// What it is for: `chat` (anyone who may chat posts) or `posts` (only those who lead the group post); a kind a
+    /// What it is for: `chat` (anyone who may chat posts) or `posts` (only hosts of the group post); a kind a
     /// reader doesn't know is read as `posts`.
     pub kind: String,
     /// An emoji shown beside it.
