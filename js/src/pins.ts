@@ -139,16 +139,18 @@ export class SwitchBook {
 /**
  * Whether comments on `post` are open at time `at`: the switch that counts with the greatest `at` no later than this one
  * is on, or there is none. A post sent with comments off (`nc`) counts as its writer's off switch at its own time, and
- * sorts before any packet as late.
+ * sorts before any packet as late. In a channel with comments off (`channelOff`), they are off until a switch turns them on.
  */
 export function commentsOpenAt(
   post: { from: string; at: number; noComments?: boolean },
   switches: readonly CommentSwitch[],
   roster: Roster,
   at: number,
+  channelOff = false,
 ): boolean {
-  let best: { on: boolean; at: number; packet: string | null } | null =
-    post.noComments && post.at <= at && mayTurnComments(roster, post.from, post.from) ? { on: false, at: post.at, packet: null } : null;
+  // A channel with comments off: an off switch by the owner before any other.
+  let best: { on: boolean; at: number; packet: string | null } | null = channelOff ? { on: false, at: -Infinity, packet: null } : null;
+  if (post.noComments && post.at <= at && mayTurnComments(roster, post.from, post.from)) best = { on: false, at: post.at, packet: null };
   for (const s of switches) {
     if (s.at > at || !mayTurnComments(roster, s.by, post.from)) continue;
     if (best === null || s.at > best.at || (s.at === best.at && (best.packet === null || byScalars(s.packet, best.packet) > 0))) best = s;

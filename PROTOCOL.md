@@ -207,7 +207,8 @@ ordered list: the first is pinned message #1.
   comes, and a list whose signer the roster no longer lets pin stops counting.
 - A pinned id names a message whether or not it is held. A reader shows the ones it holds, in the list's order.
 - With a history, after `reacts`, the answerer hands on `marks`: `{"t":"marks","p":[<packet text>, …]}`, 100 a packet.
-  It holds the pin list that counts, and the comment switches (below) on the messages handed on. Each is read by its own
+  It holds the pin list that counts, the comment switches (below) on the messages handed on, and in a group its list of
+  channels and its profile (below). Each is read by its own
   signature, whoever hands it on.
 
 ## Comments turned off
@@ -222,7 +223,8 @@ in a thread with an `nc` is passed over as if it had none.
   the one heard longest ago, and switches on 5,000 posts at most, letting go the post heard longest ago.
 - A switch **counts** where its post is held and its signer is the post's writer, or the owner, or someone above the
   writer who may `manageMessages` (as for deleting), by the roster held now. A post with `nc` counts as an off switch by
-  its writer at the post's `at`.
+  its writer at the post's `at`. A channel listed with `nc` turns them off on every post in it (see "Groups and
+  channels").
 - **Whether a comment is taken:** a comment or reply under the post, at any depth, is shown only where the switch that
   counts with the greatest `at` no later than its own `at` is `on`, or where there is none. Of two switches as late,
   the one whose packet's text sorts last wins, and `nc` sorts before any packet.
@@ -234,6 +236,61 @@ in a thread with an `nc` is passed over as if it had none.
 What this doesn't do: the time a comment carries is its writer's word. A writer whose clock is behind, or who lies about
 it, writes a comment that is dated before the switch, and it is shown. Turning comments off stops comments being
 written from then on. It doesn't stop someone who sets out to get round it; a moderator deletes what they write.
+
+## Groups and channels
+
+A **group** is a space whose chat room also holds a list of **channels**: rooms of their own that share the group's
+roster and, in a members-only group, its member list and keys. A community, a class, a team or a creator's audience
+uses one group with a channel per topic instead of a space per topic with a roster each. A space with no list of
+channels is as above, byte for byte.
+
+- **The list.** `group` is a signed packet, kept, said in the group's chat room:
+  `{"t":"group","sg":…,"v":<n>,"ch":[<channel>, …],"at":<ms>,"k":…}`. Only a signed one whose signer is the group's
+  owner is read (an admin can't sign one yet). `v` is 1 … 2^53 − 1 and `at` a time; one more than 5 minutes ahead is
+  dropped. `ch` is a list of 50 at most; otherwise it is no list. The list held is the one with the greatest `v`, then
+  the greatest `at`, then the packet whose text sorts last. It is handed on in `marks` with a history.
+- **A channel** is an object: `id`, 1 to 32 of `a`–`z`, `0`–`9`, `_` and `-`; `n`, its name (a string, trimmed and cut
+  to 64; empty is no channel); `k`, what it is for (a string of 1 to 16 characters: `"chat"` or `"posts"`); and
+  optionally `e`, an emoji (as a reaction's), `ds`, a line about it (cut to 200), `o`, its place (0 … 2^31 − 1, 0 where
+  missing), and `nc: true`. An entry that isn't a channel is passed over, as is one whose `id` an earlier entry has; the
+  rest are read. Channels are shown by `o`, then `id`.
+- **Its room.** A channel's chat room is `sha256("ghost-channel|" ‖ group room ‖ id)`, its first 16 bytes, where the
+  group room is its 16 bytes and `id` its UTF-8. Its seed is `derive(group seed, "channel|<id>")`, and from that, as for
+  any space, its chat token (`"hangout token"`), its key (`"voice key"`) and its call's room and token. Anyone with the
+  group's seed has every channel's. A channel has no link of its own.
+- **Its roster** is the group's: a roster is believed in a channel where it is believed in the group (`rm` is the group's
+  chat room). The libraries say every change to it in the group room and hand it to the group's channels open there.
+- **Posting.** In a channel whose `k` is `"chat"`, whoever may `chat` posts. In any other (`"posts"`, or a kind a reader
+  doesn't know), a post is taken only from one who may `chat` and **leads** the group: the owner, or one whose role
+  outranks the role newcomers get (as push says). Everyone who may `comment` comments, in either. A writer refuses to
+  post where it may not.
+- **Comments off.** A channel with `nc: true` has comments off on every post in it from the start, as if each post had an
+  off switch by the owner before any other (see "Comments turned off": a later switch that counts turns them on).
+  Whether a comment is taken is judged by the list held when it comes, and looked at again when the list changes.
+- **Members-only groups.** A channel of a members-only group is members-only too, with the group's list: its frames are
+  as above, its epoch-`e` key is `derive(the group's epoch-e key, "channel|<id>")`, and nothing is read under epoch 0 in
+  it (the list, pages and boxes are said in the group room). A join to it carries
+  `"mo": {"base": …, "owner": …, "g": <group room>, "c": <id>}`. One invite and one update of the list cover every
+  channel, and a removal shuts the removed out of all of them at once.
+
+## Group profiles
+
+`gprof` is a signed packet, kept, said in the group's chat room: what is shown of a group to anyone, its members or
+not. `{"t":"gprof","sg":…,"v":<n>,"at":<ms>, …,"k":…}`, read as `group` is (signed by the owner, `v` and `at` as there,
+the newest held, handed on in `marks`). Its other fields, each optional, and passed over where not as here:
+
+| field | |
+|---|---|
+| `n` | the name, cut to 64 |
+| `ds` | what it is, cut to 1,000 |
+| `ab` | about who runs it, cut to 1,000 |
+| `av`, `bn` | its picture and banner: a link as a card's (`https://`, 1,024 characters at most) |
+| `ln` | links: 8 at most of `{"k": <label, 1 to 16 characters>, "u": <a link as a card's>}`; others passed over |
+| `tp` | topics: 16 at most, each a string trimmed and cut to 32, not empty, each once |
+| `rq` | the keys (66 hex, 8 at most) a request to join goes to |
+
+Since it is a signed packet bound to the group's room, the packet's text alone is the profile: a server may hand it to
+someone who isn't a member (a directory, a page to join from), who checks it with the group's room and the owner's key.
 
 ## The automod
 
@@ -366,6 +423,11 @@ stay in the room, read the list, and say packets nobody takes.
    anyone it doesn't admit.
 5. **Saying so.** The answer to an admitted members-only join has `"mo": true`. A client tells the hub of each list it
    says, and its pages, only where it was told that.
+6. **Channels.** A join carrying `mo` with `g` and `c` is to a channel of a members-only group (see "Groups and
+   channels"). It is refused (`"err": "not that room"`) unless `g` is `membersRoom(mo.base, mo.owner)` and the room is
+   `sha256("ghost-channel|" ‖ g ‖ c)`, its first 16 bytes. The room is then the group's for good: admission and putting
+   out (3 and 4) go by the list held for `g`, and a list taken there puts out of each of its channels whoever it doesn't
+   admit. Lists are said only in the group room.
 
 What the hub still can't do: read anything. It checks who is let in, never what is said.
 

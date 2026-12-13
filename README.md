@@ -169,6 +169,30 @@ chat.setComments(post.id, true);   // or false; chat.commentsOpen(post.id), chat
 
 A comment under a post whose comments are off is refused when sent, and not taken by readers.
 
+## Groups and channels
+
+A group is a space whose owner lists **channels**: rooms of their own that share the group's roster and, in a
+members-only group, its member list and keys. One invite, one role and one removal cover every channel. A study group,
+a creator's community, a club or a team uses one group with a channel per topic.
+
+```ts
+const group = Space.create('Book club', ownerKeys);                 // or Space.createMembersOnly(...)
+const chat = await SpaceChat.open(hub, group, 'Host');
+chat.setChannels([
+  { id: 'general', name: 'General' },                                 // kind 'chat': anyone who may chat posts
+  { id: 'announcements', name: 'Announcements', kind: 'posts', emoji: '📣', place: 1 },  // only those who lead post
+  { id: 'questions', name: 'Questions', kind: 'posts', noComments: true },  // comments off until a post's switch
+]);
+chat.setProfile({ name: 'Book club', description: 'One book a month', topics: ['books'], links: [{ kind: 'web', url: 'https://club.example' }] });
+const general = await chat.openChannel('general');                   // a SpaceChat: send, threads, pins, all as ever
+general.channel;  // { id, name, kind, emoji, about, place, noComments }
+chat.channels; chat.profile;                                         // 'channels' and 'profile' events when they change
+openGroupProfile(chat.profilePacket, group.chatRoom, group.owner);   // a profile checked from its packet alone, for non-members
+```
+
+Only the owner sets the channels and the profile. A role given in a channel is given in the group. A channel's id makes
+its room, so it never changes; its name, kind, place and the rest can.
+
 ## Members-only spaces
 
 A paid space: only those on its signed member list read it, and whoever is removed reads nothing said after. It has no
