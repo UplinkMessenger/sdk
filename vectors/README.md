@@ -18,3 +18,8 @@ wrong length. Every language's library has a test that reads it (`refuse` in eac
 Its `signed` part is signed packets to refuse, `role_reads` roles with whether they are read, and `roster_order` signed
 rosters with which takes another's place (an admin who was removed or banned and signs on doesn't come back, nor does
 another admin bring them back).
+
+`push.json` holds what every library's pushes must do (`PROTOCOL.md`, "Push"): the push keys and reply buckets made
+from a space's key, hints each library seals byte for byte (signatures are deterministic) and the frames that carry
+them, which hints open, which a device shows by the roster it holds, and the frames that register a device. Written by
+the Rust core: `cargo run -q --example push_vectors > vectors/push.json`.
