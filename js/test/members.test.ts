@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   type ChatEvent, type HubEvent, type Invite, type Message, DAY_MS, Keys, MemberList, MembersAdmin, MembersState, Space,
-  SpaceChat, frameEpoch, membersRoom, open, openBox, openFrame, owedEpochs, parse, planUpdate, stringify,
+  type PushKind, SpaceChat, frameEpoch, openHint, membersRoom, open, openBox, openFrame, owedEpochs, parse, planUpdate, stringify,
 } from '../src/index.ts';
 import type { Hub } from '../src/hub.ts';
 
@@ -24,6 +24,9 @@ class Relay {
   online = new Set<FakeHub>();
   /** Every packet said in a room, as said. */
   frames: Frame[] = [];
+  /** Push registrations by scope, and every hint handed in: its scope, its sealed `h`, and who it would wake. */
+  regs = new Map<string, Set<string>>();
+  hints: { scope: string; h: string; to: string[] }[] = [];
   /** The admission check (PROTOCOL.md, "the hub"): members-only rooms, their owners and lists. */
   mo = new Map<string, { owner: string; list: MemberList | null; members: Set<string> | null; pending: MemberList | null; pages: Map<number, unknown[]> }>();
   readonly checks: boolean;
@@ -82,7 +85,7 @@ class Relay {
 
 class FakeHub {
   readonly id: string;
-  readonly info = { react: true, roomOne: true, v2: true, now: 0, since: 0, held: 0 };
+  readonly info = { react: true, roomOne: true, v2: true, now: 0, since: 0, held: 0, push: true };
   closed = false;
   rooms = new Set<string>();
   #fns = new Set<(e: HubEvent) => void>();
@@ -99,6 +102,22 @@ class FakeHub {
   on(fn: (e: HubEvent) => void) {
     this.#fns.add(fn);
     return () => this.#fns.delete(fn);
+  }
+  next<R>(pick: (e: HubEvent) => R | undefined): Promise<R> {
+    return new Promise((resolve, reject) => {
+      const off = this.on((e) => {
+        try {
+          const r = pick(e);
+          if (r !== undefined) {
+            off();
+            resolve(r);
+          }
+        } catch (err) {
+          off();
+          reject(err);
+        }
+      });
+    });
   }
   async join(room: string, token: string) {
     await this.joinRoom(room, token);
@@ -155,6 +174,14 @@ class FakeHub {
   }
   sendJson(v: Record<string, unknown>) {
     if (typeof v.members === 'string') this.relay.told(this, v);
+    if (typeof v.push === 'string') {
+      const r = this.relay;
+      const scope = String(v.s ?? '');
+      if (v.push === 'reg') r.regs.set(scope, (r.regs.get(scope) ?? new Set()).add(this.id));
+      if (v.push === 'unreg') r.regs.get(scope)?.delete(this.id);
+      if (v.push === 'hint') r.hints.push({ scope, h: String(v.h), to: [...(r.regs.get(scope) ?? [])].filter((x) => x !== this.id) });
+      queueMicrotask(() => this.emit({ type: 'text', json: { push: 'ok', about: v.push, s: v.s } }));
+    }
   }
   close() {
     this.closed = true;
@@ -265,9 +292,14 @@ test('a removed member is told, and can open nothing said after, with every key 
   await settle();
   await alice.openFrom();
   await bob.openFrom();
-  await admin.chat.send('before');
+  const reg = { platform: 'fcm' as const, token: 'device', wants: ['leaderPost', 'replyToMe'] as PushKind[] };
+  await alice.chat.registerPush(reg);
+  await bob.chat.registerPush(reg);
+  const before = await admin.chat.send('before');
   await settle();
   assert.deepEqual(texts(bob), ['before']);
+  assert.ok(relay.hints.at(-1)!.to.includes(bob.keys.id), 'a hint wakes Bob while he is a member');
+  const bobPush = bob.chat.pushKeys;
   const bobKeys = new Map(bob.chat.membersState!.keys);
   const from = relay.frames.length;
   const list = admin.removeMember(bob.keys.id);
@@ -275,10 +307,32 @@ test('a removed member is told, and can open nothing said after, with every key 
   assert.equal(list.epoch, 2);
   await settle();
   assert.ok(bob.events.some((e) => e.type === 'removed'), 'Bob is told');
-  await admin.chat.send('after: entry 100');
+  const hintsFrom = relay.hints.length;
+  const afterPost = await admin.chat.send('after: entry 100');
   await alice.chat.send('after: thanks');
   await settle();
   assert.deepEqual(texts(alice), ['before', 'after: entry 100', 'after: thanks']);
+  // Threads at every depth, and reactions, go under the epoch too.
+  const comment = await alice.chat.send('a comment', { thread: before.id });
+  await settle();
+  const reply = await admin.chat.send('a reply', { thread: comment.id });
+  await admin.chat.send('a reply to the reply', { thread: reply.id });
+  admin.chat.react(afterPost.id, '👍');
+  alice.chat.react(comment.id, '🎉');
+  await settle();
+  const tree = alice.chat.tree(before.id)!;
+  assert.equal(tree.children[0].children[0].children[0].message?.text, 'a reply to the reply');
+  assert.equal(alice.chat.reactions(afterPost.id)[0]?.emoji, '👍');
+  assert.equal(admin.chat.reactions(comment.id)[0]?.emoji, '🎉');
+  // Pushes: Alice followed the key to its new scope; Bob is left where nobody hints, and opens none of them.
+  assert.notEqual(alice.chat.pushKeys.scope, bobPush.scope);
+  const hints = relay.hints.slice(hintsFrom);
+  assert.ok(hints.length > 0 && hints.some((x) => x.to.includes(alice.keys.id)));
+  for (const x of hints) {
+    assert.ok(!x.to.includes(bob.keys.id), 'a hint wakes Bob');
+    assert.equal(openHint(bobPush, x.h), null, 'a hint Bob opens');
+    assert.notEqual(openHint(alice.chat.pushKeys, x.h), null);
+  }
   // Bob, given every packet said in the room since, with all he held: the seed's key and every epoch's.
   const tried = [space.key, ...[...bobKeys.values()].map((k) => k.key)];
   const after = relay.frames.slice(from);

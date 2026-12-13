@@ -11,7 +11,9 @@ use serde_json::{json, Value};
 use tokio::sync::mpsc;
 use tokio_tungstenite::tungstenite::Message as Ws;
 use uplink_core::members::{self, *};
-use uplink_core::{crypto, ChatEvent, Hub, Invite, Keys, Space, SpaceChat};
+use uplink_core::{
+    crypto, ChatEvent, Hub, Invite, Keys, Platform, PushKind, PushRegistration, Space, SpaceChat,
+};
 
 fn vectors() -> Value {
     let p = concat!(env!("CARGO_MANIFEST_DIR"), "/../vectors/members.json");
@@ -177,6 +179,10 @@ struct Relay {
     /// Every room packet said: room, sender, payload.
     frames: Vec<(String, String, Vec<u8>)>,
     joins: Vec<Value>,
+    /// Push registrations, by scope: who is registered there.
+    regs: HashMap<String, HashSet<String>>,
+    /// Every hint handed in: its scope, its sealed `h`, and who it would wake.
+    hints: Vec<(String, String, Vec<String>)>,
     next: u64,
 }
 
@@ -200,7 +206,7 @@ async fn serve(sock: tokio::net::TcpStream, r: Shared) {
         return;
     };
     let (mut sink, mut stream) = ws.split();
-    let hello = json!({"hello": "ab".repeat(16), "v2": true, "one": true});
+    let hello = json!({"hello": "ab".repeat(16), "v2": true, "one": true, "push": true});
     if sink.send(Ws::Text(hello.to_string())).await.is_err() {
         return;
     }
@@ -240,7 +246,32 @@ async fn serve(sock: tokio::net::TcpStream, r: Shared) {
         match m {
             Ws::Text(t) => {
                 let v: Value = serde_json::from_str(&t).unwrap();
-                if let Some(room) = v["join"].as_str() {
+                if let Some(about) = v["push"].as_str() {
+                    let scope = v["s"].as_str().unwrap_or_default().to_string();
+                    match about {
+                        "reg" => {
+                            g.regs.entry(scope.clone()).or_default().insert(id.clone());
+                        }
+                        "unreg" => {
+                            if let Some(set) = g.regs.get_mut(&scope) {
+                                set.remove(&id);
+                            }
+                        }
+                        "hint" => {
+                            let to: Vec<String> = g
+                                .regs
+                                .get(&scope)
+                                .map(|r| r.iter().filter(|x| **x != id).cloned().collect())
+                                .unwrap_or_default();
+                            let h = v["h"].as_str().unwrap_or_default().to_string();
+                            g.hints.push((scope.clone(), h, to));
+                        }
+                        _ => {}
+                    }
+                    let _ = tx.send(Ws::Text(
+                        json!({"push": "ok", "about": about, "s": v["s"]}).to_string(),
+                    ));
+                } else if let Some(room) = v["join"].as_str() {
                     g.joins.push(v.clone());
                     g.rooms.entry(room.into()).or_default().insert(me);
                     let _ = tx.send(Ws::Text(
@@ -400,7 +431,24 @@ async fn a_removed_member_opens_nothing_said_after() {
     assert_eq!((l.version, l.count), (1, 2));
     alice.open_invite().await;
     bob.open_invite().await;
-    owner.chat().send("before").await.unwrap();
+    let reg = PushRegistration {
+        platform: Platform::Fcm,
+        token: "device".into(),
+        wants: vec![PushKind::LeaderPost, PushKind::ReplyToMe],
+        env: None,
+        app: None,
+        ios: None,
+    };
+    alice.chat().register_push(&reg).await.unwrap();
+    bob.chat().register_push(&reg).await.unwrap();
+    let before = owner.chat().send("before").await.unwrap();
+    settle().await;
+    {
+        let g = r.lock().unwrap();
+        let (_, _, to) = g.hints.last().expect("a hint for a leader's post");
+        assert!(to.contains(&bob.keys.id()) && to.contains(&alice.keys.id()));
+    }
+    let bob_push = bob.chat().push_keys();
     eventually(|| {
         bob.texts().contains(&"before".into()) && alice.texts().contains(&"before".into())
     })
@@ -418,10 +466,50 @@ async fn a_removed_member_opens_nothing_said_after() {
     let l = owner.chat().remove_member(&bob.keys.id()).unwrap();
     assert_eq!((l.epoch, l.out.clone()), (2, vec![bob.keys.id()]));
     eventually(|| bob.removed()).await;
-    owner.chat().send("after").await.unwrap();
+    let hints_from = r.lock().unwrap().hints.len();
+    let after_post = owner.chat().send("after").await.unwrap();
     alice.chat().send("after too").await.unwrap();
     eventually(|| alice.texts().contains(&"after".into())).await;
+    // Threads at every depth, and reactions, are sealed under the epoch too.
+    let comment = alice
+        .chat()
+        .send_with("a comment", None, Some(&before.id))
+        .await
+        .unwrap();
+    eventually(|| owner.texts().contains(&"a comment".into())).await;
+    owner
+        .chat()
+        .send_with("a reply", None, Some(&comment.id))
+        .await
+        .unwrap();
+    owner.chat().react(&after_post.id, "👍").unwrap();
+    eventually(|| {
+        alice.texts().contains(&"a reply".into())
+            && !alice.chat().reactions(&after_post.id).is_empty()
+    })
+    .await;
+    let tree = alice.chat().tree(&before.id).unwrap();
+    assert_eq!(
+        tree.children[0].children[0].depth, 2,
+        "a reply under a comment"
+    );
     settle().await;
+
+    // Pushes: Alice followed the key to its new scope; Bob is left where nobody hints, and opens none of them.
+    let alice_push = alice.chat().push_keys();
+    assert_ne!(alice_push.scope, bob_push.scope);
+    let hints = r.lock().unwrap().hints[hints_from..].to_vec();
+    assert!(!hints.is_empty(), "no hint after");
+    for (scope, h, to) in &hints {
+        assert!(!to.contains(&bob.keys.id()), "a hint wakes Bob");
+        assert_eq!(scope, &alice_push.scope);
+        assert!(
+            uplink_core::push::open_hint_b64(&bob_push, h).is_none(),
+            "a hint Bob opens"
+        );
+        assert!(uplink_core::push::open_hint_b64(&alice_push, h).is_some());
+    }
+    assert!(hints.iter().any(|(_, _, to)| to.contains(&alice.keys.id())));
 
     let mut tried: Vec<Vec<u8>> = vec![space.key().to_vec()];
     tried.extend(bob_state.keys.values().map(|k| k.key.to_vec()));

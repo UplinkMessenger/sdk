@@ -601,6 +601,9 @@ type SpaceChat struct {
 	approvalOrder []string
 	// mo is a members-only space's list and keys (chat_members.go); nil in any other space.
 	mo *chatMembers
+	// This device's push registration, to follow a members-only space's key.
+	pushMu  sync.Mutex
+	pushReg *pushRegistered
 }
 
 // ChatOption is a choice made in opening a chat, such as [WithRoster].

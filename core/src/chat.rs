@@ -490,6 +490,9 @@ struct State {
     rules_waiting: Vec<SpaceAutomod>,
     /// A members-only space's list and keys (`chat_members.rs`); `None` in any other space.
     mo: Option<members_chat::ChatMembers>,
+    /// This device's push registration and the scope it was made in, to make again when a members-only space's key
+    /// turns.
+    push_reg: Option<(PushRegistration, String)>,
 }
 
 impl State {
@@ -521,6 +524,7 @@ impl State {
             reactions_of: HashMap::new(),
             answered: HashMap::new(),
             mo: None,
+            push_reg: None,
         }
     }
 
@@ -549,7 +553,17 @@ impl State {
     /// The key this space's pushes are named and sealed with ([PushKeys::of]): the space's key. A space whose members'
     /// key turns when someone is put out (members-only spaces) names that one here, so the removed are left registered
     /// where nobody hints any more.
+    ///
+    /// In a members-only space, the newest epoch's key held: a removed member is never given the next, so the hints said
+    /// after are named and sealed where they are not.
     fn push_key(&self) -> [u8; 32] {
+        if let Some(k) = self
+            .mo
+            .as_ref()
+            .and_then(|mo| mo.st.keys.get(&mo.st.newest_key()))
+        {
+            return k.key;
+        }
         self.space.key()
     }
 
@@ -1886,12 +1900,33 @@ impl SpaceChat {
     /// Registers this device for the space's pushes, and waits for the relay to take it. [Error::Refused] where the
     /// relay sends no pushes or refuses. Register again whenever the token changes.
     pub async fn register_push(&self, reg: &PushRegistration) -> Result<(), Error> {
-        let frame = push::reg_frame(&self.push_keys(), reg, self.hub.id())?;
-        push::ask(&self.hub, frame).await
+        let keys = self.push_keys();
+        let frame = push::reg_frame(&keys, reg, self.hub.id())?;
+        push::ask(&self.hub, frame).await?;
+        self.state.lock().unwrap().push_reg = Some((reg.clone(), keys.scope));
+        Ok(())
+    }
+
+    /// Where a members-only space's key turned since this device registered for its pushes: registers it in the new
+    /// scope and takes it out of the old, where nobody hints any more.
+    pub(crate) fn follow_push_key(&self) {
+        let keys = self.push_keys();
+        let Some((reg, scope)) = self.state.lock().unwrap().push_reg.clone() else {
+            return;
+        };
+        if scope == keys.scope || !self.hub.info().push {
+            return;
+        }
+        if let Ok(frame) = push::reg_frame(&keys, &reg, self.hub.id()) {
+            let _ = self.hub.send_json(push::unreg_frame(Some(&scope)));
+            let _ = self.hub.send_json(frame);
+            self.state.lock().unwrap().push_reg = Some((reg, keys.scope));
+        }
     }
 
     /// Takes this device off the space's pushes. [push::unregister_all] takes it off every space's, for signing out.
     pub async fn unregister_push(&self) -> Result<(), Error> {
+        self.state.lock().unwrap().push_reg = None;
         push::ask(&self.hub, push::unreg_frame(Some(&self.push_keys().scope))).await
     }
 

@@ -821,17 +821,49 @@ class SpaceChat {
   /// The key this space's pushes are named and sealed with ([PushKeys.of]): the space's key. A space whose members' key
   /// turns when someone is put out (members-only spaces) names that one here, so the removed are left registered where
   /// nobody hints any more.
-  Uint8List _pushKey() => space.key;
+  ///
+  /// In a members-only space, the newest epoch's key held: a removed member is never given the next, so the hints said
+  /// after are named and sealed where they are not.
+  Uint8List _pushKey() {
+    final st = _mo?.st;
+    return st?.keys[st.newestKey]?.key ?? space.key;
+  }
+
+  /// This device's push registration and the scope it was made in, to make again when a members-only key turns.
+  (PushRegistration, String)? _pushReg;
+
+  /// Where a members-only space's key turned since this device registered for its pushes: registers it in the new
+  /// scope and takes it out of the old, where nobody hints any more.
+  void _followPushKey() {
+    final was = _pushReg;
+    if (was == null || !hub.info.push) return;
+    final keys = pushKeys;
+    if (keys.scope == was.$2) return;
+    try {
+      hub.sendJson(unregFrame(was.$2));
+      hub.sendJson(regFrame(keys, was.$1, _me));
+      _pushReg = (was.$1, keys.scope);
+    } catch (_) {
+      // closed: registered again on the next turn
+    }
+  }
 
   /// What this space's pushes are named and sealed with: for opening a pushed hint ([openHint]).
   PushKeys get pushKeys => PushKeys.of(_pushKey());
 
   /// Registers this device for the space's pushes, and waits for the relay to take it. Throws [HubException] where the
   /// relay sends no pushes or refuses. Register again whenever the token changes.
-  Future<void> registerPush(PushRegistration reg) => askRelay(hub, regFrame(pushKeys, reg, _me));
+  Future<void> registerPush(PushRegistration reg) async {
+    final keys = pushKeys;
+    await askRelay(hub, regFrame(keys, reg, _me));
+    _pushReg = (reg, keys.scope);
+  }
 
   /// Takes this device off the space's pushes. [unregisterAllPush] takes it off every space's, for signing out.
-  Future<void> unregisterPush() => askRelay(hub, unregFrame(pushKeys.scope));
+  Future<void> unregisterPush() {
+    _pushReg = null;
+    return askRelay(hub, unregFrame(pushKeys.scope));
+  }
 
   /// Hands the relay the hint for [m], just sent, where the relay takes hints and [m] may wake anyone. Never throws: a
   /// hint that doesn't go never fails the send.

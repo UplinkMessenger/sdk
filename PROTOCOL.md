@@ -335,8 +335,9 @@ open the chat.
 
 ### Keys
 
-Everything comes from one key `K`, the space's key (members-only spaces name their members' key instead, so that the
-names move when it turns):
+Everything comes from one key `K`: the space's key, or in a members-only space the newest epoch's key the device holds,
+so that the names move when it turns. There a device registered for pushes, on taking a newer epoch's key (or making
+one), says `unreg` for the old scope and `reg` for the new; a device told it is removed says `unreg`:
 
 - the **scope** `derive(K, "push scope")`, its first 16 bytes as hex: what the relay files registrations and hints under;
 - its **token** `derive(K, "push token")` as hex: whoever registers or hints in a scope shows it, as with a room's;
@@ -422,8 +423,9 @@ signs out (every scope) and when it is put out of a space; a library does the la
   answered among a dozen or more; **in a small space a bucket is often one person, and the relay can tell who was
   answered.** A bucket is a keyed hash under the space's key, so it says nothing of the same person in another space.
 - APNs and FCM see that a device was woken, when, and a sealed blob of a fixed size.
-- A member put out of a space keeps `K` until the key turns (members-only spaces). Until then, unless they unregistered,
-  they keep being woken and can open the hints: ids, names and times, never words. Where members-only spaces turn the
-  key, the scope moves with it and the removed device's registration is left where nobody hints.
+- A member put out of an open space keeps `K`: unless they unregistered, they keep being woken and can open the hints
+  (ids, names and times, never words). In a members-only space removal turns the key, so the scope moves with it: the
+  removed device unregisters, and if it doesn't, its registration is left where nobody hints and it can open none of
+  the hints said after. Nor can they register in the new scope: its token comes from a key they are never given.
 - A member can send hints that claim anything. A device believes a leader's post only of a leader by its own roster, a
   reply only where it is named, and opens the chat to see the message; the relay's limits bound the noise.

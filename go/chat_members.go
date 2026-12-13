@@ -218,6 +218,9 @@ func (c *SpaceChat) updateMembers(ch MembersChange) (*MemberList, error) {
 	for _, m := range u.Added {
 		c.invite(m, u)
 	}
+	if u.NewKey != nil {
+		c.followPushKey()
+	}
 	c.events.emit(MembersEvent{u.List})
 	return u.List, nil
 }
@@ -389,6 +392,10 @@ func (c *SpaceChat) removedFromList() {
 	c.mu.Lock()
 	banned := c.roster.Banned[c.me]
 	c.mu.Unlock()
+	// Put out: no more pushes of the space to this device.
+	if c.hub != nil && c.hub.Info().Push {
+		_ = c.hub.SendJSON(UnregFrame(c.PushKeys().Scope))
+	}
 	c.events.emit(RemovedEvent{banned})
 	_ = c.Close()
 }
@@ -508,6 +515,7 @@ func (c *SpaceChat) readMembers(m Obj, from string) {
 		f()
 	}
 	if took {
+		c.followPushKey()
 		for _, p := range lot {
 			c.heard(p.from, p.payload)
 		}

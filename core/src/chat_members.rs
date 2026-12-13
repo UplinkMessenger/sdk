@@ -270,6 +270,9 @@ impl SpaceChat {
         for m in &u.added {
             self.invite(m, &u);
         }
+        if u.new_key.is_some() {
+            self.follow_push_key();
+        }
         let _ = self.events.send(ChatEvent::Members(u.list.clone()));
         Ok(u.list)
     }
@@ -448,6 +451,12 @@ impl SpaceChat {
             let s = self.state.lock().unwrap();
             s.roster.banned.contains(&s.me)
         };
+        // Put out: no more pushes of the space to this device.
+        if self.hub.info().push {
+            let _ = self
+                .hub
+                .send_json(crate::push::unreg_frame(Some(&self.push_keys().scope)));
+        }
         let _ = self.events.send(ChatEvent::Removed { banned });
         self.close();
     }
@@ -589,6 +598,7 @@ impl SpaceChat {
             }
         }
         if took {
+            self.follow_push_key();
             for (from, payload) in lot {
                 self.heard(&from, &payload);
             }

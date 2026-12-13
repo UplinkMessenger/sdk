@@ -99,6 +99,7 @@ extension SpaceChatMembers on SpaceChat {
     for (final m in u.added) {
       _invite(m, u);
     }
+    if (u.newKey != null) _followPushKey();
     _emit(MembersEvent(u.list));
     return u.list;
   }
@@ -193,6 +194,14 @@ extension SpaceChatMembers on SpaceChat {
   }
 
   void _removedFromList() {
+    // Put out: no more pushes of the space to this device.
+    if (hub.info.push) {
+      try {
+        hub.sendJson(unregFrame(pushKeys.scope));
+      } catch (_) {
+        // closed
+      }
+    }
     _emit(RemovedEvent(banned: _roster.banned.contains(_me)));
     close();
   }
@@ -270,6 +279,7 @@ extension SpaceChatMembers on SpaceChat {
           }
         }
         if (!took) return;
+        _followPushKey();
         final lot = [...mo.stalled];
         mo.stalled.clear();
         for (final (f, p) in lot) {

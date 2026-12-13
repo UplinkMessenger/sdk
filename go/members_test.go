@@ -152,6 +152,14 @@ type testRelay struct {
 	kept   map[string][][]byte
 	held   map[string][][]byte
 	frames []relayFrame
+	// Push registrations by scope, and every hint handed in.
+	regs  map[string]map[string]bool
+	hints []relayHint
+}
+
+type relayHint struct {
+	scope, h string
+	to       []string
 }
 
 type relayFrame struct {
@@ -166,7 +174,7 @@ type relayConn struct {
 }
 
 func newTestRelay(t *testing.T) *testRelay {
-	r := &testRelay{conns: map[*relayConn]bool{}, rooms: map[string]map[*relayConn]bool{}, kept: map[string][][]byte{}, held: map[string][][]byte{}}
+	r := &testRelay{conns: map[*relayConn]bool{}, rooms: map[string]map[*relayConn]bool{}, kept: map[string][][]byte{}, held: map[string][][]byte{}, regs: map[string]map[string]bool{}}
 	s := httptest.NewServer(http.HandlerFunc(r.serve))
 	t.Cleanup(s.Close)
 	r.url = "ws" + strings.TrimPrefix(s.URL, "http")
@@ -181,7 +189,7 @@ func (r *testRelay) serve(w http.ResponseWriter, req *http.Request) {
 	c.SetReadLimit(1 << 22)
 	ctx := req.Context()
 	defer c.CloseNow()
-	_ = c.Write(ctx, websocket.MessageText, []byte(`{"hello":"`+strings.Repeat("ab", 16)+`","v2":true,"one":true}`))
+	_ = c.Write(ctx, websocket.MessageText, []byte(`{"hello":"`+strings.Repeat("ab", 16)+`","v2":true,"one":true,"push":true}`))
 	_, b, err := c.Read(ctx)
 	if err != nil {
 		return
@@ -225,7 +233,28 @@ func (r *testRelay) serve(w http.ResponseWriter, req *http.Request) {
 		if typ == websocket.MessageText {
 			v, _ := ParseJSON(b)
 			o, _ := v.(Obj)
-			if room, ok := o.Str("join"); ok {
+			if about, ok := o.Str("push"); ok {
+				scope, _ := o.Str("s")
+				switch about {
+				case "reg":
+					if r.regs[scope] == nil {
+						r.regs[scope] = map[string]bool{}
+					}
+					r.regs[scope][conn.id] = true
+				case "unreg":
+					delete(r.regs[scope], conn.id)
+				case "hint":
+					h, _ := o.Str("h")
+					var to []string
+					for id := range r.regs[scope] {
+						if id != conn.id {
+							to = append(to, id)
+						}
+					}
+					r.hints = append(r.hints, relayHint{scope, h, to})
+				}
+				conn.out <- JSON(Obj{{"push", "ok"}, {"about", about}, {"s", o.Get("s")}})
+			} else if room, ok := o.Str("join"); ok {
 				if r.rooms[room] == nil {
 					r.rooms[room] = map[*relayConn]bool{}
 				}
@@ -284,6 +313,12 @@ func (r *testRelay) framesFrom(i int) []relayFrame {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return slices.Clone(r.frames[i:])
+}
+
+func (r *testRelay) hintsFrom(n int) []relayHint {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Clone(r.hints[n:])
 }
 
 func (r *testRelay) count() int {
@@ -387,10 +422,21 @@ func TestARemovedMemberOpensNothingSaidAfter(t *testing.T) {
 	}
 	alice.openInvite(t)
 	bob.openInvite(t)
-	if _, err := owner.chat.Send("before"); err != nil {
+	reg := PushRegistration{Platform: "fcm", Token: "device", Wants: []PushKind{LeaderPost, ReplyToMe}}
+	for _, p := range []*tester{alice, bob} {
+		if err := p.chat.RegisterPush(context.Background(), reg); err != nil {
+			t.Fatal(err)
+		}
+	}
+	before, err := owner.chat.Send("before")
+	if err != nil {
 		t.Fatal(err)
 	}
 	eventuallyIn(t, func() bool { return slices.Contains(bob.texts(), "before") && slices.Contains(alice.texts(), "before") })
+	if h := r.hintsFrom(0); len(h) == 0 || !slices.Contains(h[len(h)-1].to, bob.keys.ID()) {
+		t.Fatal("no hint wakes Bob while he is a member")
+	}
+	bobPush := bob.chat.PushKeys()
 	bobState := MembersStateFromJSON(bob.chat.MembersState(), space.Owner, space.ChatRoom())
 	// What is on its way from before is let land first: Bob was a member when it was said.
 	settleGo()
@@ -400,14 +446,60 @@ func TestARemovedMemberOpensNothingSaidAfter(t *testing.T) {
 		t.Fatalf("%+v", l)
 	}
 	eventuallyIn(t, bob.removed)
-	if _, err := owner.chat.Send("after"); err != nil {
+	hintsFrom := len(r.hintsFrom(0))
+	afterPost, err := owner.chat.Send("after")
+	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := alice.chat.Send("after too"); err != nil {
 		t.Fatal(err)
 	}
 	eventuallyIn(t, func() bool { return slices.Contains(alice.texts(), "after") })
+	// Threads at every depth, and reactions, go under the epoch too.
+	comment, err := alice.chat.SendWith("a comment", SendOptions{Thread: before.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	eventuallyIn(t, func() bool { return slices.Contains(owner.texts(), "a comment") })
+	reply, err := owner.chat.SendWith("a reply", SendOptions{Thread: comment.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := owner.chat.SendWith("a reply to the reply", SendOptions{Thread: reply.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if err := owner.chat.React(afterPost.ID, "👍"); err != nil {
+		t.Fatal(err)
+	}
+	eventuallyIn(t, func() bool {
+		return slices.Contains(alice.texts(), "a reply to the reply") && len(alice.chat.Reactions(afterPost.ID)) == 1
+	})
+	if tree, ok := alice.chat.Tree(before.ID); !ok || tree.Children[0].Children[0].Children[0].Message.Text != "a reply to the reply" {
+		t.Fatalf("the thread, three deep: %+v", tree)
+	}
 	settleGo()
+	// Pushes: Alice followed the key to its new scope; Bob is left where nobody hints, and opens none of them.
+	alicePush := alice.chat.PushKeys()
+	if alicePush.Scope == bobPush.Scope {
+		t.Fatal("the push scope didn't move")
+	}
+	hints := r.hintsFrom(hintsFrom)
+	woke := false
+	for _, h := range hints {
+		if slices.Contains(h.to, bob.keys.ID()) {
+			t.Fatal("a hint wakes Bob")
+		}
+		if _, ok := OpenHintBase64(bobPush, h.h); ok {
+			t.Fatal("a hint Bob opens")
+		}
+		if _, ok := OpenHintBase64(alicePush, h.h); !ok {
+			t.Fatal("a hint Alice can't open")
+		}
+		woke = woke || slices.Contains(h.to, alice.keys.ID())
+	}
+	if !woke {
+		t.Fatal("no hint wakes Alice")
+	}
 	tried := [][]byte{space.Key()}
 	for _, k := range bobState.Keys {
 		tried = append(tried, k.Key)

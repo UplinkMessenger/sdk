@@ -684,7 +684,28 @@ export class SpaceChat {
    * where nobody hints any more.
    */
   #pushKey(): Uint8Array {
-    return this.space.key;
+    // In a members-only space, the newest epoch's key held: a removed member is never given the next.
+    const st = this.#members;
+    const k = st?.keys.get(st.newestKey);
+    return k ? k.key : this.space.key;
+  }
+
+  /** This device's push registration and the scope it was made in, to make again when a members-only key turns. */
+  #pushReg: { reg: PushRegistration; scope: string } | null = null;
+
+  /** Where the key turned since this device registered for pushes: registers it in the new scope, out of the old. */
+  #followPushKey(): void {
+    const was = this.#pushReg;
+    if (!was || !this.hub.info?.push) return;
+    const keys = this.pushKeys;
+    if (keys.scope === was.scope) return;
+    try {
+      this.hub.sendJson(unregFrame(was.scope));
+      this.hub.sendJson(regFrame(keys, was.reg, this.#me));
+      this.#pushReg = { reg: was.reg, scope: keys.scope };
+    } catch {
+      // closed: registered again on the next turn
+    }
   }
 
   /** What this space's pushes are named and sealed with: for opening a pushed hint ({@link openHint}). */
@@ -697,11 +718,14 @@ export class SpaceChat {
    * pushes or refuses. Register again whenever the token changes.
    */
   async registerPush(reg: PushRegistration): Promise<void> {
-    await askRelay(this.hub, regFrame(this.pushKeys, reg, this.#me));
+    const keys = this.pushKeys;
+    await askRelay(this.hub, regFrame(keys, reg, this.#me));
+    this.#pushReg = { reg, scope: keys.scope };
   }
 
   /** Takes this device off the space's pushes. {@link unregisterAllPush} takes it off every space's, for signing out. */
   async unregisterPush(): Promise<void> {
+    this.#pushReg = null;
     await askRelay(this.hub, unregFrame(this.pushKeys.scope));
   }
 
@@ -1198,6 +1222,7 @@ export class SpaceChat {
     this.#sayList(u.list, u.pages, null);
     this.#sayBoxes(u.issuer, u.boxes, null);
     for (const m of u.added) this.#invite(m, u);
+    if (u.newKey) this.#followPushKey();
     this.#events.emit({ type: 'members', list: u.list });
     return u;
   }
@@ -1308,6 +1333,14 @@ export class SpaceChat {
   }
 
   #removedFromList(): void {
+    // Put out: no more pushes of the space to this device.
+    if (this.hub.info?.push) {
+      try {
+        this.hub.sendJson(unregFrame(this.pushKeys.scope));
+      } catch {
+        // closed
+      }
+    }
     this.#events.emit({ type: 'removed', banned: this.#roster.banned.has(this.#me) });
     this.close();
   }
@@ -1370,6 +1403,7 @@ export class SpaceChat {
 
   /** New keys: what waited for them is read now, and where these are the first, hello and catching up are said. */
   #tookKeys(first: boolean): void {
+    this.#followPushKey();
     const lot = this.#stalled;
     this.#stalled = [];
     for (const p of lot) this.#heard(p.from, p.payload);

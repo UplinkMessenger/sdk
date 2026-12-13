@@ -134,8 +134,13 @@ void main() {
       expect((l.version, l.count), (1, 2));
       await alice.openInvite();
       await bob.openInvite();
-      await o.chat.send('before');
+      const reg = PushRegistration(platform: 'fcm', token: 'device', wants: [PushKind.leaderPost, PushKind.replyToMe]);
+      await alice.chat.registerPush(reg);
+      await bob.chat.registerPush(reg);
+      final before = await o.chat.send('before');
       await _eventually(() => bob.texts.contains('before') && alice.texts.contains('before'));
+      expect(relay.hints.last.$3, contains(bob.keys.id), reason: 'a hint wakes Bob while he is a member');
+      final bobPush = bob.chat.pushKeys;
       final bobState = MembersState.fromJson(bob.chat.membersState, space.owner, space.chatRoom);
       expect(bobState.keys, isNotEmpty);
       // What is on its way from before is let land first: Bob was a member when it was said.
@@ -145,10 +150,30 @@ void main() {
       expect(l2.epoch, 2);
       expect(l2.out, [bob.keys.id]);
       await _eventually(() => bob.removed);
-      await o.chat.send('after');
+      final hintsFrom = relay.hints.length;
+      final afterPost = await o.chat.send('after');
       await alice.chat.send('after too');
       await _eventually(() => alice.texts.contains('after'));
+      // Threads at every depth, and reactions, go under the epoch too.
+      final comment = await alice.chat.send('a comment', thread: before.id);
+      await _eventually(() => o.texts.contains('a comment'));
+      final reply = await o.chat.send('a reply', thread: comment.id);
+      await o.chat.send('a reply to the reply', thread: reply.id);
+      o.chat.react(afterPost.id, '👍');
+      await _eventually(
+          () => alice.texts.contains('a reply to the reply') && alice.chat.reactions(afterPost.id).isNotEmpty);
+      expect(alice.chat.tree(before.id)!.children[0].children[0].children[0].message?.text, 'a reply to the reply');
       await _settle();
+      // Pushes: Alice followed the key to its new scope; Bob is left where nobody hints, and opens none of them.
+      final alicePush = alice.chat.pushKeys;
+      expect(alicePush.scope, isNot(bobPush.scope));
+      final hints = relay.hints.sublist(hintsFrom);
+      expect(hints.any((x) => x.$3.contains(alice.keys.id)), isTrue);
+      for (final (_, h, to) in hints) {
+        expect(to, isNot(contains(bob.keys.id)), reason: 'a hint wakes Bob');
+        expect(openHintBase64(bobPush, h), isNull, reason: 'a hint Bob opens');
+        expect(openHintBase64(alicePush, h), isNotNull);
+      }
       final tried = [space.key, for (final k in bobState.keys.values) k.key];
       final after = relay.frames.sublist(from);
       expect(after, isNotEmpty);
@@ -290,8 +315,12 @@ class _Relay {
   final frames = <(String, Uint8List)>[];
   final joins = <Map<String, Object?>>[];
 
+  /// Push registrations by scope, and every hint handed in: its scope, its sealed `h`, and who it would wake.
+  final regs = <String, Set<String>>{};
+  final hints = <(String, String, List<String>)>[];
+
   void _serve(WebSocket ws) {
-    ws.add(jsonEncode({'hello': 'ab' * 16, 'v2': true, 'one': true}));
+    ws.add(jsonEncode({'hello': 'ab' * 16, 'v2': true, 'one': true, 'push': true}));
     String? id;
     ws.listen((data) {
       if (id == null) {
@@ -306,7 +335,19 @@ class _Relay {
       if (data is String) {
         final j = jsonDecode(data) as Map<String, Object?>;
         final join = j['join'];
-        if (join is String) {
+        final about = j['push'];
+        if (about is String) {
+          final scope = j['s'] as String? ?? '';
+          switch (about) {
+            case 'reg':
+              (regs[scope] ??= {}).add(id!);
+            case 'unreg':
+              regs[scope]?.remove(id);
+            case 'hint':
+              hints.add((scope, j['h'] as String, [...?regs[scope]?.where((x) => x != id)]));
+          }
+          ws.add(jsonEncode({'push': 'ok', 'about': about, 's': j['s']}));
+        } else if (join is String) {
           joins.add(j);
           (_rooms[join] ??= {}).add(ws);
           ws.add(jsonEncode({'room': join, 'ok': true, 'members': []}));
