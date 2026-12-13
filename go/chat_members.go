@@ -28,9 +28,13 @@ type stalledFrame struct {
 
 // chatMembers is what a chat holds of a members-only space. Its own lock: taken after c.mu, never before.
 type chatMembers struct {
-	mu          sync.Mutex
-	space       Space
-	st          *MembersState
+	// mu is shared by a group and its channels, which hold the same list and keys (st).
+	mu    *sync.Mutex
+	space Space
+	st    *MembersState
+	// channel is, in a channel of a members-only group, its id: its keys are made from the group's
+	// ([ChannelEpochKey]), and nothing is read under epoch 0, where the group's list is said in the group's room.
+	channel     string
 	relayChecks bool
 	stalled     []stalledFrame
 	askedKeys   time.Time
@@ -42,7 +46,25 @@ func newChatMembers(space Space, room string, st *MembersState) *chatMembers {
 	if st == nil {
 		st = NewMembersState(space.Owner, room)
 	}
-	return &chatMembers{space: space, st: st, answered: map[string][]time.Time{}}
+	return &chatMembers{mu: &sync.Mutex{}, space: space, st: st, answered: map[string][]time.Time{}}
+}
+
+// channelMembers answers what channel space of a members-only group holds: the group's list and keys, under its lock.
+func channelMembers(group *chatMembers, space Space) *chatMembers {
+	return &chatMembers{mu: group.mu, space: space, st: group.st, channel: space.ChannelOf.ID, answered: map[string][]time.Time{}}
+}
+
+// key answers epoch e's key here: the list's, or in a channel, made from its group's for this channel; nil where it
+// isn't held. Holds m.mu.
+func (m *chatMembers) key(e int64) []byte {
+	k, ok := m.st.Keys[e]
+	if !ok {
+		return nil
+	}
+	if m.channel != "" {
+		return ChannelEpochKey(k.Key, m.channel)
+	}
+	return k.Key
 }
 
 // WithMembers opens a members-only space from what was kept of it ([SpaceChat.MembersState], or an [Invite]'s).
@@ -55,7 +77,7 @@ func (m *chatMembers) seal(clear []byte, aboutMembers bool) ([]byte, error) {
 	}
 	m.mu.Lock()
 	e := m.st.NewestKey()
-	k := m.st.Keys[e]
+	k := m.key(e)
 	behind := m.st.List != nil && e < m.st.List.Epoch
 	m.mu.Unlock()
 	if e == 0 {
@@ -65,7 +87,7 @@ func (m *chatMembers) seal(clear []byte, aboutMembers bool) ([]byte, error) {
 		// A list naming a newer epoch has come, its key not yet: what is said now would be read by whoever it removed.
 		return nil, ErrNotAllowed("this install holds no key of the space's newest epoch yet")
 	}
-	return SealFrame(e, k.Key, clear, nil)
+	return SealFrame(e, k, clear, nil)
 }
 
 // open answers a frame's epoch and what it holds; where its epoch's key isn't here, keeps it and says so.
@@ -75,19 +97,23 @@ func (m *chatMembers) open(from string, payload []byte) (int64, []byte, bool) {
 		return -1, nil, false
 	}
 	if e == 0 {
+		// In a channel, nothing: what is about the list is said in the group's room.
+		if m.channel != "" {
+			return 0, nil, false
+		}
 		return 0, OpenFrame(m.space.Key(), payload), false
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	k, ok := m.st.Keys[e]
-	if !ok {
+	k := m.key(e)
+	if k == nil {
 		m.stalled = append(m.stalled, stalledFrame{from, slices.Clone(payload)})
 		if len(m.stalled) > stalledMost {
 			m.stalled = m.stalled[1:]
 		}
 		return e, nil, true
 	}
-	return e, OpenFrame(k.Key, payload), false
+	return e, OpenFrame(k, payload), false
 }
 
 func (m *chatMembers) admits(id string) (bool, bool) {
@@ -188,6 +214,10 @@ func (c *SpaceChat) updateMembers(ch MembersChange) (*MemberList, error) {
 	if c.mo == nil {
 		return nil, errors.New("uplink: not a members-only space")
 	}
+	// A channel's list is its group's.
+	if c.group != nil {
+		return c.group.updateMembers(ch)
+	}
 	c.mu.Lock()
 	r := c.roster
 	if r.IsOwner(c.me) && r.Room != "" {
@@ -220,6 +250,7 @@ func (c *SpaceChat) updateMembers(ch MembersChange) (*MemberList, error) {
 	}
 	if u.NewKey != nil {
 		c.followPushKey()
+		c.keysTaken()
 	}
 	c.events.emit(MembersEvent{u.List})
 	return u.List, nil
@@ -345,6 +376,9 @@ func OnInvite(hub *Hub, fn func(*Invite)) (off func()) {
 
 // askMembers asks for what is missing: the whole list, and keys of epochs not held.
 func (c *SpaceChat) askMembers() {
+	if c.group != nil {
+		return
+	}
 	c.mo.mu.Lock()
 	noMembers := c.mo.st.Members == nil
 	noKeys := c.mo.st.List == nil || c.mo.st.NewestKey() < c.mo.st.List.Epoch
@@ -358,6 +392,11 @@ func (c *SpaceChat) askMembers() {
 }
 
 func (c *SpaceChat) askKeys(now bool) {
+	// A channel's keys are its group's: asked for there.
+	if c.group != nil {
+		c.group.askKeys(now)
+		return
+	}
 	c.mo.mu.Lock()
 	if !now && time.Since(c.mo.askedKeys) < askAgain {
 		c.mo.mu.Unlock()
@@ -395,6 +434,10 @@ func (c *SpaceChat) removedFromList() {
 	// Put out: no more pushes of the space to this device.
 	if c.hub != nil && c.hub.Info().Push {
 		_ = c.hub.SendJSON(UnregFrame(c.PushKeys().Scope))
+	}
+	// Out of the group, out of every channel of it.
+	for _, ch := range c.channelChats() {
+		ch.removedFromList()
 	}
 	c.events.emit(RemovedEvent{banned})
 	_ = c.Close()
@@ -516,6 +559,7 @@ func (c *SpaceChat) readMembers(m Obj, from string) {
 	}
 	if took {
 		c.followPushKey()
+		c.keysTaken()
 		for _, p := range lot {
 			c.heard(p.from, p.payload)
 		}
