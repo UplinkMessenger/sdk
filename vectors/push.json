@@ -1,0 +1,1722 @@
+{
+  "about": "What every Uplink library's pushes must do (PROTOCOL.md, \"Push\"). `key` is the space's key, from `space_link`; the scope, its token, the hint key and the reply key are made from it, and each id's reply bucket. `sealed`: hints each library seals byte for byte from the signer's key, the nonce and the hint (signatures are deterministic, RFC 6979), the frame that carries one, and what opening it gives. `opens`: what opens, and what doesn't (null). `shows`: whether a device shows a hint, as what, by the roster it holds, at `now`. `registrations`: the frame that registers a device (null: refused). Frames are compared as JSON, not as text.",
+  "space_link": "https://satellite.im/join/#3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c.R2xvYmFsIGNoYXQ.020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed.text",
+  "key": "12c28c47ed7f41ed75c3f17cee7ccd6666c0176825456fd2eb67bd5e55c976c4",
+  "scope": "0c79b903dfa9cfe21a48d372103e9591",
+  "token": "7d9db97b71f8ae4cf60ca1de995d9f5b02ad4fb46c0f199b5ed5dec88b780a60",
+  "hint_key": "0214d826a8caa46f5f168824e6af91b2c6f23e7c56569ee2ed83f70054cf7c61",
+  "reply_key": "1ace671ddf4b8081a94123d780403c8c6831e11c0aae6d33f0467f3733529865",
+  "buckets": [
+    {
+      "id": "bc609618bfe80ad8dfcc8e15df6c07c0",
+      "bucket": 195
+    },
+    {
+      "id": "52f50667e2ca598ce63152e112e1de9a",
+      "bucket": 154
+    },
+    {
+      "id": "2ea06a7bca900cd2410d78584bdc1add",
+      "bucket": 122
+    },
+    {
+      "id": "634ffad2253d580a08500e14fd18446d",
+      "bucket": 62
+    },
+    {
+      "id": "a0bcd081e7395af27a185ef1fc8d5a3c",
+      "bucket": 179
+    }
+  ],
+  "now": 1765000300000,
+  "sealed": [
+    {
+      "about": "a leader's post",
+      "signer": "3333333333333333333333333333333333333333333333333333333333333333",
+      "nonce": "010101010101010101010101",
+      "hint": {
+        "id": "1111111111111111",
+        "th": null,
+        "n": "Leader",
+        "at": 1765000000000,
+        "kinds": [
+          "leaderPost"
+        ],
+        "to": [],
+        "rp": null
+      },
+      "h": "AQEBAQEBAQEBAQEB6F3sQO8hZzExqCvsMQXRoHE0EuPYTbYUiZa3JkE12DbslSSZIFytOt4KfE+DIQXHLtrf+a/ImD1oquL4dxN7ecNlFiLczTJhJyRTyxo0r5Yt039O1aZ6G1FkLnIskjEzpLWbmL0/LkqtDlVkAwzfG9wgUIrYOtXy4yRvcWT495UiEaa0eFeaUmwUN/ria8O0l6Cc2mqT/pv29fsPwwGncptW3DeO0s3RlC0glwkSDS6Bl0laTv5PCtS5MhgBamONXykXaeRN0namPrZQIsIFc7lfr1FR4rkl28prB12RztKp2HvQt5X3MRgOFdIiPGTNevZiedW+yVhf8jANWOlgWxmGWJc1Pt3fsI0o5Z7jhd8YH36b867rD2cuRi6Wk2aOZXiJ5q8sBmyD/TKp3Ha0hWL20/54xO5m3I3fCL1YS2KgfuiY+/fjCBxN+NFBjljHjkaCIEJJhSoIzLbOe4JOYf/gPTw6Ybn8gkd34ek9q8p5YTgPz36XncjKckRkzFEk35ObXCdVFJrCb3VqlVndKYrHSy7ChI10BJjsdx301ghA/SCUZstAnng72+uni6+NjzTxngoCZrVVQ0Ixm/2xhbUFCmIvYqj21VHC3Rur/3HzBSo8jjQ7S0BPiy0pubxjHEv1OKUbp+xdjfDXo6M8+DUlmWJwZsMMP5t+8xiyCsQFvExJRFIEkizM6mjFiIoI",
+      "frame": {
+        "push": "hint",
+        "s": "0c79b903dfa9cfe21a48d372103e9591",
+        "st": "7d9db97b71f8ae4cf60ca1de995d9f5b02ad4fb46c0f199b5ed5dec88b780a60",
+        "w": [
+          "lp"
+        ],
+        "h": "AQEBAQEBAQEBAQEB6F3sQO8hZzExqCvsMQXRoHE0EuPYTbYUiZa3JkE12DbslSSZIFytOt4KfE+DIQXHLtrf+a/ImD1oquL4dxN7ecNlFiLczTJhJyRTyxo0r5Yt039O1aZ6G1FkLnIskjEzpLWbmL0/LkqtDlVkAwzfG9wgUIrYOtXy4yRvcWT495UiEaa0eFeaUmwUN/ria8O0l6Cc2mqT/pv29fsPwwGncptW3DeO0s3RlC0glwkSDS6Bl0laTv5PCtS5MhgBamONXykXaeRN0namPrZQIsIFc7lfr1FR4rkl28prB12RztKp2HvQt5X3MRgOFdIiPGTNevZiedW+yVhf8jANWOlgWxmGWJc1Pt3fsI0o5Z7jhd8YH36b867rD2cuRi6Wk2aOZXiJ5q8sBmyD/TKp3Ha0hWL20/54xO5m3I3fCL1YS2KgfuiY+/fjCBxN+NFBjljHjkaCIEJJhSoIzLbOe4JOYf/gPTw6Ybn8gkd34ek9q8p5YTgPz36XncjKckRkzFEk35ObXCdVFJrCb3VqlVndKYrHSy7ChI10BJjsdx301ghA/SCUZstAnng72+uni6+NjzTxngoCZrVVQ0Ixm/2xhbUFCmIvYqj21VHC3Rur/3HzBSo8jjQ7S0BPiy0pubxjHEv1OKUbp+xdjfDXo6M8+DUlmWJwZsMMP5t+8xiyCsQFvExJRFIEkizM6mjFiIoI"
+      },
+      "opened": {
+        "id": "1111111111111111",
+        "from": "2ea06a7bca900cd2410d78584bdc1add",
+        "n": "Leader",
+        "at": 1765000000000,
+        "kinds": [
+          "leaderPost"
+        ],
+        "to": [],
+        "rp": null,
+        "th": null
+      }
+    },
+    {
+      "about": "a comment answering the leader",
+      "signer": "4444444444444444444444444444444444444444444444444444444444444444",
+      "nonce": "020202020202020202020202",
+      "hint": {
+        "id": "2222222222222222",
+        "th": "1111111111111111",
+        "n": "Reader",
+        "at": 1765000000000,
+        "kinds": [
+          "replyToMe"
+        ],
+        "to": [
+          "2ea06a7bca900cd2410d78584bdc1add"
+        ],
+        "rp": "1111111111111111"
+      },
+      "h": "AgICAgICAgICAgICVqITR6mRmvUI0MXq+5GuoYKHXr7MWC30jUBQEO4QYMOkvzqlt5imOzQbNfoV9ADlT53m2riXO+qdNlQyDmqIdi8kCT42WX84j0geEEJqbKftuDoGmUbW/dN38JkCg3QYRLDqeHnmk97tTMflgA7YK60RwzvoRxpTSUntKG2xJ4cXLiBHHlINm6+/tx36Bz2f4lTHRh70woBgGNbQHNju6iRBByQCC+FWUCbYWpBE7rIKrntkMORWNv63ULkMVBlJIoZLdOVh4+iwViXuUs7KGTLSGV8svknvgcXE1yCh4ubMCPWoDpK3ChyXVAForafYiGKuYyvDiG1sySrLWu2wf+FB7G7+sPRq+aFCIsQeQ1h1bP0+m1qgPCdYGBkpkVPyyyyqBC1/vXRTGyDHyeczdxzduELPjfHXHvvb9K6oU/qyxXgU4uUeyAdbGTzHg1FiG9hjtWoHJvov67IiJm2jgjqHtAjN8/C6BR6NxlwFCkb+UTHKxtqeKLzAJMWIhDvGKFlYnGfyWMabej5p+zvLVsOJ3RgvZxUdM9eLXg1EVH8OtP70IY9mjepHz5i9MZaCg5sK5at8m3+GGGnkgdKEleYR8UwjrFFGPXv9aZZA8jiT6jBaZ6HROXufxT49CUsltpbDnjcwsEisMwPH4fkl4kPeZkFan+hEDrPwX2FAkpdsHrxH/W2diRe8/o36YM62",
+      "frame": {
+        "push": "hint",
+        "s": "0c79b903dfa9cfe21a48d372103e9591",
+        "st": "7d9db97b71f8ae4cf60ca1de995d9f5b02ad4fb46c0f199b5ed5dec88b780a60",
+        "w": [
+          "rm"
+        ],
+        "rb": [
+          122
+        ],
+        "h": "AgICAgICAgICAgICVqITR6mRmvUI0MXq+5GuoYKHXr7MWC30jUBQEO4QYMOkvzqlt5imOzQbNfoV9ADlT53m2riXO+qdNlQyDmqIdi8kCT42WX84j0geEEJqbKftuDoGmUbW/dN38JkCg3QYRLDqeHnmk97tTMflgA7YK60RwzvoRxpTSUntKG2xJ4cXLiBHHlINm6+/tx36Bz2f4lTHRh70woBgGNbQHNju6iRBByQCC+FWUCbYWpBE7rIKrntkMORWNv63ULkMVBlJIoZLdOVh4+iwViXuUs7KGTLSGV8svknvgcXE1yCh4ubMCPWoDpK3ChyXVAForafYiGKuYyvDiG1sySrLWu2wf+FB7G7+sPRq+aFCIsQeQ1h1bP0+m1qgPCdYGBkpkVPyyyyqBC1/vXRTGyDHyeczdxzduELPjfHXHvvb9K6oU/qyxXgU4uUeyAdbGTzHg1FiG9hjtWoHJvov67IiJm2jgjqHtAjN8/C6BR6NxlwFCkb+UTHKxtqeKLzAJMWIhDvGKFlYnGfyWMabej5p+zvLVsOJ3RgvZxUdM9eLXg1EVH8OtP70IY9mjepHz5i9MZaCg5sK5at8m3+GGGnkgdKEleYR8UwjrFFGPXv9aZZA8jiT6jBaZ6HROXufxT49CUsltpbDnjcwsEisMwPH4fkl4kPeZkFan+hEDrPwX2FAkpdsHrxH/W2diRe8/o36YM62"
+      },
+      "opened": {
+        "id": "2222222222222222",
+        "from": "634ffad2253d580a08500e14fd18446d",
+        "n": "Reader",
+        "at": 1765000000000,
+        "kinds": [
+          "replyToMe"
+        ],
+        "to": [
+          "2ea06a7bca900cd2410d78584bdc1add"
+        ],
+        "rp": "1111111111111111",
+        "th": "1111111111111111"
+      }
+    },
+    {
+      "about": "a post that quotes two people: replies first as given, each once; names sorted, each once; the name trimmed",
+      "signer": "3333333333333333333333333333333333333333333333333333333333333333",
+      "nonce": "030303030303030303030303",
+      "hint": {
+        "id": "3333333333333333",
+        "th": null,
+        "n": "  Léa ✓  ",
+        "at": 1765000000000,
+        "kinds": [
+          "replyToMe",
+          "leaderPost",
+          "replyToMe"
+        ],
+        "to": [
+          "634ffad2253d580a08500e14fd18446d",
+          "bc609618bfe80ad8dfcc8e15df6c07c0",
+          "634ffad2253d580a08500e14fd18446d"
+        ],
+        "rp": "2222222222222222"
+      },
+      "h": "AwMDAwMDAwMDAwMDPbI1LJHJGNPbCEhWclXPZjBSwqhoDxsUyE+oc9+ib4SRRZACK6c/p3Wgvt4lvqyPNq+f6GkMXXlXbBq5k3fKCL05HXZ0Log4XmtpsT9bhiC1SIyxu70WROj/8bbYxfCLxonTEeQgMhtDaQePPnwuYm1bl4X+IPlvhFgctw4qEM+T8f4o0vAOP/HiqhIg0eNVw9Irj5a/KPzf9M07orTVeSnN3U/2GJ0Jl40Wh0/7GgIFdY73jXLkwuZGKJtWQNBtAwyrO5BuFAxa0DZC0vtZ7vvosQ0zUjuYFfsozNLIqSwDqoB3FTH/NtQyfZ6MfxTZSifSc3f0y0f2zW8GaiMnkiwoLaRg0Qmi3utwZ9076wG4J45iRM1klGYeE14HFITupr4p287TsYuUv/ObqsyQYfEUotQd78thwb60stjJaF7amKKgjgka9FOdSO8tSw/pnZtUJCUPfkQmm4pFE3idQnKlFPviawvy2AyibJC45DWHj29gRYPCoUKhrTUAdfKYUpuFboNGhtBeM2AmPllTCWN7L4fxuUAex6d+Wk0WnEMK+8zK41H5p/8vCRXCAQtp3Pt6JsAVHNhmt+bI/+i527e9Ge/Zs70rup4qFvN/1SDuCOkFgBNuF+9Wf0jbab35hbCxBA4IrlILYRE39k9lqL99vlRTQJbn/oQEh5HIJByhmkco/b5Hq8bP/o8to9wA",
+      "frame": {
+        "push": "hint",
+        "s": "0c79b903dfa9cfe21a48d372103e9591",
+        "st": "7d9db97b71f8ae4cf60ca1de995d9f5b02ad4fb46c0f199b5ed5dec88b780a60",
+        "w": [
+          "rm",
+          "lp"
+        ],
+        "rb": [
+          62,
+          195
+        ],
+        "h": "AwMDAwMDAwMDAwMDPbI1LJHJGNPbCEhWclXPZjBSwqhoDxsUyE+oc9+ib4SRRZACK6c/p3Wgvt4lvqyPNq+f6GkMXXlXbBq5k3fKCL05HXZ0Log4XmtpsT9bhiC1SIyxu70WROj/8bbYxfCLxonTEeQgMhtDaQePPnwuYm1bl4X+IPlvhFgctw4qEM+T8f4o0vAOP/HiqhIg0eNVw9Irj5a/KPzf9M07orTVeSnN3U/2GJ0Jl40Wh0/7GgIFdY73jXLkwuZGKJtWQNBtAwyrO5BuFAxa0DZC0vtZ7vvosQ0zUjuYFfsozNLIqSwDqoB3FTH/NtQyfZ6MfxTZSifSc3f0y0f2zW8GaiMnkiwoLaRg0Qmi3utwZ9076wG4J45iRM1klGYeE14HFITupr4p287TsYuUv/ObqsyQYfEUotQd78thwb60stjJaF7amKKgjgka9FOdSO8tSw/pnZtUJCUPfkQmm4pFE3idQnKlFPviawvy2AyibJC45DWHj29gRYPCoUKhrTUAdfKYUpuFboNGhtBeM2AmPllTCWN7L4fxuUAex6d+Wk0WnEMK+8zK41H5p/8vCRXCAQtp3Pt6JsAVHNhmt+bI/+i527e9Ge/Zs70rup4qFvN/1SDuCOkFgBNuF+9Wf0jbab35hbCxBA4IrlILYRE39k9lqL99vlRTQJbn/oQEh5HIJByhmkco/b5Hq8bP/o8to9wA"
+      },
+      "opened": {
+        "id": "3333333333333333",
+        "from": "2ea06a7bca900cd2410d78584bdc1add",
+        "n": "Léa ✓",
+        "at": 1765000000000,
+        "kinds": [
+          "replyToMe",
+          "leaderPost"
+        ],
+        "to": [
+          "634ffad2253d580a08500e14fd18446d",
+          "bc609618bfe80ad8dfcc8e15df6c07c0"
+        ],
+        "rp": "2222222222222222",
+        "th": null
+      }
+    },
+    {
+      "about": "a name cut at 64 characters",
+      "signer": "1111111111111111111111111111111111111111111111111111111111111111",
+      "nonce": "040404040404040404040404",
+      "hint": {
+        "id": "4444444444444444",
+        "th": null,
+        "n": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn",
+        "at": 1765000000000,
+        "kinds": [
+          "leaderPost"
+        ],
+        "to": [],
+        "rp": null
+      },
+      "h": "BAQEBAQEBAQEBAQERzXA9PcSlZ4EygmLzbXQU/IqKjZu20dzThqmRjKo44E+CTuUZS7WrarF0qzT3nqSJwmVaLXCXL0jn5n0PVLpP3CZoPZhvBq5Sm3RcjARf0A7eQqNGmHoDl7bcOEXkdQNsQN+200yt5NQHyRhXlW+hbBYYvh0vcN0+Yuqf6FDOuBlgwI2TjLB0X59kywPVsmB3H032qNTv79N/LJiXHQZbxUX1Y71sd56+bk65e63RMDmKoqMlPm+Zj6uP8ObV1RYr5WGOJbRHn4RgU0/RfcJM7GTg79FKxbuyKxpJkwoZSZTlR9V7QBN8/eu6p74TJdJnu+c65upawmfMJcUKUoTy8p8Y9UdejMdPv1jIctGx64eRXdm0hy24OfzYsQPrWD4XLlxophZYtRPSq3LeL5RF+8iKWtv/REQt4fStL1C785BprIUGAGIAB54wVLvEBpdw/9GGzpftx9ZQbMhXSuy394FkSRoVOzkA0FJiCF3E1pi0YG3e5V0NPgv9Hs5B+qWqbs3LMJux0qwLnpRRA4FRjNd8cUr7u/mf+yYO0dlsrIHUoVpe6hGpeMwf3Il6frIRBhTUQ91L9GsMUbynSGTacN3rKhOQHAgEKcq/YAEyosMJb9KGiFXS/Nnzk0OYrGkhesZ89R95qEvB+AuvxDwCNBcoBDGKCWfRA3cOGNQWSP5iLP1HAFN4IZz3pzkmMec",
+      "frame": {
+        "push": "hint",
+        "s": "0c79b903dfa9cfe21a48d372103e9591",
+        "st": "7d9db97b71f8ae4cf60ca1de995d9f5b02ad4fb46c0f199b5ed5dec88b780a60",
+        "w": [
+          "lp"
+        ],
+        "h": "BAQEBAQEBAQEBAQERzXA9PcSlZ4EygmLzbXQU/IqKjZu20dzThqmRjKo44E+CTuUZS7WrarF0qzT3nqSJwmVaLXCXL0jn5n0PVLpP3CZoPZhvBq5Sm3RcjARf0A7eQqNGmHoDl7bcOEXkdQNsQN+200yt5NQHyRhXlW+hbBYYvh0vcN0+Yuqf6FDOuBlgwI2TjLB0X59kywPVsmB3H032qNTv79N/LJiXHQZbxUX1Y71sd56+bk65e63RMDmKoqMlPm+Zj6uP8ObV1RYr5WGOJbRHn4RgU0/RfcJM7GTg79FKxbuyKxpJkwoZSZTlR9V7QBN8/eu6p74TJdJnu+c65upawmfMJcUKUoTy8p8Y9UdejMdPv1jIctGx64eRXdm0hy24OfzYsQPrWD4XLlxophZYtRPSq3LeL5RF+8iKWtv/REQt4fStL1C785BprIUGAGIAB54wVLvEBpdw/9GGzpftx9ZQbMhXSuy394FkSRoVOzkA0FJiCF3E1pi0YG3e5V0NPgv9Hs5B+qWqbs3LMJux0qwLnpRRA4FRjNd8cUr7u/mf+yYO0dlsrIHUoVpe6hGpeMwf3Il6frIRBhTUQ91L9GsMUbynSGTacN3rKhOQHAgEKcq/YAEyosMJb9KGiFXS/Nnzk0OYrGkhesZ89R95qEvB+AuvxDwCNBcoBDGKCWfRA3cOGNQWSP5iLP1HAFN4IZz3pzkmMec"
+      },
+      "opened": {
+        "id": "4444444444444444",
+        "from": "bc609618bfe80ad8dfcc8e15df6c07c0",
+        "n": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn",
+        "at": 1765000000000,
+        "kinds": [
+          "leaderPost"
+        ],
+        "to": [],
+        "rp": null,
+        "th": null
+      }
+    }
+  ],
+  "opens": [
+    {
+      "about": "as sealed",
+      "h": "FBQUFBQUFBQUFBQUM9r0mMNRjrKODTTKS0TtPPPGdf6b4nOsxqkdK8YVWu/rjtfuUjgh3DkRd2/YS45qewC2ETWRUOlzNxskV5078rkxBJB0HmmLkLFMjVgRRNuh2ED5jQKFWP+2jg3dR5uxzU9GIqKvPetoAO9tsi7b1MKUef1oR/NiXM7cAgID5Q3lEYAfn6WnNRad1w7yvkN3wEocBYU1FmEEaIktKJPhx7pOq4q1eEUyZ4BJrg552EeTiakA+EaztD4c248oZH+9Ct1pbZf0GkxOSP1Rkt+aXiNfjXxtVYbYsHa+u2xUBTVS2kpaAnpwJrhKvlOvd01v7yanVrg/MMqryQ09q4nJaJkFF9QUawtm//v/RPyTaZllFOi6sWcWdHcorHEU+uyz5oCLGUEqOOS8YOevkpw3gl07msFZcgga2CIBV/N0zYOblL43UFkGRM4uMeEBYvCJ+8ivQdfXS9gTFZUfAZ+ZSFli1VUg7pllLqL4oke8j/hCRtfYzFE2QkZrg79Q+2ujNFYhREUNx1MES9tDJUWXCAHZUILwKSHwT2DvDebpxhE13DPKNsUoFNzX2dms248U1zfcGzPOyGkbDLjmEVaNeJgjsgR0Lvz+CV/uuO4XrRsimyOF2jmzMYFFJ9y9in/ZdOcLKHLF8rm64lFNRNNfrRFd9Rmu4Ap+0D9QPSPuJaQS+wLIrQsMpZKTUreZhgU1",
+      "opened": {
+        "id": "5555555555555555",
+        "from": "2ea06a7bca900cd2410d78584bdc1add",
+        "n": "Leader",
+        "at": 1765000000000,
+        "kinds": [
+          "leaderPost"
+        ],
+        "to": [],
+        "rp": null,
+        "th": null
+      }
+    },
+    {
+      "about": "not padded: opens all the same",
+      "h": "FRUVFRUVFRUVFRUVGyUDhhpKxYpI40d8LcdVRhh4Q/yDCmqqtZx+ugMfzDTaGeCXQfde9TpzWKUiij1gciT+mXisi3F9e4c/UYJrPflqNe+oltRUMG9Jc+vIJ8iMrwBB9aOltlSI1RdEiuPYCLeAFbnn0deXnlv9l3OsxNU3dXptQh52sn1Ju5rzz3pfU34RWX5v7dRM0CR8kXD2Ok9yWd02+nBR8WU8t2hdju870QRUcgiv7S95aA84uPPx62+uoEdVvCCIdeuDe7oZueTaZ8TlEBQf/8Le6sxOvn4pdSdUd3yM/7eZqmAGvUeXrB3Dgv3nHNLuz8IJC7adYmfEswGXErjFSbr/jdwWa9qSj84xnbfSRLW93WHW1FXeUWEoOWwsteMSFgIb+JiOF8pT4I52jt/0CBbNfRnEs/H8/uwNNfUR",
+      "opened": {
+        "id": "5555555555555555",
+        "from": "2ea06a7bca900cd2410d78584bdc1add",
+        "n": "Leader",
+        "at": 1765000000000,
+        "kinds": [
+          "leaderPost"
+        ],
+        "to": [],
+        "rp": null,
+        "th": null
+      }
+    },
+    {
+      "about": "sealed with another space's keys",
+      "h": "FhYWFhYWFhYWFhYWUEafrcNgYNrHlkH+Eq8oybwHJs3JfwP5QvE0493FkNSXvMVX0Ih0C7zTaQa3+V8bMV9y7vmF/xfayks0dqgq3LHDNH+AT8Txxfy/A80fmf3r+7kMslD5rQzEovdWVoy1DMwiOhm+8172oJMjVsbq5KD8n3smpvb1eSW8+Ox+U+d8s2rsXj3NBX8aqj6Dv7tmBgp04A3mRk67WSUQozPI9CRmBq099Xu1k05eRRS0kj7k38D18KMMUqcuzXL15YGUghCX3E8Em7QWQvBjGsMNRPiUzWe9ATXR9NPAnDcr5Yu1pOAam+O4btM4CH6MpKWRh6q3qFJDxrFQE45HjpB8wtZjrQ9EkyMX5rSJbKMWgFW6tRV6LRY/x/FG9/08/5h504dsN9h5H4LChfrK21RHJUCWAtw26SARPKNPRC7k8P5gy+sJrutdc0LPt4/VBDs50Z0JWXCw2h24u9HzP0kM/zg9Tg9KQma1MleBsXIO7O0PKi9Q8axEDZP7k3EogUwf7E8HoZ7sxISEgW4Y6UpvUPwW9TWEn1hhHeNm5rooNo//QJxGOnucYnFaCBPvZZLYSOgE4UBwB7c8g2+1RhH5u9HMo/q4yzwlTj5AuhW59tjtOq/NE081KPHNi8FYatk22krYesbJ++lHvSgAweavvHCLXpczlovxz4kaJDrYk+Y/uALxat77ewq3+5DH1VK3",
+      "opened": null
+    },
+    {
+      "about": "signed for another space's scope",
+      "h": "FxcXFxcXFxcXFxcXs0MUhjFMS1t8cIuDIMBvGcuyMKfqpfoaO4QBkYOCGqlU6wYgRwv9eKqHDrL4CKavpfSt7KDqyLAMcn2kkWCIliGYxxFSB5+CPFnzbrN1v5vDefllZxH8/x5pIV5Yh/neQXN737DlTVBaX3ZghkdYELLS0CYwRJChkcgbQEGkfBT4JbkIrU6M1jNXByLU0jk4kylxyuKr3WWyZPnqVS9DwCt1bRyTZeQ1fjcU6yof9ceNFws18DwbgYnlewOw8AaeIe4Gn7BqK2QQMRUyyBjbzI1zlZObiWUZ811VqDxxZlP1ihTfayMcDviFXHk05BdZNOEsu7wvUKDCJ4K/itB4rBIrQtCIh+CVNl9J8gWFk21QGOPLE3UGh1qcFK/3BmmNBgoWWJIeA4+rWGubWuYNU3koKPrc8QvoLcDH0z55ZkMVFeo5lDvD8+ZskDLuwE1OYfP+lVBlUiJ2RXBrcILjbTumVmbkLGjkWI4a/xIJbjskoqzoH+2XsOO1FA2Ql/LuI3od6/MA/Jv3/cKXfTHr1Wqiq8cP9bVABVzWVLKeHDTtMLRQiJU164RbnpHR2nfa0PCzf+myxiBLN9juBeBBzN3+KG9uiVQC5QlRPKBuz2t0ek1Aqt/jIDgvkGwOjMIcvbQULsd9kFT644Z6rQ9NwOBFMn/oglbUpZ45SJez3n1hphhcIPmwu9iCgeR+7mJf",
+      "opened": null
+    },
+    {
+      "about": "signed as a message, not a hint",
+      "h": "GBgYGBgYGBgYGBgYykJBGB/gEjnrjptLE9cyQxxfGp/vbj5TEzsE+pD/pFJ9s66lJg48rxFqYRKKO0ez7Ez+maq0KtRU0Djf3zDlZhTrKfxHux/EuGa3u/o2VhRTuWXedUbWq9PVOTOKfDnPZkRuUtVqkL9p4tO4hfk6NSS1JDpjQzhoxIVtSZ3iqGeuavExDZmPhVJNOlQHfUBLtC2N8mrWFqZg5flDuqjc/Z0je3TZvOt9tqNyEW8+fknLEf/R+UECx0wxngwUBFDOMpuI61Hd7yVI4AerjxRX2oKlRDvV7kjpo1cCd7vlSwofBLDUpOTZw6eRG1TD6zqJYbFfs2oKOVUYfga7HrwUTUkq6jy0LcehL0VxC/iJK7RrlVJ+Xp7k1yEoPmWoqbHWt5O7TNBt7u3UShqhdk1tDavMPwgp7EiwczUSl5U+e0BhlLpjyQXxXJrY0/0+F8EQOBgprgSd9O1FFnHOJyMy8RkMU52fuF/c9swCfwA5Jm3rxDwhH/RjazhKzm/LmO03GVe37//2gT6+QIfB8kFN9BJgkjm52NspY32Rk24y3tl9xWD/t0Xuxu6WzIf8P8+nBKt/qOxh2e3mXnes5ckWWUTvMA3ChlnztP+tgJCI0q9IQo+svAHAZDhtK5vYb5up/Fj2hO7mm3X5R2SBWEeTkl+SCtg9x+uE1s3+3HE4ss2aymBp4CIbVPJOyu3+UL5n",
+      "opened": null
+    },
+    {
+      "about": "a kind nobody knows, and nothing else",
+      "h": "GRkZGRkZGRkZGRkZ6umAykSqOnbxIpunzGPRQWbOAzaDnEzBj9p75I4KKyzaobjKNmuGQ15gGylKwmnPUK+EneX1alErffk9ZpQRERTF3Ek9se+jzwWLbTsTYPudh0Iq6FpnVjgr3v41sbrriXH9iN5Fl63wdvRtuaouqfFqUiaGu4wNwA2/VsyKIA3vzf+brk2FpdU0GYV3ESnM0mZ5rD0iybCI67QMDFFSghwFBJmawJ7Yzjk1VEI0oHa8N/EBiRstDrDZMPRzcUvfl9SPFNR/QHYDMEQXX5nUMFtvNRXsVer8IY8JPGYoqnDZ6pOFM3DE+lT95bW25YYac50hwvg8Y4qCMrPnEs62ctiUTZSwYIN9Pn/84X58fV3bm+qXJ/eb/BPm31JLhvLCVUXj90jhnLQRO7parCNKntqWjFJtBUjbHTuoMBvnYGbu3VDE4MnghNA0Lg3AbWBssJNZSqdQJVxob6BIbMn0JOpd0i3gPN0nBIVj2XQ/VLZ6wn2GrZIka/CUKrz9JWMwnE+K3VXlyqiepPgDnATAq8E7EfTKUbRWV6SVPqXczwjO1D1d4GDBYFWOJrRRArolXMhX4TfndqwV+e+tlN8ZXSYbUbhB7v5Q52TMXhu9NgHqGs8sTA1HdOl6FQQmmlOdgRf3gTUJQMqXXHESSC9ka/c78r02f8tEo3AwqUQa8x5yhTl4xkoR6Sof5ia5Yc9I",
+      "opened": null
+    },
+    {
+      "about": "a kind nobody knows beside one known: the known one",
+      "h": "GhoaGhoaGhoaGhoa6M9ZrN4LSeAyemH2Opzfl3LooPvrYoT31ErSvUkeHMjp1CG1CTV9XNRQusfzYaoa3WmoQIqosjbOLggbdc0oisR2mNCI0vJGja0xs0YxdoIJQJCPZf+B4Sg2fc1zO2xh5itvHZybmCSbDA6hM2yqQHpjtZhhfSqIOx4XJ803Da+M8CHjVlsRW7mGyc9rJRW3VhBWGiFvwAY8UujS0FhC+npAjhdQILGPTWKl4vOJQfgRD1SQ/KGIBkhnL3MCgTWG+PhicRXYQjXdvDFIk1r/bt0Pv+aPeINTUvw88AX2qK7wRM24WNddv8lMBBJo9zvsilvd2fwB3XXgml2xs7Ly0nFtbHTTG+7okGBLgsKxtiGEdqfdyCLEWsDiC3jgpcAF1zibytRmSQFWzHFFkpK1Y2vjAKchF/71SrOh4xD7wZ8ysdVAvpi50P68z3M6IuJFcsmsiQkcSHbGfhSaoM0fD60cc6sQdqglN/HwgQvk2vjKCNx+QLlcaPSrdPiI+wTfACrP//YA+O+oqi3OwMM6M1+pXw5ORCi6DjG0ByiMI1VnT31GU6sQ9PvZLJz/XUyaymZJWnWHT3OoRMChJCIOzI+6IN2728arlo0u1fHIpH1uEItofZDMc7BZrK1kcfl3UwHiHjpSuEMQ/c0eTWQmdF3xIVz+igHpVl6wFU3dlGWv65Suzx8QTN/VGlzTjNSv",
+      "opened": {
+        "id": "5555555555555555",
+        "from": "2ea06a7bca900cd2410d78584bdc1add",
+        "n": "Leader",
+        "at": 1765000000000,
+        "kinds": [
+          "replyToMe",
+          "leaderPost"
+        ],
+        "to": [],
+        "rp": null,
+        "th": null
+      }
+    },
+    {
+      "about": "no kinds",
+      "h": "GxsbGxsbGxsbGxsbGg+mEr7deL3wRdFcmCuosYw2nY6frH5UmUo+zJvq6GGpG0crvBaN0Rbg/3qp2C4Xvgy9m5Yq3KMBQdr/kVq45L2XhCLE9FVa9boocfAqFcXXIX4bnDfzGmbeO1NdbtwdwXxSqkbtQBYOf7PsD6Zn+L+zJWcYSbIFt6T/kkqUNFLIBB0rJCL0xtn/wCoCyl4pHnbR4qu8LO+/6/52RFU5SdxRiO5ocIzH1I4PA7v7UBnQrQic+kEVV2m8owl4iLoq62xuubGLDBdXjg026xcNthhQT8IoWP6yRbQWcaLqWyIQGVL6Si0Q7abnwDOzMnRZp0D9R1CJGPH3hf257W4hRS7HLy6lHZD4bNh0fOASOjnkTdj08awfso+u5ZlIZM54jiAxeTnC1EfUOGUsDAhX4y4y4UZUKSp/ZMUC/jwkY/2swR9qbo/r1ROCZiWTKHuHkqOSLT84GYhi19EWuVpSgxFWxUL8D5uppk+kNHOO6wGAiBTLkl6jbPwh6nv/9cO69+4b7Qp5VDPFjp3ADYmOac9m4Q1SR11W9OKsI9vzCMpzRLt0UuA13Z4IV4ydlMZZPVm1X45uORMyi7uHDywusE4p2MY8NxWheZXmZY4PZ0CfSzvHnJ+XCO5RNH4lJeJdwl4HBubuzIbE7sYNXJE51AMqWFkBCRa9Cx3aXdLGO4s1YLClOcS323s+5mmHp5bw",
+      "opened": null
+    },
+    {
+      "about": "eight people named",
+      "h": "HBwcHBwcHBwcHBwcyRGBR7nLA+aT3es6Gx8fBxX1xY5kMxsmOVvaVIs+7u5gR4KUyUv6Qt6Ec95/kCRuG+MKDtr2kOvtcrwx7gQ+Sdl5J7MQ4JVjryaz6Z3u6aEvhzZgFjQfIJGgfFGMuUzRQixZxtSqaHnKPJypUNUNGT0pouR8FWd1e5eh2kir0Y17yvRtFdPMPoLaQAYlKA54hCPooVUE4zmmGL4m/2RqvtjL8pIzyTNosMLSsEDVUsoPmp8vxzMVmThx8iVipHDg6WXdNMQnk4rTyUCNyIwtE25ioOjVZywNO21z2KcFr7SR/c40A+0crQvS/UG3nUX9rIYXZDqLr40OhW0vCytQxdMaemGVKi+anFVuqt8bUfBgoIZNOTMQud67fSaly66UjteNofkwEjgslUgG5Jv53blMyywtCVJf6srgieuQmzeEYz+qK96L5ekRFsXjUUNUYXsTKeR02CN586IyMg9ZUoYq4eeTR3vmeYTQR0uPGItSB4GhNDqlapvACjawkeHinv2r9OjOwBCQDmmnfXcVzQ/uMtFfOz3XUJNOoZ21999b48kqvN+hlO3i1iO175ECHYSOPEEcF0/9R4d9NjysQBiyNeN0nrIjnWjrbuX5kpM6YAmlpZSwAtufhjIZzoegC0rSiHgW231zWc/Zz8eWRHHBW3wOtVcxGJio5L2i55LQ6p92kQGNjbJrK+w+n+fXeurW15o9dEMMwnLMx7N0BVCChvdMEoXraJmD3TWxrtAZ7EoZWmOAzo7xLPqdfLo0Z5VnmSS7HOz9EBwCFcA8G3wXkt0bGzcGOxg4VFHw+oZ+dNusNuXFW7wtb3QMsDZlgWUsjNuzWHtFPvfTFmMiPhCDxVv11nT8JSsKAV5OI9MwrYtAIpD8mAsfyYMqb9BT1w7EpxzVCmmUMZqoZkeWZ+0QremltOqVHwvrfeoIc3VhlmlO0aFrnds+tUT6QUBY+3b7YZf+TfV9ce6gOnlgBZI9LWTxBYXr2qAgR7mlHaLuSE8aHd5CVKbZHldQDNgkYPn57akNDNq9fH5NWEaruw==",
+      "opened": {
+        "id": "5555555555555555",
+        "from": "2ea06a7bca900cd2410d78584bdc1add",
+        "n": "Leader",
+        "at": 1765000000000,
+        "kinds": [
+          "leaderPost"
+        ],
+        "to": [
+          "00000000000000000000000000000000",
+          "00000000000000000000000000000001",
+          "00000000000000000000000000000002",
+          "00000000000000000000000000000003",
+          "00000000000000000000000000000004",
+          "00000000000000000000000000000005",
+          "00000000000000000000000000000006",
+          "00000000000000000000000000000007"
+        ],
+        "rp": null,
+        "th": null
+      }
+    },
+    {
+      "about": "nine people named",
+      "h": "HR0dHR0dHR0dHR0dLjzrGW9DjZq597pObosZUoQ0v1LT2AU7eEJcCzb6kdI6Es1GGQ2r3sSZunyojzUfajhnVSAUaSN7kkwIwUO0RZrfaQJveOOUj8HzVhi5aNDVCSf9z/x0nvoNezmO+9fZ/tob0b7Y3BTlayVugEpybXB07YEGjqMGGGIuD3rzfKlUBidrXcKPUhkyPtXFHIWb/TJ1NNPsAxpljB9ewCv+XySNu7WQXFUJSi4k+nR2NFAD2815WAR97DGgXuY8f2tjV3ViLERpDKfQ8Awt8FCei9g9SMOeoO7QttZOCIXINHuL0nPpvdTiGlzMqC/xmncyxYXIvuqtZ9AFe+vc+RJm53/2kWmDFgfC7TKj7G9rXcrrtDz2XbV9IMbDycrvY0LAyk3tvcX44ROLYoDYquOEiXLkwoC5kPWvKbboKXYP6iUL2KTruYNhW0qACZLclcDzwh4rGebSV/mWT1OeE8CCIk+rW4oWbZgv0K7bJzqpW1qopJx+nUt4yeYKXXeAn6IDcHaBIXm7mrMTrl/hzeheU8vvygNyVJFrf79Vqy/3FTKTUIsJnu9Y4FVEPpnWIRDN3dWEeeL9bGKFXz8fvn5M8Us/Dg16n5BJY52R7ZjEwQ8V3sK0qctNUApoClw3YUcpDdcKKiDpgvtOft7Jd6ef0mlcbtNMCBxdAHXBWL0MXtdmWH8nVl/g9+J9cq28iK2tIbaM8IEVXz495o44BPN22fMIumFlcb1Ia6/6j9qpT5FbLQ4p4w/cHIOFGLnuJ+v1P1Kas8FQCVaazqJOKk23D8sQqOHnKLq0UUPmHz6cwjPW4xSehl+74F/af/vH4/xRALQPak2FsZ7bqYpSPDYOUHEp3+4kzBrdfeu5mEZIByc+GB9TbenfMBM0pe0A18LYOB3DSDgcTvqvxskkEfWuAqMo/x5vy5S3XwFOoCFJKOnx/U58xtZ/w97IdW94PsHrb4qTiGLMlGW567fSGmytevaChiqRhm1leJGZecqjhN4t8ns6e5ZXHU7M+VYz5H299UnGhs+HnVXDcZG2cEZu0g==",
+      "opened": null
+    },
+    {
+      "about": "somebody named who is no id",
+      "h": "Hh4eHh4eHh4eHh4eHVb2gDex6YdtcFBm5bk3PLYhj9KQKlOTWCeGgWRplHeaLSIYUi0IiXp1ScdRj2bxmOpY6MbppwxVqMoHwa8R08MCFYx1zuaVnctWWVq5x5iJPC9SWXQgs4AFwXp+HyibIM4s2f7BCsW/PST9o5lbUusHr56jx2L9N4thJhY94h8qqwU3HsCCY9ZkYT9+U4uSwznQ1Joz27zppTm7aBMazJjOxPzBsxmb9KGuoCYeFnbBQbZG/8eBOXnBShS/inKFd8aHrABC3Yc2eg4HAdRRetLBlxGWh/wYoAG/sclG7pn87hN62P1YeoFFK33QxXj/Don4M9UqBg6aWLmqAV8b5Jv43W5l52Uvac/YhZc9JHcvnmmE63YMVV38U8qXsU6Sr8e83ysic5Lw2PTeFzmk80nVJy+lAZw3ZIz+qQ++t0tBUhkVjEAMd7HQUpGN+lqfuWf2w7rFLS//uieX/XGAxt7Fve4llWTD63gvWJTqL2Voy5hrNKSoDOZxriTQIKVah+oyfQIpwdpyccsp1uhMoOBtDfWtFnGfOMI4RwRwLy9EtOlkSmYW0G38f8/q35CQHq9/0nXn42p/7yJu20p6aU3lvQY/fP91xvxi9ZVX/THcS5oapLjZjaKjkgGd25sXbgSunyAJWSwGpGy1ssI9SvG6to8mkWYoTEcO8qPV5uLcRP6gmrZpMPX2UripeLRJ",
+      "opened": null
+    },
+    {
+      "about": "no message id",
+      "h": "Hx8fHx8fHx8fHx8fEXhRRhktat5vWiGa+av+2iqNLctXJ5maVpKJkoKXcxxE7NINL38ayG0pBWTFFaED5gEfFmpxbnOhxCMs1cXDLfnT/5GRY2BBttpgiL0yeyTBI04FDqTyL/MPGO3GqfdCoAA12JO7KZ4zXC7m/nHh8QQr3ae6Eye1/A39dDxYY77PE0tJPpRGLoHfEdMfIuR8LvNTNU5mbUfBDheOuhiqBMG+w0g8fw3QtWKDIITLYawUQErEKkUF9zJ1XcevhDrgkVsiEGSDs/3cNNAzBr76wXkWlM6g005Z6q48dStJdztS/NQkSDQj8FqwIKNtnN0/9W8xogWVZ9dPQjtd5riopC62PjSY4BA9/3GrNmzBOxUNxRTWq69/wrbD8d6B3O16JgQgxNbj0JOw7dOf0Y8CkKyVF2AB1BNWOLns/daulaV4Xjtic5lf0U29fxRDnr5NVPKMHyKu0tUq5ZEY8vDFt+ngPOCg7li3AJIOu8Dy0gm8IcPRL/fhgtXZDaI7XA9lwPxiVuLsePpclwL6CCkqfnucYzO74LrxRDsvd9VyuAiLYjVqjYrR6z3/14CO9MbX6t/ZQGWbp2ynjhSil7Ufkb58u/Ilhn7imh5p9++QoK5Z5hTfShZBW5GayFc0SqT8FuInnMIdQStVdZh6noDIPLucY885zFNXCIwSozIiPyOvqL45pdpqEc54OeRjKrd4",
+      "opened": null
+    },
+    {
+      "about": "a message id of 65 characters",
+      "h": "ICAgICAgICAgICAgZD1Ml5oeVAa1enFa4CoXea/VfTvlkmr7c/hKmxRBFZ89A1WsMK+Dtz3vNC+oruoMXluhHAC3r20F21U+Hm19f5LZVQrUTEK83GM4HbB9Thi29eIVaxlmIAZXbgyJ9SyJfZtWBgleDsmFv5WS0m/52udsQkf8+1VXcgYY07rx+11Xns7QO4eFi4PmNKUzWMJGmizX/oNsOYGw0nKjTxG4KIn8q93IX+CuglWPCiWjf4aX2feYYJpAe9m8ODdiqlPebaS7sIjGUP9MRaFjfdTZ1nC1VF8gSWTCzx+BNu96qudCA1n/epipnfPBbYAgZZ+0lAnCFDS0k1HzIB5p4T4y3wmHk8/HKnKHlP70wR/2oxbXe69sZtwGJYEmoAzMsyNJ6c3PNokQ4gINg/VqsgQuHX7BpB6YVborxpCevPirXMO03HP62vdhTMhTCd0sn1d0yDug/2VyIdhZ1lgRx5mYUKQi9ul0og/c1+1fsujgfMcmbtmKFin0hMpVZTK2vMTST5Yp/FRBguI1394BISyerCsfxx7TZ7l1VOuBihr/7ByRTd67dxwUaiaaHipfakB3LGJzuRBzz6VHieg9EZBlG0nMTozLakL0xMIXBiv08tLuOn8py83OwILNvwpX+8mM9SM5fZnHcNCWVTh/AsIiDnBsoDpLfPEu7v3qV+avrdMk7iozToFca4m8gCDfbEK7",
+      "opened": null
+    },
+    {
+      "about": "a time written 1.0",
+      "h": "ISEhISEhISEhISEhv+AJBKrKdT2CAb14ITaExhRGKrmOipNYtiglzYD3HTLQkDGtgikEVdYmq2aoq1QG4NCGn7olCFHGrahKUzUsPRxwDK/Dk3BPlk6aRTATjrxWZbzYzNR5J2WZWXf4tj9AD7yau+o1SUYCGuv4Pg5Usp8EDFF7UfciVxhOUeyC5KA1PBY9btGU7OqW+i75l+6hIY7mkr6PuR1pq/lVQP+XMF/MGlc8XuPzfk3me4rpax1ShiPWzy/1j2xfLtshdMbloiT8zugfXCB8wXspf5lW1CsaTD1gvlcC9HDPzLZJpUKslQKswR/k0huto9YUbE/LwDDV9llgByTtLI1zsCvvtcl7NTyhiwjhkNBg9JKQ5bgbVxeEHlvNYTovo+wWhjxrH0/3Kd+6xhT4TBZgB487iLSW4fnu/FcGtO6vZeN/FTCvtFZPXzd9pqPYslmY+2YU2pjw+FvZH/IxXj21jiwLCO0IXALHXUut7PSztpgFs2hlW/ZEZgwEp9qr5Wew8DS4K5k4PGKgQPgyW+9LByCIlPYchbKp7Tb8erx+PeJ07PY20dpnlp5d/xOqOA836E3YsgppUTlDyhk3wcrvZ/KRXakzt8YFhKaq3r1Wy06T4ukumbqLL2Xq9jzFlbjc5KRqpTj3PRdRB6s8HGfxwNDCvBzTr3Jgi0AuLYd/8LL9zyhAVXLkPRAGThTebf/phvYj",
+      "opened": null
+    },
+    {
+      "about": "no name",
+      "h": "IiIiIiIiIiIiIiIiE1XxWc5H+/hIUONG54345fBbY6q9y3s+0zwXeAkHx56jKLUZDEIqOQcBzzknuGt86KEZkH4yzr4+FfLKWXZ4zLDje3FqpoYrSaoGwMxLbFM+iqkpsVTOAw5a3Gts3TAd04z26TZ0lkw68W2wGJLgkBavzcN/Zio9b/MlHNeIAGCcbf27O4Gc99gvYuKWVg6GiM2BelKOX3SL6yUd3C9tRDL80JfSfuN/OA3igtQKTYzMPfsh4dFPJ14xL62ytyXPzO2ou8VWeJ6zg9whHyo3jAVrKXSG2AeLJw13LKIIEkcBvySjtH5jV3vcDW+yt9H1C53xIVhrUTmybPqHXRKkTOrsjsxliJKd+eO6s9sDl2TI0k6heHs5rNf1a5gdM/lgOz0hIth6KDSZZp1IU9c4Pf2m2Vw+f7+sT9dOeOYk2Fon+NgcQhEI2O8nA8hSYsvuY4Ve3A0zj/1KlgEZBdcnfoPOkAf16Zbzou5EVnKUW3gsKXwivWseq4SUzWZrzsa9La7ypacuxyh2+lRAC+HLAA8LDjhvfvESyoxlwV3Py1jcBFqX/5RLAsN9lWN3QC2vuc9qgjNWoa8ld/VkmmVVJckRav82/jqr2+Y6SpuZbq8xNT4+2UU6WtndNogGEnr7KypKzHSSHHvzkGmcVZRwWpZTM+kwZjRDi0cQvqshPbLgMLjz7a5NAKBeCGUQekcH",
+      "opened": null
+    },
+    {
+      "about": "no list of people",
+      "h": "IyMjIyMjIyMjIyMjbwoN6YkaUaXQJbZmIXf8vpWXy/PNu6j/JvSAYcWIUqGXDRzoRYUZVCafEyZ1RSeBkfpe3vXaXHt7A/kJRFOXivqNVhW1Snnb/oFja343p4PjtxcD/uQON7jeSWUj4ATKkEPZT2oKasHOJevEwkkzRx62RkR2WLP8PTKQ3n2LC4LwvKoX5oFyMXRZ8JXvJuCglhbUPAFoLHaHK+XoS1TWYsREKSy0i3qcqvE2Pb0kEQd5wfjZzyDzxy9byu5AY6ZNdWv9K3d72Z8USgq6gZ87IX4J9wbseLe2NXNx9rlQjh6cxuMj95AtgvzPuAAuWf3b+0UYkfq5dtJSSbhaQBb0Q8HrNja9G4XyNMu5Bv8boZTXp8vI2hvbDoUaju8+Du5+Rrg52bC9yHCPrKWHfaZZ+4epgIHwdoQEdGe53nlLua+nA4NhL4/qj4QIV5o/vQ8/Em47q6JMWDfhZiXBRuNeoIZRR9Y6qi9d74vjZALsQbxd5I23z3ccy6C3eHL/0qlppx8a306lub7Rx+6HcSeHXyJnb7NzfHDwOhyUcF9YVZOfjb8T6fzxceCc2BcdOcx/C/6dmCCnjIGGwqVb/C+bsL2pPtO+HdOl2S3hATntu1MByjgia4GGbO+SFRgebVfhm20FUIlNYHLzL+ADgFQvEDmhnvkyabtoiPGvhCVmob5U93D3q/d4D+uDB22IoR2l",
+      "opened": null
+    },
+    {
+      "about": "a reply's id of 65 characters, and a thread that is no string: neither",
+      "h": "JCQkJCQkJCQkJCQkREih9kkJIMlYLyS5LrNm0WeM25BfBYzpGyGtsVek0r3w0gMR6yMdKEW8HIz84KoDDi3qDy0bO1m3LTK5YDWHvURpZx3Qx+1OL30J6/13KU4Abi0ri6O8bH1PRAQhr4jnhFmX4a981EKyxJtC03B2gIitz1/2ziz6siUDRsQXSKxaOp9kXV4AIYniWb06zCYbd4IDe3WpV8qvr5Jv0ESX8qU+fC9/PEJuHWS53cq3CTeFMv/0lux839gCmFKZ37p5v9BZcMNmQVQS1Ej287hh6bxXJR55uGE6FW3bnJeZZvJd24ZFOJ+Pl0QA2ZJTZs5TH3LBErA2hrfktC18/D5zr9cjYkQCH8daI3ZxNlBaGCGLbsOIL4gDH+27mFofISFSPwy7818n3ozzQsF25BhJSdfPOOqsMgOpwSwUaLTqUVQw++LNtlkovCgXwwVo/nNhHwY8kjYv1WpMUgADFUVsRVU0Ws7ya9isBZ4ZkJj12r2UwbgXJjyS5uILMSTnbgU9ab66NGf3Kfn5ofHMot98i+gKhf2cmjNquhopZRzXUq+NcznsCwS1AmnGMRQRtHpCYyfVR72RN/gaGAcY09rgkrSn9HfkO1KHD6X5Vw9VkRI2xs1uYVH2yQYXWjqomJRLIMw9Dm25qw+0KIt6ZdNcQkS4t8Tj0vFU1bj2ACPoSRlA1UsqNixhooTmMYB5tkNE",
+      "opened": {
+        "id": "5555555555555555",
+        "from": "2ea06a7bca900cd2410d78584bdc1add",
+        "n": "Leader",
+        "at": 1765000000000,
+        "kinds": [
+          "leaderPost"
+        ],
+        "to": [],
+        "rp": null,
+        "th": null
+      }
+    },
+    {
+      "about": "a fields' order of the writer's own: what is signed is what is read",
+      "h": "JSUlJSUlJSUlJSUlS2EhjLqJw22encyKYAy3sBvGaZT1vkZBWteDIRIrR12/Ud9QBIVaxH5yvk2tNTSa3RW2VyinRVywj9VUaMUJAw/A1GFs0XGqq5igi0TNAfkR39DakTt6gwK46C5WTGuAPJNjUC26+hCw5GalRmbgXwOyVJnH15ZgEH0lcDkjcF9nfX9BMofqVvWyZLfEEXHIxOWBh++n4Cd5/nKQ9FEtgotdNHc3ahkpyRmf/uMu9BJXL51a49qrtfIbibZhOFa87JESPmcJos3uhdL1IOn3S2ZBEB4HxYO5ACkIA8x5D27voY1exDFiwcuP062YAS9E29UQGvZjt4SRWbErMXFe4l63R9ap2iD/NY+PLNFS/m0A6RbJazt/bOFFwZ8OiMMU5URVAqLqIqCpLylZcrZhczRWYx9iWrhzF9cqD7MrQTJX4uae+AErASTJnCyDQ3LaTyxtcFtSe5/cduHccFasa5tJBrEMkN8FQ6AW5J2wyeiXjhEN9FCp6xpnxyqMUFtxwW7svWe31IGs32GFqyzBqc8JIZR+T+djSHrF74ZPIxVIOwsr8kUj4HG1DPf67TXug4ZubkHJX53L5NnFY+y6rlcxABHHj8UB51l7LnxT8k35eBp6Shml2SK/RhOxTQzjjiwJQdwHuTRrucpTS/6vkkEgg8cwg+Ixu8YZTo4koAMKc96wLRaaKPxBsxRZxwS2",
+      "opened": {
+        "id": "5555555555555555",
+        "from": "2ea06a7bca900cd2410d78584bdc1add",
+        "n": "Leader",
+        "at": 1765000000000,
+        "kinds": [
+          "leaderPost"
+        ],
+        "to": [],
+        "rp": null,
+        "th": null
+      }
+    },
+    {
+      "about": "a line feed after the signed text",
+      "h": "JiYmJiYmJiYmJiYmLlTtryztsHTdKoyzo7NbgfxxWx2/F8SrVk9Eg0xgx3O7Fd4yPM7b07S1FpO0MtE1+nehugg8eC9GTHF2rAANo982+fq5V28aubT4AjJi+KBK5G6ptWs0pm85sQMnQsHXqA9TUNDpD56YUHgucBMEyJUH/V/Tnm99jK4mlr5SkKI10nMJ4MMxFsizEzcQcOiWRws0x4j5R4EkIL+ny76yUhzJP8uYfWUvmUuWca7c+BQYk9mFINdp5gPNZLP7aaqcgjr8Hd2CqzHoYX+uV0DWTBoggmsjqcyQnr7Bft+htl9Ht0Ex1QTxk9xuDDkYvskHyN8INBaUPaf5JqIo8q/DOJDhR2P1zcySf8CLlIBP38SgTu0oWQdHrUVFjeHRhe2CcUZ5jpPaBAeucfbkN8Jq+GDLSne0/KVA4Q==",
+      "opened": null
+    },
+    {
+      "about": "not UTF-8",
+      "h": "JycnJycnJycnJycnkY+bCZjl7X/p7STQTgAyXrkVWw==",
+      "opened": null
+    },
+    {
+      "about": "not base64",
+      "h": "!!!",
+      "opened": null
+    },
+    {
+      "about": "cut short",
+      "h": "AQEBAQEBAQEBAQEB6F3sQO8hZzExqCvsMQXRoHE0EuPYTbYUiZa3Jg==",
+      "opened": null
+    }
+  ],
+  "shows": [
+    {
+      "about": "a leader's post, to a reader who wants posts",
+      "roster": {
+        "o": "020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed",
+        "v": 1,
+        "roles": [
+          {
+            "id": "admin",
+            "n": "Admin",
+            "p": [
+              "speak",
+              "video",
+              "chat",
+              "invite",
+              "muteOthers",
+              "removeMembers",
+              "ban",
+              "manageMessages"
+            ],
+            "r": 30
+          },
+          {
+            "id": "moderator",
+            "n": "Moderator",
+            "p": [
+              "speak",
+              "video",
+              "chat",
+              "invite",
+              "muteOthers",
+              "removeMembers",
+              "manageMessages"
+            ],
+            "r": 20
+          },
+          {
+            "id": "member",
+            "n": "Member",
+            "p": [
+              "speak",
+              "video",
+              "chat",
+              "invite"
+            ],
+            "r": 10
+          },
+          {
+            "id": "commenter",
+            "n": "Commenter",
+            "p": [
+              "invite",
+              "comment"
+            ],
+            "r": 5
+          }
+        ],
+        "a": {
+          "2ea06a7bca900cd2410d78584bdc1add": "member"
+        },
+        "g": {},
+        "b": [
+          "52f50667e2ca598ce63152e112e1de9a"
+        ],
+        "m": [],
+        "n": "commenter",
+        "by": "bc609618bfe80ad8dfcc8e15df6c07c0",
+        "k": "020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed",
+        "s": "46bbb9aa8765cf2e6b72946d4aa1ad07b5843514f68fb2941acdd03f461b1bf8e8e27428e6fc531e1befd13728a51bcd9a22d3da68f38ec9a065e25b492fa3f2"
+      },
+      "me": "634ffad2253d580a08500e14fd18446d",
+      "wants": [
+        "leaderPost",
+        "replyToMe"
+      ],
+      "h": "KCgoKCgoKCgoKCgoG4H4GdsRZTTSblfExd/ZqorQHvsB/h+eHbQ1PPYiBqQ1qBpPxtIgxRgnivld7gW/6C1WQaLwZm+XkRSSrfs6x0dcOjZAfP/bnNp3mWeeViFOGWmTPfAfOix810v9TwyDF97xMwB9JQ3IhsPU6GrcDB6yGLHkIa1kIUKG+FDDlNWseqhHlsd5ynaV9xw0JicpZ5DYSzicVYEmbcBPyxXvLuseMTFqEBBxBBV+S2cF/9wPP567fZeunWW1MSAetVT6XKd8+3uG00kzXCNCY1/4inGlXmSMEJoAiHoGc9owrFkUoyuIcHWt/OJ4u0OjeAkejn5KTLK9SMcTz/VjjkYv8PTCn8VWo5NBARk4e5pBq4vwjLUCjntAcdjMDTNRrM+r9jLU9PCk6rbap1WOqn14A4k+sYgQJc+DCsZO+y1Ig4D8xPksuhLkL0CiytldP+4Si0nylbDCj7EgCLfjJmi9n6AUtZSAlEWZpQxwePoUO7k5nE//nKrhLuLK13RVA/oefV9Ww+j1khS02k9+fQMoXHgkVEsjQT2L36sxdGH4nzjjmnBm7QpFPGheV5qdRXiU9x9YkDcmWNpDzgR9ADTdahbDGXkJyp3OEUlxl/1VmVBkcL2nKzUjnFqTmob7yO92ckXhd4FHTv/ev5uIYooPDK2/sw7B2w57/ikE6foeh08lGDE0xHLUx0HO5MB3Z4nJ",
+      "shows": "leaderPost"
+    },
+    {
+      "about": "a leader's post, to a reader who wants only replies",
+      "roster": {
+        "o": "020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed",
+        "v": 1,
+        "roles": [
+          {
+            "id": "admin",
+            "n": "Admin",
+            "p": [
+              "speak",
+              "video",
+              "chat",
+              "invite",
+              "muteOthers",
+              "removeMembers",
+              "ban",
+              "manageMessages"
+            ],
+            "r": 30
+          },
+          {
+            "id": "moderator",
+            "n": "Moderator",
+            "p": [
+              "speak",
+              "video",
+              "chat",
+              "invite",
+              "muteOthers",
+              "removeMembers",
+              "manageMessages"
+            ],
+            "r": 20
+          },
+          {
+            "id": "member",
+            "n": "Member",
+            "p": [
+              "speak",
+              "video",
+              "chat",
+              "invite"
+            ],
+            "r": 10
+          },
+          {
+            "id": "commenter",
+            "n": "Commenter",
+            "p": [
+              "invite",
+              "comment"
+            ],
+            "r": 5
+          }
+        ],
+        "a": {
+          "2ea06a7bca900cd2410d78584bdc1add": "member"
+        },
+        "g": {},
+        "b": [
+          "52f50667e2ca598ce63152e112e1de9a"
+        ],
+        "m": [],
+        "n": "commenter",
+        "by": "bc609618bfe80ad8dfcc8e15df6c07c0",
+        "k": "020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed",
+        "s": "46bbb9aa8765cf2e6b72946d4aa1ad07b5843514f68fb2941acdd03f461b1bf8e8e27428e6fc531e1befd13728a51bcd9a22d3da68f38ec9a065e25b492fa3f2"
+      },
+      "me": "634ffad2253d580a08500e14fd18446d",
+      "wants": [
+        "replyToMe"
+      ],
+      "h": "KCgoKCgoKCgoKCgoG4H4GdsRZTTSblfExd/ZqorQHvsB/h+eHbQ1PPYiBqQ1qBpPxtIgxRgnivld7gW/6C1WQaLwZm+XkRSSrfs6x0dcOjZAfP/bnNp3mWeeViFOGWmTPfAfOix810v9TwyDF97xMwB9JQ3IhsPU6GrcDB6yGLHkIa1kIUKG+FDDlNWseqhHlsd5ynaV9xw0JicpZ5DYSzicVYEmbcBPyxXvLuseMTFqEBBxBBV+S2cF/9wPP567fZeunWW1MSAetVT6XKd8+3uG00kzXCNCY1/4inGlXmSMEJoAiHoGc9owrFkUoyuIcHWt/OJ4u0OjeAkejn5KTLK9SMcTz/VjjkYv8PTCn8VWo5NBARk4e5pBq4vwjLUCjntAcdjMDTNRrM+r9jLU9PCk6rbap1WOqn14A4k+sYgQJc+DCsZO+y1Ig4D8xPksuhLkL0CiytldP+4Si0nylbDCj7EgCLfjJmi9n6AUtZSAlEWZpQxwePoUO7k5nE//nKrhLuLK13RVA/oefV9Ww+j1khS02k9+fQMoXHgkVEsjQT2L36sxdGH4nzjjmnBm7QpFPGheV5qdRXiU9x9YkDcmWNpDzgR9ADTdahbDGXkJyp3OEUlxl/1VmVBkcL2nKzUjnFqTmob7yO92ckXhd4FHTv/ev5uIYooPDK2/sw7B2w57/ikE6foeh08lGDE0xHLUx0HO5MB3Z4nJ",
+      "shows": null
+    },
+    {
+      "about": "a leader's own post, to the leader",
+      "roster": {
+        "o": "020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed",
+        "v": 1,
+        "roles": [
+          {
+            "id": "admin",
+            "n": "Admin",
+            "p": [
+              "speak",
+              "video",
+              "chat",
+              "invite",
+              "muteOthers",
+              "removeMembers",
+              "ban",
+              "manageMessages"
+            ],
+            "r": 30
+          },
+          {
+            "id": "moderator",
+            "n": "Moderator",
+            "p": [
+              "speak",
+              "video",
+              "chat",
+              "invite",
+              "muteOthers",
+              "removeMembers",
+              "manageMessages"
+            ],
+            "r": 20
+          },
+          {
+            "id": "member",
+            "n": "Member",
+            "p": [
+              "speak",
+              "video",
+              "chat",
+              "invite"
+            ],
+            "r": 10
+          },
+          {
+            "id": "commenter",
+            "n": "Commenter",
+            "p": [
+              "invite",
+              "comment"
+            ],
+            "r": 5
+          }
+        ],
+        "a": {
+          "2ea06a7bca900cd2410d78584bdc1add": "member"
+        },
+        "g": {},
+        "b": [
+          "52f50667e2ca598ce63152e112e1de9a"
+        ],
+        "m": [],
+        "n": "commenter",
+        "by": "bc609618bfe80ad8dfcc8e15df6c07c0",
+        "k": "020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed",
+        "s": "46bbb9aa8765cf2e6b72946d4aa1ad07b5843514f68fb2941acdd03f461b1bf8e8e27428e6fc531e1befd13728a51bcd9a22d3da68f38ec9a065e25b492fa3f2"
+      },
+      "me": "2ea06a7bca900cd2410d78584bdc1add",
+      "wants": [
+        "leaderPost",
+        "replyToMe"
+      ],
+      "h": "KCgoKCgoKCgoKCgoG4H4GdsRZTTSblfExd/ZqorQHvsB/h+eHbQ1PPYiBqQ1qBpPxtIgxRgnivld7gW/6C1WQaLwZm+XkRSSrfs6x0dcOjZAfP/bnNp3mWeeViFOGWmTPfAfOix810v9TwyDF97xMwB9JQ3IhsPU6GrcDB6yGLHkIa1kIUKG+FDDlNWseqhHlsd5ynaV9xw0JicpZ5DYSzicVYEmbcBPyxXvLuseMTFqEBBxBBV+S2cF/9wPP567fZeunWW1MSAetVT6XKd8+3uG00kzXCNCY1/4inGlXmSMEJoAiHoGc9owrFkUoyuIcHWt/OJ4u0OjeAkejn5KTLK9SMcTz/VjjkYv8PTCn8VWo5NBARk4e5pBq4vwjLUCjntAcdjMDTNRrM+r9jLU9PCk6rbap1WOqn14A4k+sYgQJc+DCsZO+y1Ig4D8xPksuhLkL0CiytldP+4Si0nylbDCj7EgCLfjJmi9n6AUtZSAlEWZpQxwePoUO7k5nE//nKrhLuLK13RVA/oefV9Ww+j1khS02k9+fQMoXHgkVEsjQT2L36sxdGH4nzjjmnBm7QpFPGheV5qdRXiU9x9YkDcmWNpDzgR9ADTdahbDGXkJyp3OEUlxl/1VmVBkcL2nKzUjnFqTmob7yO92ckXhd4FHTv/ev5uIYooPDK2/sw7B2w57/ikE6foeh08lGDE0xHLUx0HO5MB3Z4nJ",
+      "shows": null
+    },
+    {
+      "about": "a reader's hint that says it is a leader's post",
+      "roster": {
+        "o": "020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed",
+        "v": 1,
+        "roles": [
+          {
+            "id": "admin",
+            "n": "Admin",
+            "p": [
+              "speak",
+              "video",
+              "chat",
+              "invite",
+              "muteOthers",
+              "removeMembers",
+              "ban",
+              "manageMessages"
+            ],
+            "r": 30
+          },
+          {
+            "id": "moderator",
+            "n": "Moderator",
+            "p": [
+              "speak",
+              "video",
+              "chat",
+              "invite",
+              "muteOthers",
+              "removeMembers",
+              "manageMessages"
+            ],
+            "r": 20
+          },
+          {
+            "id": "member",
+            "n": "Member",
+            "p": [
+              "speak",
+              "video",
+              "chat",
+              "invite"
+            ],
+            "r": 10
+          },
+          {
+            "id": "commenter",
+            "n": "Commenter",
+            "p": [
+              "invite",
+              "comment"
+            ],
+            "r": 5
+          }
+        ],
+        "a": {
+          "2ea06a7bca900cd2410d78584bdc1add": "member"
+        },
+        "g": {},
+        "b": [
+          "52f50667e2ca598ce63152e112e1de9a"
+        ],
+        "m": [],
+        "n": "commenter",
+        "by": "bc609618bfe80ad8dfcc8e15df6c07c0",
+        "k": "020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed",
+        "s": "46bbb9aa8765cf2e6b72946d4aa1ad07b5843514f68fb2941acdd03f461b1bf8e8e27428e6fc531e1befd13728a51bcd9a22d3da68f38ec9a065e25b492fa3f2"
+      },
+      "me": "bc609618bfe80ad8dfcc8e15df6c07c0",
+      "wants": [
+        "leaderPost",
+        "replyToMe"
+      ],
+      "h": "KSkpKSkpKSkpKSkpLay3mWp9L6cIbIp6bNJzgY9VnHHP5B1D7KqYalx0ITiOIAWuDoyeBk+mJS5fa7U+h2LBYtqm8NZKlwpdRY7yR54NSgDetQxgHgfMuSb48tdoVYMNBbnmZnFV/s8GRvBaEx2gKlZocHfYxvKopEuWo7POw7oDGsjjYjw5nim9Yr4lQLTxPWGHXewOjPXoF0OivN2zBbZkVpiPiW+80tZed1VYUJp/0gST3OczbhjeAaQ9/hb1OJ1YHsR4ULUoaEUU1bC9470vBvGpyCOg0/ywtJrNeMGoWiPF3B3m5wgKS6d1uWoIsQJ00ToznxSnO/S49sSNW2S2ybu/akdw3o9lUc7svaDwNczDcEAY/aJvXYFP/H850Ia70sXW/pCs2BE2l1+18Kf3kCs28oZR7GjLJEG85HvZ/dqqAd/oJffovEf0ele+M0N7v97RnbK9J6wwcV+UQJdf+g1WRMTsGUlapKBu9LIIepbkVz77mWyX+tXc77QqzPl0VKmnmkTG0e/01kOaUFV3SUAzwaH6qSeYEJZeLVjavY5nXKonlfZj9f5dKPTYXblPD1dn+wO7w+NaebN4JNADgyjwGjEbWX3+cp51CBkhgIOY0D7sFBwve957sxLu0/CbIfP3CWbFC8Y8oU8NzHqI6Dy4OyZReDIlKLA7ssEFFnGi5qmtH5jpDrrcYsw3pK3tSQ9BN7vGEn2i",
+      "shows": null
+    },
+    {
+      "about": "a leader's post hint for a message in a thread",
+      "roster": {
+        "o": "020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed",
+        "v": 1,
+        "roles": [
+          {
+            "id": "admin",
+            "n": "Admin",
+            "p": [
+              "speak",
+              "video",
+              "chat",
+              "invite",
+              "muteOthers",
+              "removeMembers",
+              "ban",
+              "manageMessages"
+            ],
+            "r": 30
+          },
+          {
+            "id": "moderator",
+            "n": "Moderator",
+            "p": [
+              "speak",
+              "video",
+              "chat",
+              "invite",
+              "muteOthers",
+              "removeMembers",
+              "manageMessages"
+            ],
+            "r": 20
+          },
+          {
+            "id": "member",
+            "n": "Member",
+            "p": [
+              "speak",
+              "video",
+              "chat",
+              "invite"
+            ],
+            "r": 10
+          },
+          {
+            "id": "commenter",
+            "n": "Commenter",
+            "p": [
+              "invite",
+              "comment"
+            ],
+            "r": 5
+          }
+        ],
+        "a": {
+          "2ea06a7bca900cd2410d78584bdc1add": "member"
+        },
+        "g": {},
+        "b": [
+          "52f50667e2ca598ce63152e112e1de9a"
+        ],
+        "m": [],
+        "n": "commenter",
+        "by": "bc609618bfe80ad8dfcc8e15df6c07c0",
+        "k": "020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed",
+        "s": "46bbb9aa8765cf2e6b72946d4aa1ad07b5843514f68fb2941acdd03f461b1bf8e8e27428e6fc531e1befd13728a51bcd9a22d3da68f38ec9a065e25b492fa3f2"
+      },
+      "me": "634ffad2253d580a08500e14fd18446d",
+      "wants": [
+        "leaderPost",
+        "replyToMe"
+      ],
+      "h": "KioqKioqKioqKioqNV2kn5l/0ECvXE92u+QMzIl5Ytwi7Ammve6fHvGKRPJlS5fI2ZlteqxnLsBttrRhNXu9ydmCuAf5Xv7Y7caBEPopjx6k+sWqcoiWlUj8Kc6xPTJj7eHsm+IJGzEalCp6QmFz196zsjQ7yFI6tZY/N0188hf0BYvg+LFi2ojQSmmtycYXYvEJPt6dWKVp/U1GPX+wIQg0CJ81qWm47PmpJj/dXRVrnh3gp6vUc3V1A6h6xh7O2bwQy+FSialZPv2FoLUrARQIBwgNkGvzvzwxphPewX0dIc1ELkg7sNfxv8dEbrTfS75UZq4Bj7XUrwJxbKWXavdib7c6JGBXCgIlGZJXqf7GqXB9sI0bah5Y1DogA4YNRcppW1nGFXHZ4Wk8PJXzflODPuDMVobR5nkmo+lac5e1HOujovj/Zs9nopFW7tOWk20ml7bH0UL33G5LKGXff9k9Geh4MpQdV32MP5Ge9gUP5UGO9zYB4CCuRmymf/f5V0F/qa2sQSA8G49YjcFuXnqfh1z0Ce9gBf3lxDpeid3bXB/eZAdKGpM7yv24Ev4DF/iOA4FUpTUbSPEjpYQAv9lG7ivV0bfnpNPVzJ1sJTJcWZJiZWLqDNNFIHu/lY0Rd2Otz/dL/YATzGD8CgTgXZXKMt3rwI7f6DnAkkl+Kf7gXJsE6TjGHBf228BRNaddtGckuuo1RCAgKEpA",
+      "shows": null
+    },
+    {
+      "about": "a comment answering the leader, to the leader",
+      "roster": {
+        "o": "020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed",
+        "v": 1,
+        "roles": [
+          {
+            "id": "admin",
+            "n": "Admin",
+            "p": [
+              "speak",
+              "video",
+              "chat",
+              "invite",
+              "muteOthers",
+              "removeMembers",
+              "ban",
+              "manageMessages"
+            ],
+            "r": 30
+          },
+          {
+            "id": "moderator",
+            "n": "Moderator",
+            "p": [
+              "speak",
+              "video",
+              "chat",
+              "invite",
+              "muteOthers",
+              "removeMembers",
+              "manageMessages"
+            ],
+            "r": 20
+          },
+          {
+            "id": "member",
+            "n": "Member",
+            "p": [
+              "speak",
+              "video",
+              "chat",
+              "invite"
+            ],
+            "r": 10
+          },
+          {
+            "id": "commenter",
+            "n": "Commenter",
+            "p": [
+              "invite",
+              "comment"
+            ],
+            "r": 5
+          }
+        ],
+        "a": {
+          "2ea06a7bca900cd2410d78584bdc1add": "member"
+        },
+        "g": {},
+        "b": [
+          "52f50667e2ca598ce63152e112e1de9a"
+        ],
+        "m": [],
+        "n": "commenter",
+        "by": "bc609618bfe80ad8dfcc8e15df6c07c0",
+        "k": "020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed",
+        "s": "46bbb9aa8765cf2e6b72946d4aa1ad07b5843514f68fb2941acdd03f461b1bf8e8e27428e6fc531e1befd13728a51bcd9a22d3da68f38ec9a065e25b492fa3f2"
+      },
+      "me": "2ea06a7bca900cd2410d78584bdc1add",
+      "wants": [
+        "replyToMe"
+      ],
+      "h": "KysrKysrKysrKysrfkWcJ5YP3gfzhf71KU5rHeN50agcb4kpvjjgMhzittdj7UlaZ+g+eeblB7OkMBC6W+kbQGXN2M8g/Apb4tGjdHlfP/SmQ+A6v8MduT2iPJF6CoaWMXLRvjTgRXNH78K13MkaRa2Aa7NnI0AIaz3K8IuWKbLXNSY0lcJ736eXTuzzxFuh4tMydshW2bf5w8PhOS9IO1zU4D5NfqBTXqqs+fk1SfQlnreziBRspOL3/V0wSBI8lFQkVe++K0YqQfQyG3fGRgBdVRxnNIBk8hArSiXtavmCSB8nnhrJtjw4x2iD1h/3hM47mxewZoKj2Y3hTRmREYEDodURyCd4o/IU0emT7+pC0zMigdsaDzYHd/KAbsWHXX9ZuW5d/12Bo/1HDjTEhbqInLRFWp2GZzdO0PxIDYeFJnEuYUy2aZ/scC7LpI3g25sHR8sru+S3rnU+QorYlYXjK+ZaL8QORMe6hheCB0gMUujQhbEtYJP1Xo+8Gdk6qvTymwCEI4C5kj1rmki2jUbh+XmBfgRKlDxjGQoG7a9qh9iPdep39zRdHihMs7ku97lOn/yrG1OGvRSu80VYeCaW5UGmeiLZ0V/XUwZrOPOf3QmJCUwKuuWe1oRQSo00chwQI89Adr1cRUrIcEiqHhjRm9RU7aNuY6w6rwbV0eu1Siumfgn/vyZbwFz/6om6e+duPynP01eBYB9h",
+      "shows": "replyToMe"
+    },
+    {
+      "about": "a comment answering the leader, to the leader, who wants only posts",
+      "roster": {
+        "o": "020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed",
+        "v": 1,
+        "roles": [
+          {
+            "id": "admin",
+            "n": "Admin",
+            "p": [
+              "speak",
+              "video",
+              "chat",
+              "invite",
+              "muteOthers",
+              "removeMembers",
+              "ban",
+              "manageMessages"
+            ],
+            "r": 30
+          },
+          {
+            "id": "moderator",
+            "n": "Moderator",
+            "p": [
+              "speak",
+              "video",
+              "chat",
+              "invite",
+              "muteOthers",
+              "removeMembers",
+              "manageMessages"
+            ],
+            "r": 20
+          },
+          {
+            "id": "member",
+            "n": "Member",
+            "p": [
+              "speak",
+              "video",
+              "chat",
+              "invite"
+            ],
+            "r": 10
+          },
+          {
+            "id": "commenter",
+            "n": "Commenter",
+            "p": [
+              "invite",
+              "comment"
+            ],
+            "r": 5
+          }
+        ],
+        "a": {
+          "2ea06a7bca900cd2410d78584bdc1add": "member"
+        },
+        "g": {},
+        "b": [
+          "52f50667e2ca598ce63152e112e1de9a"
+        ],
+        "m": [],
+        "n": "commenter",
+        "by": "bc609618bfe80ad8dfcc8e15df6c07c0",
+        "k": "020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed",
+        "s": "46bbb9aa8765cf2e6b72946d4aa1ad07b5843514f68fb2941acdd03f461b1bf8e8e27428e6fc531e1befd13728a51bcd9a22d3da68f38ec9a065e25b492fa3f2"
+      },
+      "me": "2ea06a7bca900cd2410d78584bdc1add",
+      "wants": [
+        "leaderPost"
+      ],
+      "h": "KysrKysrKysrKysrfkWcJ5YP3gfzhf71KU5rHeN50agcb4kpvjjgMhzittdj7UlaZ+g+eeblB7OkMBC6W+kbQGXN2M8g/Apb4tGjdHlfP/SmQ+A6v8MduT2iPJF6CoaWMXLRvjTgRXNH78K13MkaRa2Aa7NnI0AIaz3K8IuWKbLXNSY0lcJ736eXTuzzxFuh4tMydshW2bf5w8PhOS9IO1zU4D5NfqBTXqqs+fk1SfQlnreziBRspOL3/V0wSBI8lFQkVe++K0YqQfQyG3fGRgBdVRxnNIBk8hArSiXtavmCSB8nnhrJtjw4x2iD1h/3hM47mxewZoKj2Y3hTRmREYEDodURyCd4o/IU0emT7+pC0zMigdsaDzYHd/KAbsWHXX9ZuW5d/12Bo/1HDjTEhbqInLRFWp2GZzdO0PxIDYeFJnEuYUy2aZ/scC7LpI3g25sHR8sru+S3rnU+QorYlYXjK+ZaL8QORMe6hheCB0gMUujQhbEtYJP1Xo+8Gdk6qvTymwCEI4C5kj1rmki2jUbh+XmBfgRKlDxjGQoG7a9qh9iPdep39zRdHihMs7ku97lOn/yrG1OGvRSu80VYeCaW5UGmeiLZ0V/XUwZrOPOf3QmJCUwKuuWe1oRQSo00chwQI89Adr1cRUrIcEiqHhjRm9RU7aNuY6w6rwbV0eu1Siumfgn/vyZbwFz/6om6e+duPynP01eBYB9h",
+      "shows": null
+    },
+    {
+      "about": "a comment answering the leader, to the owner, whom it doesn't name",
+      "roster": {
+        "o": "020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed",
+        "v": 1,
+        "roles": [
+          {
+            "id": "admin",
+            "n": "Admin",
+            "p": [
+              "speak",
+              "video",
+              "chat",
+              "invite",
+              "muteOthers",
+              "removeMembers",
+              "ban",
+              "manageMessages"
+            ],
+            "r": 30
+          },
+          {
+            "id": "moderator",
+            "n": "Moderator",
+            "p": [
+              "speak",
+              "video",
+              "chat",
+              "invite",
+              "muteOthers",
+              "removeMembers",
+              "manageMessages"
+            ],
+            "r": 20
+          },
+          {
+            "id": "member",
+            "n": "Member",
+            "p": [
+              "speak",
+              "video",
+              "chat",
+              "invite"
+            ],
+            "r": 10
+          },
+          {
+            "id": "commenter",
+            "n": "Commenter",
+            "p": [
+              "invite",
+              "comment"
+            ],
+            "r": 5
+          }
+        ],
+        "a": {
+          "2ea06a7bca900cd2410d78584bdc1add": "member"
+        },
+        "g": {},
+        "b": [
+          "52f50667e2ca598ce63152e112e1de9a"
+        ],
+        "m": [],
+        "n": "commenter",
+        "by": "bc609618bfe80ad8dfcc8e15df6c07c0",
+        "k": "020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed",
+        "s": "46bbb9aa8765cf2e6b72946d4aa1ad07b5843514f68fb2941acdd03f461b1bf8e8e27428e6fc531e1befd13728a51bcd9a22d3da68f38ec9a065e25b492fa3f2"
+      },
+      "me": "bc609618bfe80ad8dfcc8e15df6c07c0",
+      "wants": [
+        "leaderPost",
+        "replyToMe"
+      ],
+      "h": "KysrKysrKysrKysrfkWcJ5YP3gfzhf71KU5rHeN50agcb4kpvjjgMhzittdj7UlaZ+g+eeblB7OkMBC6W+kbQGXN2M8g/Apb4tGjdHlfP/SmQ+A6v8MduT2iPJF6CoaWMXLRvjTgRXNH78K13MkaRa2Aa7NnI0AIaz3K8IuWKbLXNSY0lcJ736eXTuzzxFuh4tMydshW2bf5w8PhOS9IO1zU4D5NfqBTXqqs+fk1SfQlnreziBRspOL3/V0wSBI8lFQkVe++K0YqQfQyG3fGRgBdVRxnNIBk8hArSiXtavmCSB8nnhrJtjw4x2iD1h/3hM47mxewZoKj2Y3hTRmREYEDodURyCd4o/IU0emT7+pC0zMigdsaDzYHd/KAbsWHXX9ZuW5d/12Bo/1HDjTEhbqInLRFWp2GZzdO0PxIDYeFJnEuYUy2aZ/scC7LpI3g25sHR8sru+S3rnU+QorYlYXjK+ZaL8QORMe6hheCB0gMUujQhbEtYJP1Xo+8Gdk6qvTymwCEI4C5kj1rmki2jUbh+XmBfgRKlDxjGQoG7a9qh9iPdep39zRdHihMs7ku97lOn/yrG1OGvRSu80VYeCaW5UGmeiLZ0V/XUwZrOPOf3QmJCUwKuuWe1oRQSo00chwQI89Adr1cRUrIcEiqHhjRm9RU7aNuY6w6rwbV0eu1Siumfgn/vyZbwFz/6om6e+duPynP01eBYB9h",
+      "shows": null
+    },
+    {
+      "about": "a leader's post answering a reader, to the reader: a reply first",
+      "roster": {
+        "o": "020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed",
+        "v": 1,
+        "roles": [
+          {
+            "id": "admin",
+            "n": "Admin",
+            "p": [
+              "speak",
+              "video",
+              "chat",
+              "invite",
+              "muteOthers",
+              "removeMembers",
+              "ban",
+              "manageMessages"
+            ],
+            "r": 30
+          },
+          {
+            "id": "moderator",
+            "n": "Moderator",
+            "p": [
+              "speak",
+              "video",
+              "chat",
+              "invite",
+              "muteOthers",
+              "removeMembers",
+              "manageMessages"
+            ],
+            "r": 20
+          },
+          {
+            "id": "member",
+            "n": "Member",
+            "p": [
+              "speak",
+              "video",
+              "chat",
+              "invite"
+            ],
+            "r": 10
+          },
+          {
+            "id": "commenter",
+            "n": "Commenter",
+            "p": [
+              "invite",
+              "comment"
+            ],
+            "r": 5
+          }
+        ],
+        "a": {
+          "2ea06a7bca900cd2410d78584bdc1add": "member"
+        },
+        "g": {},
+        "b": [
+          "52f50667e2ca598ce63152e112e1de9a"
+        ],
+        "m": [],
+        "n": "commenter",
+        "by": "bc609618bfe80ad8dfcc8e15df6c07c0",
+        "k": "020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed",
+        "s": "46bbb9aa8765cf2e6b72946d4aa1ad07b5843514f68fb2941acdd03f461b1bf8e8e27428e6fc531e1befd13728a51bcd9a22d3da68f38ec9a065e25b492fa3f2"
+      },
+      "me": "634ffad2253d580a08500e14fd18446d",
+      "wants": [
+        "leaderPost",
+        "replyToMe"
+      ],
+      "h": "LCwsLCwsLCwsLCwsEUA8sbYfgOe+LoQyq5EshMsigAq/2NJ19cDWGEvSp1UrmUfrFkEpfh1rydvS4Sqp93R59kozwpHDsbjSdv0SVcGWVmH/ByaaulG3Vfr5QQAuOOUJNccAhff9WnhNkFKaUfRCDbo1k+jSC346qoiSHMssIpUfnKfVB0MWim+DzmHGFZToZk3BpgeXIY9QlRZRRRDR40in8/48qjE3GPelfJGBkt11harCDS32ctzVUqtJdC3H83Rqr6Cv8EoPXAfaSyoJo8dygu5402AVRKxqna6tsjro4s966q10bWyikmZYfY+3uqodwf8FPrXoQpxzc5GaYCPZiBvrHaMM2JCpPDygLVLkB5OaIFhVGh4Ferq3FWMT+QuWTGiaUjUtI52+2l3Gke/h7EvP/wrbyTSGwi6gLoPr3jhIrtJGiOIg9WxthCYhGrX1t4zedzvAh6ZydjRd977w8mV4aS/1ln+XIJq7lOmZqxqIT8az/dVhvQ4EAn6OyWldLZsTuUaIKx9iQAcSmsQZq5+bORPjm4NESz74SHc2ZyoxzSB5EtlgYTBtsbn1UTei3k7dLpe+wdtpRdYr1tqrGRiczilUt3PCyviZCZUlx3pP/XpG8HI94sNUSa59e5ciT2ftZTR86aOrGqqoKCDZvAj296NhJBlKjn3KEeA8HVDAJAtK6cwWtE17E+NCbutXKdf67LTgiEWu",
+      "shows": "replyToMe"
+    },
+    {
+      "about": "a leader's post answering a reader, to somebody it doesn't name",
+      "roster": {
+        "o": "020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed",
+        "v": 1,
+        "roles": [
+          {
+            "id": "admin",
+            "n": "Admin",
+            "p": [
+              "speak",
+              "video",
+              "chat",
+              "invite",
+              "muteOthers",
+              "removeMembers",
+              "ban",
+              "manageMessages"
+            ],
+            "r": 30
+          },
+          {
+            "id": "moderator",
+            "n": "Moderator",
+            "p": [
+              "speak",
+              "video",
+              "chat",
+              "invite",
+              "muteOthers",
+              "removeMembers",
+              "manageMessages"
+            ],
+            "r": 20
+          },
+          {
+            "id": "member",
+            "n": "Member",
+            "p": [
+              "speak",
+              "video",
+              "chat",
+              "invite"
+            ],
+            "r": 10
+          },
+          {
+            "id": "commenter",
+            "n": "Commenter",
+            "p": [
+              "invite",
+              "comment"
+            ],
+            "r": 5
+          }
+        ],
+        "a": {
+          "2ea06a7bca900cd2410d78584bdc1add": "member"
+        },
+        "g": {},
+        "b": [
+          "52f50667e2ca598ce63152e112e1de9a"
+        ],
+        "m": [],
+        "n": "commenter",
+        "by": "bc609618bfe80ad8dfcc8e15df6c07c0",
+        "k": "020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed",
+        "s": "46bbb9aa8765cf2e6b72946d4aa1ad07b5843514f68fb2941acdd03f461b1bf8e8e27428e6fc531e1befd13728a51bcd9a22d3da68f38ec9a065e25b492fa3f2"
+      },
+      "me": "a0bcd081e7395af27a185ef1fc8d5a3c",
+      "wants": [
+        "leaderPost",
+        "replyToMe"
+      ],
+      "h": "LCwsLCwsLCwsLCwsEUA8sbYfgOe+LoQyq5EshMsigAq/2NJ19cDWGEvSp1UrmUfrFkEpfh1rydvS4Sqp93R59kozwpHDsbjSdv0SVcGWVmH/ByaaulG3Vfr5QQAuOOUJNccAhff9WnhNkFKaUfRCDbo1k+jSC346qoiSHMssIpUfnKfVB0MWim+DzmHGFZToZk3BpgeXIY9QlRZRRRDR40in8/48qjE3GPelfJGBkt11harCDS32ctzVUqtJdC3H83Rqr6Cv8EoPXAfaSyoJo8dygu5402AVRKxqna6tsjro4s966q10bWyikmZYfY+3uqodwf8FPrXoQpxzc5GaYCPZiBvrHaMM2JCpPDygLVLkB5OaIFhVGh4Ferq3FWMT+QuWTGiaUjUtI52+2l3Gke/h7EvP/wrbyTSGwi6gLoPr3jhIrtJGiOIg9WxthCYhGrX1t4zedzvAh6ZydjRd977w8mV4aS/1ln+XIJq7lOmZqxqIT8az/dVhvQ4EAn6OyWldLZsTuUaIKx9iQAcSmsQZq5+bORPjm4NESz74SHc2ZyoxzSB5EtlgYTBtsbn1UTei3k7dLpe+wdtpRdYr1tqrGRiczilUt3PCyviZCZUlx3pP/XpG8HI94sNUSa59e5ciT2ftZTR86aOrGqqoKCDZvAj296NhJBlKjn3KEeA8HVDAJAtK6cwWtE17E+NCbutXKdf67LTgiEWu",
+      "shows": "leaderPost"
+    },
+    {
+      "about": "a banned writer's post",
+      "roster": {
+        "o": "020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed",
+        "v": 1,
+        "roles": [
+          {
+            "id": "admin",
+            "n": "Admin",
+            "p": [
+              "speak",
+              "video",
+              "chat",
+              "invite",
+              "muteOthers",
+              "removeMembers",
+              "ban",
+              "manageMessages"
+            ],
+            "r": 30
+          },
+          {
+            "id": "moderator",
+            "n": "Moderator",
+            "p": [
+              "speak",
+              "video",
+              "chat",
+              "invite",
+              "muteOthers",
+              "removeMembers",
+              "manageMessages"
+            ],
+            "r": 20
+          },
+          {
+            "id": "member",
+            "n": "Member",
+            "p": [
+              "speak",
+              "video",
+              "chat",
+              "invite"
+            ],
+            "r": 10
+          },
+          {
+            "id": "commenter",
+            "n": "Commenter",
+            "p": [
+              "invite",
+              "comment"
+            ],
+            "r": 5
+          }
+        ],
+        "a": {
+          "2ea06a7bca900cd2410d78584bdc1add": "member"
+        },
+        "g": {},
+        "b": [
+          "52f50667e2ca598ce63152e112e1de9a"
+        ],
+        "m": [],
+        "n": "commenter",
+        "by": "bc609618bfe80ad8dfcc8e15df6c07c0",
+        "k": "020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed",
+        "s": "46bbb9aa8765cf2e6b72946d4aa1ad07b5843514f68fb2941acdd03f461b1bf8e8e27428e6fc531e1befd13728a51bcd9a22d3da68f38ec9a065e25b492fa3f2"
+      },
+      "me": "634ffad2253d580a08500e14fd18446d",
+      "wants": [
+        "leaderPost",
+        "replyToMe"
+      ],
+      "h": "LS0tLS0tLS0tLS0tTKi6RnlW/cFcvdr0P05s/LDppRUKcKt6xmKAPhpeRtBj+BQxNT3x0H9OiHLIpJ8Ce1mSz06eNY6p/hh/p686HzXEFfZpqCF1cKJdcZ3KrMFQgs9LqSNcIdTT7TZueodblb10lGtrPiGLD9Y2NixfjI7TXpbFwX9MDrMVLjiTqOmpysg8k3eo0ZUeGfcT+sXZ89LIZ5SrQ4tbpuNsib7r1A8BtGxpnoQ9djLM49OQAb0d0cKqkbXlDufBiBdp1ye4GNql1WuT+g4+QuLlaLzW2VbmY/ulcocDSbmMMSFs/h79Fb0WDJ9+TrKqtyfbBH78mh87XvbXhxts4WdAVOrMLB3Cq9bqaRN5Y1Zc5gq2XE/a03sM+aynzkuiGOeMb6YB/PPr6/P5zKiMEzPCJGkWk6LqZob2TL45bN9/Bp7HSZriPreuelE0nU6sp5edaLuE+Hp6EYiNcKdfrmhTxFolxOpKw4mNXy/xvbMnggJygCCKjcXIHOWpwUh7WkkvfioRWwTgFh3WEmfIHGvEPzQZNPlvmyA/0pSXWuH4EYSWDLkDNxoZGXsSGqNT2qWhglzYjrKOUCu5sYNzQB1VqqeEv7uB/nV+1S0+SmxZb9Mm2Ky1YESdjMTpy2D/X6abFn+EeCuKBXa+a8ANfyT2kzhZSn5D6U1RenxgwWQLBxkyLBk4+QveAaShuAsNkwYU2zV4",
+      "shows": null
+    },
+    {
+      "about": "the owner's post",
+      "roster": {
+        "o": "020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed",
+        "v": 1,
+        "roles": [
+          {
+            "id": "admin",
+            "n": "Admin",
+            "p": [
+              "speak",
+              "video",
+              "chat",
+              "invite",
+              "muteOthers",
+              "removeMembers",
+              "ban",
+              "manageMessages"
+            ],
+            "r": 30
+          },
+          {
+            "id": "moderator",
+            "n": "Moderator",
+            "p": [
+              "speak",
+              "video",
+              "chat",
+              "invite",
+              "muteOthers",
+              "removeMembers",
+              "manageMessages"
+            ],
+            "r": 20
+          },
+          {
+            "id": "member",
+            "n": "Member",
+            "p": [
+              "speak",
+              "video",
+              "chat",
+              "invite"
+            ],
+            "r": 10
+          },
+          {
+            "id": "commenter",
+            "n": "Commenter",
+            "p": [
+              "invite",
+              "comment"
+            ],
+            "r": 5
+          }
+        ],
+        "a": {
+          "2ea06a7bca900cd2410d78584bdc1add": "member"
+        },
+        "g": {},
+        "b": [
+          "52f50667e2ca598ce63152e112e1de9a"
+        ],
+        "m": [],
+        "n": "commenter",
+        "by": "bc609618bfe80ad8dfcc8e15df6c07c0",
+        "k": "020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed",
+        "s": "46bbb9aa8765cf2e6b72946d4aa1ad07b5843514f68fb2941acdd03f461b1bf8e8e27428e6fc531e1befd13728a51bcd9a22d3da68f38ec9a065e25b492fa3f2"
+      },
+      "me": "634ffad2253d580a08500e14fd18446d",
+      "wants": [
+        "leaderPost",
+        "replyToMe"
+      ],
+      "h": "Li4uLi4uLi4uLi4uW3gjhVzvUdWX9nCi6hP184PLTD78aFO3KKC/+oSrXD52UyovNWlQ3WsBkL84FxdM4DHrwW5jFqoTUb7ObCLnv1blSOGudWXV2g/KEWVd6hBCTCDtfiVQDgm6FeNns0Zs+C4/NkeoMbRoE5UDvGHVOhUpSPSTHg83bS/st54CKWLl8JVWDmjnzpNE6vuezTl1kUZ8Ux37kO3K2OO096rDxhiUNlOxVNpt9aVGWgAVaG3xmH3UX0SpgKy6fhwPP/798kZdB8vZ9KunYCH7pEC6tiv08AvAx0O2Q8ySbMAsg1INwWpjviMMOZOBC1TXIGtIQ7nsTSp8FA5gVNgxZliQzqF8CGIPtgn1axNndKfaHQ/j650AmoeoqEWXhCn7qPA+Q7FDE66c97NeoSUMNro1tEXuq04G1nRfSvXsUb7qnGSY7xq2ewXiS11jChffix2e2Mz8+gPDE+sO52dbAtAfUPZ9gdTB1gh1Eu80yyugvUyAjpPw15RymCGVtrJLKWqJVmgJpBRfEswzwftgt8hnEgceMELlp4Y71ycaJYeoQCVmeo84uVp8BQ6BB9Esgp8Jvh+Ic3WmX4NgML9H3FJ7lgnati7BllxBTrVtGsktRms2oGimAAJRun8brWL7zb7Ch+/vFWqteY6EmEa7I0p041H6B69OrQn0huj26XiHynrt6QyWXg4wDFIj7x5gusp7",
+      "shows": "leaderPost"
+    },
+    {
+      "about": "a post dated more than 5 minutes ahead",
+      "roster": {
+        "o": "020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed",
+        "v": 1,
+        "roles": [
+          {
+            "id": "admin",
+            "n": "Admin",
+            "p": [
+              "speak",
+              "video",
+              "chat",
+              "invite",
+              "muteOthers",
+              "removeMembers",
+              "ban",
+              "manageMessages"
+            ],
+            "r": 30
+          },
+          {
+            "id": "moderator",
+            "n": "Moderator",
+            "p": [
+              "speak",
+              "video",
+              "chat",
+              "invite",
+              "muteOthers",
+              "removeMembers",
+              "manageMessages"
+            ],
+            "r": 20
+          },
+          {
+            "id": "member",
+            "n": "Member",
+            "p": [
+              "speak",
+              "video",
+              "chat",
+              "invite"
+            ],
+            "r": 10
+          },
+          {
+            "id": "commenter",
+            "n": "Commenter",
+            "p": [
+              "invite",
+              "comment"
+            ],
+            "r": 5
+          }
+        ],
+        "a": {
+          "2ea06a7bca900cd2410d78584bdc1add": "member"
+        },
+        "g": {},
+        "b": [
+          "52f50667e2ca598ce63152e112e1de9a"
+        ],
+        "m": [],
+        "n": "commenter",
+        "by": "bc609618bfe80ad8dfcc8e15df6c07c0",
+        "k": "020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed",
+        "s": "46bbb9aa8765cf2e6b72946d4aa1ad07b5843514f68fb2941acdd03f461b1bf8e8e27428e6fc531e1befd13728a51bcd9a22d3da68f38ec9a065e25b492fa3f2"
+      },
+      "me": "634ffad2253d580a08500e14fd18446d",
+      "wants": [
+        "leaderPost",
+        "replyToMe"
+      ],
+      "h": "Ly8vLy8vLy8vLy8vdhERKjExj0UBqIvhbLAPrSqwOv32rBKv/RK26LIrVocGb5IC3TyDFCV8/kZqhW/CJZyBPa0k1Rq5hFHCPOWmIdv3/LF1qLcTnunXw0Mw55S4fRZQRDxiTJ409ruh3qqltPqWqb0IQ/FAmqxKd1cPF08TwAONACqxLkd6nSxJl6cV3MUKEQwm73M+at/vxsrYwKr4P7v4tyPbLkcCftDd5LBIjf3l4VnhRo0g8vyLT0RGQX8ioWM+Kj6ycECiKOOa8J5pGzIxCylBQyRtVLV5PoGwvggqR6X3Lr0QrJAHmApWFAq5tMqljv7tEdyJNO4jYKgniZolHxvBB5b4mE93KrT8igp7349X68HmHAkwmhlXxw7uSd0/Jk8X4V82EzqlxVwysyOn9wmZkRFT4837CZCNVWwI2ZSvf8ap/aeyNBonJM+0QMdF0PXib/kP/WEYnhkwS7g0svDVc7vDhGCxzxBbbHfZfDBySpnB6EW4nGoe9SNkJtLV6cehuST0TobKiCkWo6Lb8VK1XPg6S2U8oTWh8XyidYbbIl8vxgf903wiKiFGQPcLBhEgsP5VQAvW2jrl1MamYpGa+f/LSk7emGrF1FtkkhfO+ieBblDBGD1O3lGzkjO7y1paMcY1DQjtINyT8iSrP+8KmPrH4E4vf92kyYaruv7MH5W2CPwbxCOIFvMZDrrhjrNSPncJDTDi",
+      "shows": null
+    },
+    {
+      "about": "a post dated 5 minutes ahead",
+      "roster": {
+        "o": "020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed",
+        "v": 1,
+        "roles": [
+          {
+            "id": "admin",
+            "n": "Admin",
+            "p": [
+              "speak",
+              "video",
+              "chat",
+              "invite",
+              "muteOthers",
+              "removeMembers",
+              "ban",
+              "manageMessages"
+            ],
+            "r": 30
+          },
+          {
+            "id": "moderator",
+            "n": "Moderator",
+            "p": [
+              "speak",
+              "video",
+              "chat",
+              "invite",
+              "muteOthers",
+              "removeMembers",
+              "manageMessages"
+            ],
+            "r": 20
+          },
+          {
+            "id": "member",
+            "n": "Member",
+            "p": [
+              "speak",
+              "video",
+              "chat",
+              "invite"
+            ],
+            "r": 10
+          },
+          {
+            "id": "commenter",
+            "n": "Commenter",
+            "p": [
+              "invite",
+              "comment"
+            ],
+            "r": 5
+          }
+        ],
+        "a": {
+          "2ea06a7bca900cd2410d78584bdc1add": "member"
+        },
+        "g": {},
+        "b": [
+          "52f50667e2ca598ce63152e112e1de9a"
+        ],
+        "m": [],
+        "n": "commenter",
+        "by": "bc609618bfe80ad8dfcc8e15df6c07c0",
+        "k": "020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed",
+        "s": "46bbb9aa8765cf2e6b72946d4aa1ad07b5843514f68fb2941acdd03f461b1bf8e8e27428e6fc531e1befd13728a51bcd9a22d3da68f38ec9a065e25b492fa3f2"
+      },
+      "me": "634ffad2253d580a08500e14fd18446d",
+      "wants": [
+        "leaderPost",
+        "replyToMe"
+      ],
+      "h": "MDAwMDAwMDAwMDAw48vMysURCeubeWCjZXFN0s92Wnc4xEyGzC8EJghJ4GsFP3f07uAoyjiqkIkd8zEiUUM/emBz+GM1mdNof9PdB4m5H4V4BIa4I9epDPLkf3Z13EHG6CX79OBAh1mTuG7nE//4CBG3sDpKQobC48dBUpnl3OFln81oY0nBoiImc0UlCmk3zKZA1sCnfeUyARByteSlhhWZ3ydiKDQy8pRoveA9dePt2hMJrR/rVwzQyODoNpPlC9oZMJxcGGngJ1e4046rEGk4ZEJhfap2z2TJUbjoPbaPDTXWMUli2p5dysUepVShgJ9a/KWIW06YzpwMe8xdpUMvZCcrrkccs3TLi3SV/SmwRQ+9izzgdeiW5ErMkzT53TeOXVx/7en6iQtbheBkk30+HuCUxmrNVhGixjY+A8xsuamlkXZvqhRTct2pFFgBmBSJkIJcLVnC2C426NgukNTEl//MKnzNTwOQBljrk1qlRosM8pReK9EX5zFcurYahBfPB/MXZuqnDBcLIjlnrm36U+Vssfjv5yQ2MqczD6TE78QJfZuR8K5rjMYNT22yWU3lZjGI9VcC3GlIuyOLFniacp0M29fnslGlh4LK7FBxYFRtWNIVACDaq6/+iGcKEfz3jt7mml12rlWKjjYDMV4LErjx/P9xU91vcgrq3DK8tioTpQraGVcASk4EGdsyoVdh5ZBdE4DPl0z4",
+      "shows": "leaderPost"
+    },
+    {
+      "about": "an open chat: a member's post",
+      "roster": {
+        "o": "020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed",
+        "v": 1,
+        "roles": [
+          {
+            "id": "admin",
+            "n": "Admin",
+            "p": [
+              "speak",
+              "video",
+              "chat",
+              "invite",
+              "muteOthers",
+              "removeMembers",
+              "ban",
+              "manageMessages"
+            ],
+            "r": 30
+          },
+          {
+            "id": "moderator",
+            "n": "Moderator",
+            "p": [
+              "speak",
+              "video",
+              "chat",
+              "invite",
+              "muteOthers",
+              "removeMembers",
+              "manageMessages"
+            ],
+            "r": 20
+          },
+          {
+            "id": "member",
+            "n": "Member",
+            "p": [
+              "speak",
+              "video",
+              "chat",
+              "invite"
+            ],
+            "r": 10
+          }
+        ],
+        "a": {},
+        "g": {},
+        "b": [],
+        "m": [],
+        "n": "member",
+        "by": "bc609618bfe80ad8dfcc8e15df6c07c0",
+        "k": "020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed",
+        "s": "44f4b5e8d5b361f8952ae0629e042fc162c1a04e7a9cc2ffb351708065baf1a5ad951e16c43304440f9a26afa31ed1966b40542bdfaafe2f0c469e24230b9148"
+      },
+      "me": "634ffad2253d580a08500e14fd18446d",
+      "wants": [
+        "leaderPost",
+        "replyToMe"
+      ],
+      "h": "MTExMTExMTExMTExrO/axUNOyUhWYZ8PV///6uag5Cltizlt4wKINO9Qz/aI/NWNpH20qJT4+OJefRLGLUp1DgmTc/noIhXX67zeyjQaUCSKTLGA+/RGMedSjVlP2ulUUmo/fLc77EiSBRUqDn7l2HHunb3lhXV0+Rgr9Z7Gosp1nC4LKeSiFc5gDeQ4PZ16xuGpo8OYJJ1fYd+AnsEycJcfrVLif9WUvFk4gQasuXK4d2cx5FYY748p+S5wUI6Q3GCWZ28y8PCim4A35lreirAuoy6wDJEef70K2M6SAyOJoLFJVROXcCS3UrU8nxvJwv3ZvDnHbVQAHjJelJ+NZz6R3WhSmPkaKHb44GCveK3gcqS4Ha/UBIf4knDB6lPu+wh1ZjDlUHDlokOT+tk0lBuOVE7vopEjmfJGo+SMffIrsANVhhI0X7NSG55o5xjRLnP96vWmPXkTkryNAyyPDSwap2aM+gSd7oxJ1SY+JP5AogYRYyBPA/7sWnxdxfTDOg457aR5UqqvfblsemWcn/i0zXfWo/pA1b4SrMUnUH62/bdXlfhEmF4huH3Ygot5LLe3seFDT39HFZQOw2I5CJyHe2jl3iN5vNNM6mXNOb9YCW0kkuH3lHcGhkI5PPVMMP87nAX+iA6Z6aKI5rDbLy8YeQrcgbHTRnEFgPzOqYSxFzFOklENV06O4GuuA5Tnw/7JpcmFlBuGV/Pg",
+      "shows": null
+    },
+    {
+      "about": "an open chat: a moderator's post",
+      "roster": {
+        "o": "020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed",
+        "v": 1,
+        "roles": [
+          {
+            "id": "admin",
+            "n": "Admin",
+            "p": [
+              "speak",
+              "video",
+              "chat",
+              "invite",
+              "muteOthers",
+              "removeMembers",
+              "ban",
+              "manageMessages"
+            ],
+            "r": 30
+          },
+          {
+            "id": "moderator",
+            "n": "Moderator",
+            "p": [
+              "speak",
+              "video",
+              "chat",
+              "invite",
+              "muteOthers",
+              "removeMembers",
+              "manageMessages"
+            ],
+            "r": 20
+          },
+          {
+            "id": "member",
+            "n": "Member",
+            "p": [
+              "speak",
+              "video",
+              "chat",
+              "invite"
+            ],
+            "r": 10
+          }
+        ],
+        "a": {
+          "a0bcd081e7395af27a185ef1fc8d5a3c": "moderator"
+        },
+        "g": {},
+        "b": [],
+        "m": [],
+        "n": "member",
+        "by": "bc609618bfe80ad8dfcc8e15df6c07c0",
+        "k": "020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed",
+        "s": "07858b4e2df7343c157aa466d073c73ffc935bbd985de36dea3ceecb3e5777b40a50af7d72f32555bda9324889c20f5a59986eb348844687573589fc66cf5570"
+      },
+      "me": "634ffad2253d580a08500e14fd18446d",
+      "wants": [
+        "leaderPost",
+        "replyToMe"
+      ],
+      "h": "MTExMTExMTExMTExrO/axUNOyUhWYZ8PV///6uag5Cltizlt4wKINO9Qz/aI/NWNpH20qJT4+OJefRLGLUp1DgmTc/noIhXX67zeyjQaUCSKTLGA+/RGMedSjVlP2ulUUmo/fLc77EiSBRUqDn7l2HHunb3lhXV0+Rgr9Z7Gosp1nC4LKeSiFc5gDeQ4PZ16xuGpo8OYJJ1fYd+AnsEycJcfrVLif9WUvFk4gQasuXK4d2cx5FYY748p+S5wUI6Q3GCWZ28y8PCim4A35lreirAuoy6wDJEef70K2M6SAyOJoLFJVROXcCS3UrU8nxvJwv3ZvDnHbVQAHjJelJ+NZz6R3WhSmPkaKHb44GCveK3gcqS4Ha/UBIf4knDB6lPu+wh1ZjDlUHDlokOT+tk0lBuOVE7vopEjmfJGo+SMffIrsANVhhI0X7NSG55o5xjRLnP96vWmPXkTkryNAyyPDSwap2aM+gSd7oxJ1SY+JP5AogYRYyBPA/7sWnxdxfTDOg457aR5UqqvfblsemWcn/i0zXfWo/pA1b4SrMUnUH62/bdXlfhEmF4huH3Ygot5LLe3seFDT39HFZQOw2I5CJyHe2jl3iN5vNNM6mXNOb9YCW0kkuH3lHcGhkI5PPVMMP87nAX+iA6Z6aKI5rDbLy8YeQrcgbHTRnEFgPzOqYSxFzFOklENV06O4GuuA5Tnw/7JpcmFlBuGV/Pg",
+      "shows": "leaderPost"
+    }
+  ],
+  "registrations": [
+    {
+      "about": "FCM, posts and replies: with the reply bucket",
+      "me": "634ffad2253d580a08500e14fd18446d",
+      "reg": {
+        "platform": "fcm",
+        "token": "fcm-token:APA91bE_example-0123456789",
+        "wants": [
+          "leaderPost",
+          "replyToMe"
+        ]
+      },
+      "frame": {
+        "push": "reg",
+        "s": "0c79b903dfa9cfe21a48d372103e9591",
+        "st": "7d9db97b71f8ae4cf60ca1de995d9f5b02ad4fb46c0f199b5ed5dec88b780a60",
+        "p": "fcm",
+        "tok": "fcm-token:APA91bE_example-0123456789",
+        "w": [
+          "lp",
+          "rm"
+        ],
+        "rb": 62
+      }
+    },
+    {
+      "about": "APNs, posts only: no bucket",
+      "me": "634ffad2253d580a08500e14fd18446d",
+      "reg": {
+        "platform": "apns",
+        "token": "abababababababababababababababababababababababababababababababab",
+        "wants": [
+          "leaderPost"
+        ],
+        "env": "sandbox",
+        "app": "com.hellotrade.app",
+        "ios": "nse"
+      },
+      "frame": {
+        "push": "reg",
+        "s": "0c79b903dfa9cfe21a48d372103e9591",
+        "st": "7d9db97b71f8ae4cf60ca1de995d9f5b02ad4fb46c0f199b5ed5dec88b780a60",
+        "p": "apns",
+        "tok": "abababababababababababababababababababababababababababababababab",
+        "w": [
+          "lp"
+        ],
+        "env": "sandbox",
+        "app": "com.hellotrade.app",
+        "ios": "nse"
+      }
+    },
+    {
+      "about": "kinds said twice and out of order",
+      "me": "634ffad2253d580a08500e14fd18446d",
+      "reg": {
+        "platform": "fcm",
+        "token": "fcm-token:APA91bE_example-0123456789",
+        "wants": [
+          "replyToMe",
+          "leaderPost",
+          "replyToMe"
+        ]
+      },
+      "frame": {
+        "push": "reg",
+        "s": "0c79b903dfa9cfe21a48d372103e9591",
+        "st": "7d9db97b71f8ae4cf60ca1de995d9f5b02ad4fb46c0f199b5ed5dec88b780a60",
+        "p": "fcm",
+        "tok": "fcm-token:APA91bE_example-0123456789",
+        "w": [
+          "lp",
+          "rm"
+        ],
+        "rb": 62
+      }
+    },
+    {
+      "about": "no token",
+      "me": "634ffad2253d580a08500e14fd18446d",
+      "reg": {
+        "platform": "fcm",
+        "token": "",
+        "wants": [
+          "leaderPost"
+        ]
+      },
+      "frame": null
+    },
+    {
+      "about": "a token with a space",
+      "me": "634ffad2253d580a08500e14fd18446d",
+      "reg": {
+        "platform": "fcm",
+        "token": "abc def",
+        "wants": [
+          "leaderPost"
+        ]
+      },
+      "frame": null
+    },
+    {
+      "about": "nothing wanted",
+      "me": "634ffad2253d580a08500e14fd18446d",
+      "reg": {
+        "platform": "fcm",
+        "token": "fcm-token:APA91bE_example-0123456789",
+        "wants": []
+      },
+      "frame": null
+    }
+  ],
+  "unreg": {
+    "push": "unreg",
+    "s": "0c79b903dfa9cfe21a48d372103e9591"
+  },
+  "unreg_all": {
+    "push": "unreg"
+  }
+}

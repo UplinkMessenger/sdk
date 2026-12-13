@@ -24,6 +24,8 @@ jobs:
       - run: cargo test --workspace --locked
       - name: The vectors are what the Rust core writes
         run: cargo run -q --locked -p uplink-core --example vectors | diff - vectors/core.json
+      - name: The push vectors are what the Rust core writes
+        run: cargo run -q --locked -p uplink-core --example push_vectors | diff - vectors/push.json
       - name: No crate with a known vulnerability
         run: cargo install cargo-audit --locked && cargo audit
 
@@ -37,7 +39,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-      - run: npm ci --ignore-scripts && npm test && npx tsc -p . --noEmit && npm audit
+      - run: npm ci --ignore-scripts && npm test && npx tsc -p . --noEmit && npx tsc -p examples && npm audit
         working-directory: js
       - name: The web chat and the dashboard
         run: npm ci && npm run check && npm test && npm run build && npm audit

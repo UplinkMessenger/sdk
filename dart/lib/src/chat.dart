@@ -22,6 +22,7 @@ import 'crypto.dart';
 import 'embed.dart';
 import 'hub.dart';
 import 'json.dart';
+import 'push.dart';
 import 'refused.dart';
 import 'roster.dart';
 import 'space.dart';
@@ -644,6 +645,39 @@ class SpaceChat {
 
   String get _me => hub.id;
 
+  // --- pushes (push.dart, PROTOCOL.md "Push") ---------------------------------------------------------------------
+
+  /// The key this space's pushes are named and sealed with ([PushKeys.of]): the space's key. A space whose members' key
+  /// turns when someone is put out (members-only spaces) names that one here, so the removed are left registered where
+  /// nobody hints any more.
+  Uint8List _pushKey() => space.key;
+
+  /// What this space's pushes are named and sealed with: for opening a pushed hint ([openHint]).
+  PushKeys get pushKeys => PushKeys.of(_pushKey());
+
+  /// Registers this device for the space's pushes, and waits for the relay to take it. Throws [HubException] where the
+  /// relay sends no pushes or refuses. Register again whenever the token changes.
+  Future<void> registerPush(PushRegistration reg) => askRelay(hub, regFrame(pushKeys, reg, _me));
+
+  /// Takes this device off the space's pushes. [unregisterAllPush] takes it off every space's, for signing out.
+  Future<void> unregisterPush() => askRelay(hub, unregFrame(pushKeys.scope));
+
+  /// Hands the relay the hint for [m], just sent, where the relay takes hints and [m] may wake anyone. Never throws: a
+  /// hint that doesn't go never fails the send.
+  void _hint(Message m) {
+    if (!hub.info.push) return;
+    try {
+      final parent = parentOf(m);
+      final writer = parent == null ? null : (_byId[parent] ?? _held[parent]?.message)?.from;
+      final hint = hintFor(m, _me, _roster, writer);
+      if (hint == null) return;
+      final keys = pushKeys;
+      hub.sendJson(hintFrame(keys, hint, sealHint(keys, hub.keys, hint)));
+    } catch (_) {
+      // closed
+    }
+  }
+
   void _emit(ChatEvent e) {
     if (!_events.isClosed) _events.add(e);
   }
@@ -795,6 +829,8 @@ class SpaceChat {
     m
       ..packet = _saySigned('msg', fields, keep: true)
       ..raw = {...fields, 'k': hub.keys.publicHex};
+    // Pushes: not of what the automod holds, which nobody sees yet.
+    if (m.automod == null) _hint(m);
     _take(m);
     return m;
   }
@@ -1122,6 +1158,14 @@ class SpaceChat {
         // Only from whoever signed it, as the hub says: nobody hands a kick on, so one that comes from anyone else is an
         // old one said again.
         if (m['to'] == me && writer == sender && roster.can(writer, Perm.removeMembers) && roster.outranks(writer, me)) {
+          // Put out: no more pushes of the space to this device.
+          if (hub.info.push) {
+            try {
+              hub.sendJson(unregFrame(pushKeys.scope));
+            } catch (_) {
+              // closed
+            }
+          }
           _emit(RemovedEvent(banned: roster.banned.contains(me)));
           close();
         }

@@ -93,6 +93,8 @@ pub struct HubInfo {
     pub react: bool,
     /// It takes a packet to one in a room ([kind::TO_ROOM_ONE]).
     pub room_one: bool,
+    /// It sends push notifications: it takes registrations and hints (`PROTOCOL.md`, "Push").
+    pub push: bool,
     /// The sign-in bound to a host.
     pub v2: bool,
     /// Its clock and when it started, in milliseconds.
@@ -260,6 +262,7 @@ impl Hub {
         let info = HubInfo {
             react: hello["react"] == true,
             room_one: answer["one"] == true || hello["one"] == true,
+            push: hello["push"] == true || answer["push"] == true,
             v2,
             now: answer["now"].as_u64().unwrap_or(0),
             since: answer["since"].as_u64().unwrap_or(0),

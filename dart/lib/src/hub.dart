@@ -110,6 +110,7 @@ class HubInfo {
   const HubInfo({
     required this.react,
     required this.roomOne,
+    this.push = false,
     required this.v2,
     required this.now,
     required this.since,
@@ -121,6 +122,9 @@ class HubInfo {
 
   /// It takes a packet to one in a room ([FrameKind.toRoomOne]).
   final bool roomOne;
+
+  /// It sends push notifications: it takes registrations and hints (`PROTOCOL.md`, "Push").
+  final bool push;
 
   /// The sign-in bound to a host.
   final bool v2;
@@ -346,6 +350,7 @@ class Hub {
         HubInfo(
           react: hello['react'] == true,
           roomOne: answer['one'] == true || hello['one'] == true,
+          push: hello['push'] == true || answer['push'] == true,
           v2: v2,
           now: n(answer['now']),
           since: n(answer['since']),
