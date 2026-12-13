@@ -37,16 +37,19 @@
 extern "C" {
 #endif
 
-#if defined(_WIN32)
-#  if defined(UPLINK_BUILD)
-#    define UPLINK_API __declspec(dllexport)
+/* A wrapper that links the library statically (iOS), or stands in for it, defines UPLINK_API itself first. */
+#ifndef UPLINK_API
+#  if defined(_WIN32)
+#    if defined(UPLINK_BUILD)
+#      define UPLINK_API __declspec(dllexport)
+#    else
+#      define UPLINK_API __declspec(dllimport)
+#    endif
+#  elif defined(__GNUC__) || defined(__clang__)
+#    define UPLINK_API __attribute__((visibility("default")))
 #  else
-#    define UPLINK_API __declspec(dllimport)
+#    define UPLINK_API
 #  endif
-#elif defined(__GNUC__) || defined(__clang__)
-#  define UPLINK_API __attribute__((visibility("default")))
-#else
-#  define UPLINK_API
 #endif
 
 /* The version of this interface. A library answers it from uplink_abi_version; a wrapper refuses another. */

@@ -4,17 +4,25 @@
  *
  *   cargo build -p uplink-ffi
  *   cc ffi/examples/smoke.c -Iffi/include -Ltarget/debug -luplink -o target/smoke && target/smoke ws://127.0.0.1:8811/hub
+ *
+ * Windows (x64 Native Tools prompt), after cargo build -p uplink-ffi --release:
+ *   cl ffi\examples\smoke.c /I ffi\include target\release\uplink.dll.lib /Fe:target\smoke.exe
+ *   copy target\release\uplink.dll target\ && target\smoke.exe ws://127.0.0.1:8811/hub
  */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <time.h>
 #include "uplink.h"
-
+#ifdef _WIN32
+#include <windows.h>
+static void nap(int ms) { Sleep((DWORD)ms); }
+#else
+#include <time.h>
 static void nap(int ms) {
     struct timespec t = {ms / 1000, (ms % 1000) * 1000000L};
     nanosleep(&t, NULL);
 }
+#endif
 
 static const char *kind(uint32_t t) {
     static const char *names[] = {"none", "connected", "disconnected", "space_joined", "space_failed", "space_left",
