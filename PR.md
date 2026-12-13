@@ -130,3 +130,42 @@ Tests the brief asks for:
   1,000 waiting, until the chat closes.
 - Only `msg` and `edit` packets go in `hist`. Reactions go in `reacts`, so a relay that keeps only the newest packets
   may drop old reactions before a newcomer asks.
+
+## What was built
+
+Commits on `claude/nested-comments-ab656d`. Base is `main` at `73c2641`.
+
+- **JS:** `js/src/chat.ts` and the new `js/test/threads.test.ts`, which runs on a relay held in memory.
+- **Dart:** `dart/lib/src/chat.dart` and the new `dart/test/threads_test.dart`, which uses a fake `Hub`.
+- **Go:** `go/chat.go` and the new `go/threads_test.go`, which drives the real `Send`, `Approve` and `React` through
+  in-package hubs.
+- **Rust:** `core/src/chat.rs` (with the new `mod thread_tests`), `core/src/lib.rs`, and the `reaction` event in
+  `cli/src/main.rs`.
+- **Vectors:** `vectors/threads.json` and the `vectors/threads.ts` that writes it.
+- **Docs:** the `PROTOCOL.md` sections Threads and Reactions, the root README, and `vectors/README.md`.
+
+### Test results
+
+Run on 2026-12-13, against a local relay (`UPLINK_TEST_HUB`):
+
+| Library | Command                                 | Result                 |
+|---------|-----------------------------------------|------------------------|
+| JS      | `npm test`, `tsc --noEmit`              | 79 pass, 1 skipped     |
+| web     | `npm run check`, `npm test`             | 14 pass, unchanged     |
+| Dart    | `dart analyze`, `dart test`             | 85 pass, 1 skipped     |
+| Go      | `gofmt`, `go vet`, `go test`            | ok                     |
+| Rust    | `cargo fmt --check`, `cargo test --workspace` | all pass         |
+
+`vectors/core.json` is unchanged.
+
+### Review notes
+
+- **Rust refactor:** packet reading moved from `SpaceChat::read` into `State`, unchanged, so the vectors can drive it
+  without a hub. This makes the diff in `core/src/chat.rs` large. The members-only and push-hint branches also change
+  that file, so expect merge conflicts there.
+- **Errors in each language's style:**
+  - Dart throws `ArgumentError` or `StateError`.
+  - Go wraps "no such message" and "not allowed" as `uplink: …`.
+  - Rust uses `Error::NotAllowed` and `Error::Other`.
+  - The wording otherwise matches JS.
+- **`js/src`:** uses no Node module (`Array.from`, `codePointAt`, `Map` only), so it runs under Hermes.
