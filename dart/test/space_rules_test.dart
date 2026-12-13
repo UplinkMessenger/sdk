@@ -222,11 +222,13 @@ void main() {
     final post = message(reader, id(10)), under = message(reader, id(9));
     say(a, space, signPacket(owner, room, 'msg', msg(id(10), "The leader's post", now())));
     expect((await under).thread, (await post).id);
-    // A thread hangs from a post, not from a comment.
+    // `th` names the post, never a comment: one that names a comment is dropped.
     say(a, space, signPacket(a.keys, room, 'msg', {...msg(id(11), 'under a comment', now()), 'th': id(9)}));
     await sleep(500);
     expect(reader.messages, hasLength(2));
-    await expectLater(reader.send('under a comment', thread: id(9)), throwsArgumentError);
+    // A reply under the comment names the post in `th` and the comment in `pa`.
+    final reply = await reader.send('a reply', thread: id(9));
+    expect([reply.thread, reply.parent, reply.depth, reply.raw['pa']], [id(10), id(9), 2, id(9)]);
   }, skip: skip);
 
   test('a roster is good in its own space alone', () async {
