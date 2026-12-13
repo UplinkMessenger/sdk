@@ -4,7 +4,8 @@
  * the seed under a label of its own, so whoever holds a space's link holds all three and the relay holds none.
  */
 import { type Keys, derive, fromHex, idOf, randomBytes, sha256, toHex, utf8, concat } from './crypto.ts';
-import { sortedMap, stringify } from './json.ts';
+import { isObject, sortedMap, stringify } from './json.ts';
+import { membersBase, membersRoom } from './members.ts';
 
 /** What a space is for: `voice` (chat and voice), `text` (a chat), `files` (files with a chat), `open` (a call you walk around in). */
 export type SpaceKind = 'voice' | 'text' | 'files' | 'open';
@@ -61,14 +62,48 @@ export class Space {
   readonly kind: SpaceKind;
   /** The relay it lives on, where its link names one (`…@relay.example.com`); null for Uplink's own. */
   readonly relay: string | null;
+  /**
+   * Whether only those on its signed member list may read it (`members.ts`): it has no link, people are let in by their
+   * public key, and what is said is sealed with keys that change when anyone is removed.
+   */
+  readonly membersOnly: boolean;
 
-  constructor(init: { seed: string; name: string; owner?: string; kind?: SpaceKind; relay?: string | null }) {
+  constructor(init: { seed: string; name: string; owner?: string; kind?: SpaceKind; relay?: string | null; membersOnly?: boolean }) {
     if (!/^[0-9a-f]{64}$/.test(init.seed)) throw new Error('a seed is 64 lowercase hex digits');
     this.seed = init.seed;
     this.name = init.name;
     this.owner = init.owner ?? '';
     this.kind = init.kind ?? 'voice';
     this.relay = init.relay ?? null;
+    this.membersOnly = init.membersOnly === true;
+    if (this.membersOnly && !/^0[23][0-9a-f]{64}$/.test(this.owner)) throw new Error('a members-only space has an owner');
+  }
+
+  /**
+   * A new members-only texting space owned by `owner`: no link opens it; its owner (or an admin) lets people in by
+   * their public key ({@link SpaceChat.addMembers}).
+   */
+  static createMembersOnly(name: string, owner: Keys): Space {
+    return new Space({ seed: toHex(randomBytes(32)), name, owner: owner.publicHex, kind: 'text', membersOnly: true });
+  }
+
+  /** What an invite says of the space: `{s, n, o, kd, rl?, mo}`. */
+  toInviteJson(): Record<string, unknown> {
+    const j: Record<string, unknown> = { s: this.seed, n: this.name, o: this.owner, kd: this.kind };
+    if (this.relay) j.rl = this.relay;
+    j.mo = this.membersOnly;
+    return j;
+  }
+
+  /** The space an invite says; null where it isn't one. */
+  static fromInviteJson(j: unknown): Space | null {
+    if (!isObject(j) || typeof j.s !== 'string' || typeof j.n !== 'string' || typeof j.o !== 'string' || typeof j.kd !== 'string') return null;
+    if (j.rl !== undefined && typeof j.rl !== 'string') return null;
+    try {
+      return new Space({ seed: j.s, name: j.n, owner: j.o, kind: spaceKindOf(j.kd), relay: (j.rl as string | undefined) ?? null, membersOnly: j.mo === true });
+    } catch {
+      return null;
+    }
   }
 
   /**
@@ -90,7 +125,7 @@ export class Space {
   }
 
   #fields() {
-    return { seed: this.seed, name: this.name, owner: this.owner, kind: this.kind, relay: this.relay };
+    return { seed: this.seed, name: this.name, owner: this.owner, kind: this.kind, relay: this.relay, membersOnly: this.membersOnly };
   }
 
   #hexOf(label: string, first = 32): string {
@@ -112,9 +147,17 @@ export class Space {
     return derive(fromHex(this.seed), 'voice key');
   }
 
-  /** The space's chat room: a room of its own beside the call's, which anyone looking at the space is in. */
+  /**
+   * The space's chat room: a room of its own beside the call's, which anyone looking at the space is in. In a
+   * members-only space it is bound to the owner ({@link membersRoom}), so nobody else can open it first on the hub.
+   */
   get chatRoom(): string {
-    return this.#hexOf('hangout room', 16);
+    return this.membersOnly ? membersRoom(membersBase(this.seed), this.owner) : this.#hexOf('hangout room', 16);
+  }
+
+  /** What a members-only room is made from, which the hub is told on joining it (`mo`); null in any other space. */
+  get membersJoin(): { base: string; owner: string } | null {
+    return this.membersOnly ? { base: membersBase(this.seed), owner: this.owner } : null;
   }
 
   /** The chat room's token. */
@@ -137,6 +180,7 @@ export class Space {
    * a browser never sends to a server.
    */
   get link(): string {
+    if (this.membersOnly) throw new Error('a members-only space has no link: its owner lets people in by their public key');
     let out = `${SITE}/join/#${this.seed}.${base64url(utf8(this.name))}`;
     if (this.owner) out += `.${this.owner}`;
     if (this.kind !== 'voice') out += `.${this.kind}`;
@@ -193,7 +237,8 @@ export class Space {
       this.name === other.name &&
       this.owner === other.owner &&
       this.kind === other.kind &&
-      this.relay === other.relay
+      this.relay === other.relay &&
+      this.membersOnly === other.membersOnly
     );
   }
 }
