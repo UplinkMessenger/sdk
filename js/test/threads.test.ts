@@ -164,6 +164,24 @@ test('deleting a comment leaves its replies under a placeholder', async () => {
   assert.equal(r2b.depth, 2);
 });
 
+test('a comment with replies edited into what the automod holds, then let through, is in the tree once', async () => {
+  const { o, c, r, settle } = await feed();
+  const p = await o.send('The post');
+  await settle();
+  const c1 = await c.send('a comment', { thread: p.id });
+  await settle();
+  await o.send('a reply', { thread: c1.id });
+  await settle();
+  c.edit(c1.id, 'you are a stupid bitch');
+  await settle();
+  assert.equal(r.tree(p.id)!.children[0]!.message, null, 'held: its reply stays, under a placeholder');
+  o.approve(c1.id);
+  await settle();
+  const t = r.tree(p.id)!;
+  assert.deepEqual(t.children.map((n) => [n.id, n.message?.text]), [[c1.id, 'you are a stupid bitch']]);
+  assert.equal(t.children[0]!.children.length, 1);
+});
+
 test('reactions: signed, once a person an emoji, taken back, and handed to a newcomer', async () => {
   const { o, c, r, hub, space, settle } = await feed();
   const p = await o.send('The post');

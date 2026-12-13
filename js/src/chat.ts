@@ -689,6 +689,8 @@ export class SpaceChat {
   #add(m: Message): boolean {
     if (this.#byId.has(m.id)) return false;
     this.#byId.set(m.id, m);
+    // Shown again (let through after an edit held it, or said again after its deletion): no longer a placeholder.
+    this.#gone.delete(m.id);
     // Mostly at the end: find the place from the back.
     let i = this.#messages.length;
     while (i > 0 && order(this.#messages[i - 1]!, m) > 0) i--;
