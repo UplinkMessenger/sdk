@@ -129,7 +129,12 @@ func (c *SpaceChat) commentsOpen(id string) bool {
 
 // openAt says whether comments on post are open at time at. Holds c.mu.
 func (c *SpaceChat) openAt(post *Message, at uint64) bool {
-	return commentsOpenAt(post.From, post.At, post.NoComments, c.switches.of[post.ID], c.roster, at)
+	return c.openAtIn(post, at, c.channel != nil && c.channel.NoComments)
+}
+
+// openAtIn is openAt, where the channel's comments are off or not as channelOff says. Holds c.mu.
+func (c *SpaceChat) openAtIn(post *Message, at uint64, channelOff bool) bool {
+	return commentsOpenAt(post.From, post.At, post.NoComments, c.switches.of[post.ID], c.roster, at, channelOff)
 }
 
 // MayTurnComments says whether this install may turn comments on post id on or off: its writer, the owner, or a

@@ -20,6 +20,7 @@ import 'automod.dart';
 import 'automod_signed.dart';
 import 'crypto.dart';
 import 'embed.dart';
+import 'groups.dart';
 import 'hub.dart';
 import 'json.dart';
 import 'members.dart';
@@ -60,10 +61,13 @@ const _entryMost = 64000;
 /// The most messages waiting for the post, comment or reply they answer.
 const _waitingMost = 1000;
 
-/// The most comments kept aside while comments on their post are off; pin lists and comment switches handed on in one
-/// `marks`.
+/// The most comments kept aside while comments on their post are off; pin lists, comment switches, and a group's
+/// channels and profile handed on in one `marks`.
 const _asideMost = 1000;
 const _marksLot = 100;
+
+/// What `marks` hands on: pin lists, comment switches, a group's channels and its profile.
+const _markKinds = {'pins', 'cmts', 'group', 'gprof'};
 
 /// How deep comments nest: a post is 0, a comment on it 1, a reply to the comment 2, a reply to that 3. A message one
 /// deeper is refused at the writer and dropped by readers.
@@ -530,6 +534,18 @@ final class CommentsEvent extends ChatEvent {
   final bool open;
 }
 
+/// A group's channels changed ([SpaceChat.channels]).
+final class ChannelsEvent extends ChatEvent {
+  const ChannelsEvent(this.channels);
+  final List<Channel> channels;
+}
+
+/// A group's profile changed ([SpaceChat.profile]).
+final class ProfileEvent extends ChatEvent {
+  const ProfileEvent(this.profile);
+  final GroupProfile profile;
+}
+
 /// This install was put out of the space.
 final class RemovedEvent extends ChatEvent {
   const RemovedEvent({required this.banned});
@@ -566,7 +582,7 @@ class SpaceChat {
       : room = space.chatRoom,
         _roster = space.owner.isEmpty
             ? Roster.first('', space.kind)
-            : Roster.firstIn(space.owner, space.kind, space.chatRoom) {
+            : Roster.firstIn(space.owner, space.kind, space.rosterRoom) {
     // Listen before joining: the room's kept packets come right after the join's answer.
     _sub = hub.events.listen(_hubSaid);
   }
@@ -633,8 +649,19 @@ class SpaceChat {
   final _events = StreamController<ChatEvent>.broadcast(sync: true);
   late final StreamSubscription<HubEvent> _sub;
 
-  /// A members-only space's list and keys (`chat_members.dart`); null in any other space.
+  /// A members-only space's list and keys (`chat_members.dart`); null in any other space. In a channel, its group's list
+  /// and keys, shared.
   _MembersChat? _mo;
+
+  /// In a channel, its group's chat, which holds the roster, the list of channels and the members (shared).
+  SpaceChat? _group;
+
+  /// In a group, the chats of its channels open from it, to hand the roster and keys to.
+  final _channelChats = <SpaceChat>{};
+
+  /// In a group, the list of channels held, and its profile.
+  GroupList? _groupList;
+  HeldProfile? _profile;
 
   /// Joins [space]'s chat on [hub], as [name], and asks for what was missed.
   ///
@@ -642,12 +669,29 @@ class SpaceChat {
   /// owner: the hub keeps only a room's newest packets, so a roster said long ago may no longer be among them.
   ///
   /// [members] is what was kept of a members-only space ([SpaceChatMembers.membersState], or an [Invite]'s).
+  ///
+  /// A channel of a group is opened from the group's chat ([openChannel]); one given here is refused
+  /// ([ArgumentError]).
   static Future<SpaceChat> open(Hub hub, Space space, String name, {Roster? roster, MembersState? members}) async {
-    final chat = SpaceChat._(hub, space, name);
-    if (roster != null && roster.replaces(chat._roster) && roster.trustedIn(space.owner, chat.room)) {
-      chat._roster = roster.clone();
+    if (space.channelOf != null) {
+      throw ArgumentError("a channel is opened from its group's chat: group.openChannel(id)");
     }
-    if (space.membersOnly) {
+    return _start(SpaceChat._(hub, space, name), roster: roster, members: members);
+  }
+
+  static Future<SpaceChat> _start(SpaceChat chat, {Roster? roster, MembersState? members, SpaceChat? group}) async {
+    final (hub, space) = (chat.hub, chat.space);
+    final held = group != null ? group._roster : roster;
+    if (held != null && held.replaces(chat._roster) && held.trustedIn(space.owner, space.rosterRoom)) {
+      chat._roster = held.clone();
+    }
+    if (group != null) {
+      // The group's members and keys, shared: one list and one update cover every channel.
+      chat._group = group;
+      final gmo = group._mo;
+      if (gmo != null) chat._mo = _MembersChat(gmo.st, space.channelOf!.id);
+      group._channelChats.add(chat);
+    } else if (space.membersOnly) {
       final st = members != null && members.room == chat.room && members.owner == space.owner
           ? members
           : MembersState(space.owner, chat.room);
@@ -663,11 +707,12 @@ class SpaceChat {
       }
     } catch (_) {
       await chat._sub.cancel();
+      group?._channelChats.remove(chat);
       rethrow;
     }
     chat._greet(null, ask: true);
     chat._askSync();
-    chat._askMembers();
+    if (group == null) chat._askMembers();
     return chat;
   }
 
@@ -861,8 +906,8 @@ class SpaceChat {
   /// In a members-only space, the newest epoch's key held: a removed member is never given the next, so the hints said
   /// after are named and sealed where they are not.
   Uint8List _pushKey() {
-    final st = _mo?.st;
-    return st?.keys[st.newestKey]?.key ?? space.key;
+    final mo = _mo;
+    return mo?.keyOf(mo.st.newestKey)?.key ?? space.key;
   }
 
   /// This device's push registration and the scope it was made in, to make again when a members-only key turns.
@@ -974,7 +1019,7 @@ class SpaceChat {
     final thread = m.thread;
     if (thread == null) {
       m.depth = 0;
-      if (_roster.can(m.from, Perm.chat)) _consider(m);
+      if (_mayPost(m.from)) _consider(m);
       return;
     }
     final parentId = m.parent ?? thread;
@@ -1093,6 +1138,7 @@ class SpaceChat {
     if (!_roster.can(_me, Perm.toWrite(inThread: thread != null))) {
       throw NotAllowed(_roster.can(_me, Perm.comment) ? "this space's roles let you comment, not post" : "this space's roles don't let you write");
     }
+    if (thread == null && !_mayPost(_me)) throw const NotAllowed('only hosts of the group post in this channel');
     if (post != null && !commentsOpen(post)) throw const NotAllowed('comments are turned off on this post');
     // What the automod would block isn't sent at all; what it would hold goes, and waits for a moderator.
     final draft = Message(id: '', from: _me, name: _name, text: t, at: 0, embeds: read);
@@ -1122,6 +1168,115 @@ class SpaceChat {
     if (m.automod == null) _hint(m);
     _take(m);
     return m;
+  }
+
+  // --- groups and channels (groups.dart) ------------------------------------------------------------------------
+
+  /// A group's channels, by place and then id: as its owner listed them. Empty in a space that lists none, and in a
+  /// channel.
+  List<Channel> get channels =>
+      _group != null ? const [] : List.unmodifiable(_groupList?.channels ?? const <Channel>[]);
+
+  /// In a channel, its group's chat; null in any other.
+  SpaceChat? get group => _group;
+
+  /// In a channel, the channel as its group's list says it now (null where the list no longer names it); null in any
+  /// other.
+  Channel? get channel {
+    final ch = space.channelOf;
+    final list = _group?._groupList;
+    if (ch == null || list == null) return null;
+    for (final c in list.channels) {
+      if (c.id == ch.id) return c;
+    }
+    return null;
+  }
+
+  /// Whether [id] may post here: one who may chat, and in a channel for posts (any kind but `chat`), one who leads the
+  /// group ([isLeader]).
+  bool _mayPost(String id) {
+    if (!_roster.can(id, Perm.chat)) return false;
+    final c = channel;
+    return c == null || c.kind == 'chat' || isLeader(_roster, id);
+  }
+
+  /// Sets the group's whole list of channels, signed: only its owner can. A channel's room is made from its id, so an id
+  /// names the same channel for good; its name, kind, place and the rest can change. Throws [ArgumentError] for a list
+  /// a reader would read otherwise ([checkChannels]).
+  List<Channel> setChannels(List<Channel> channels) {
+    if (_group != null) throw StateError('a channel has no channels: set them on its group');
+    if (!_roster.isOwner(_me)) throw const NotAllowed("only the owner sets a group's channels");
+    checkChannels(channels);
+    final held = _groupList;
+    final v = (held?.v ?? 0) + 1;
+    final now = _now(), after = (held?.at ?? 0) + 1;
+    final at = now > after ? now : after;
+    final ch = [for (final c in channels) channelJson(c)];
+    final packet = _saySigned('group', {'v': v, 'ch': ch, 'at': at}, keep: true);
+    final read = readJson(packet) as Map<String, Object?>;
+    _takeGroupList(GroupList(v, at, channelsOf(read['ch']) ?? const [], packet));
+    return this.channels;
+  }
+
+  /// Opens channel [id] of this group, as this install (and under its name): it shares the group's roster and, in a
+  /// members-only group, its member list and keys. Closed with the group, or on its own. Throws [ArgumentError] where
+  /// the group's list names no such channel.
+  Future<SpaceChat> openChannel(String id) async {
+    if (_group != null) throw StateError('a channel has no channels: open them from its group');
+    Channel? c;
+    for (final x in _groupList?.channels ?? const <Channel>[]) {
+      if (x.id == id) c = x;
+    }
+    if (c == null) throw ArgumentError('no such channel: $id');
+    return _start(SpaceChat._(hub, Space.channel(space, id, c.name), _name), group: this);
+  }
+
+  /// A group's profile: what is shown of it to anyone. Null where its owner has set none.
+  GroupProfile? get profile => _profile?.profile;
+
+  /// The signed packet of the group's profile, to hand to anyone who isn't a member (a directory, a page to join from):
+  /// [openGroupProfile] checks it with the group's chat room and its owner's key.
+  String? get profilePacket => _profile?.packet;
+
+  /// Sets the group's profile, signed, in place of the last: only its owner can. Fields left out are none. Throws
+  /// [ArgumentError] for a field a reader would pass over ([profileJson]).
+  GroupProfile setProfile(GroupProfile p) {
+    if (_group != null) throw StateError("a channel's profile is its group's");
+    if (!_roster.isOwner(_me)) throw const NotAllowed("only the owner sets a group's profile");
+    final held = _profile;
+    final v = (held?.v ?? 0) + 1;
+    final now = _now(), after = (held?.at ?? 0) + 1;
+    final at = now > after ? now : after;
+    final fields = {'v': v, ...profileJson(p), 'at': at};
+    final packet = _saySigned('gprof', fields, keep: true);
+    _takeProfile(HeldProfile(v, at, profileOf(fields), packet));
+    return profile!;
+  }
+
+  void _takeGroupList(GroupList l) {
+    if (!newerSigned(l, _groupList)) return;
+    final was = {for (final c in _channelChats) c: c.channel};
+    _groupList = l;
+    _emit(ChannelsEvent(channels));
+    // A channel whose comments were turned off or on: every post in it looked at again.
+    for (final MapEntry(key: c, value: before) in was.entries) {
+      final off = before?.noComments == true;
+      if ((c.channel?.noComments == true) == off) continue;
+      for (final post in [
+        for (final x in c._messages)
+          if (x.thread == null) x
+      ]) {
+        final open = commentsOpenAt(post.from, post.at, post.noComments, c._switches.of(post.id), c._roster, timeMost,
+            channelOff: off);
+        c._lookAgainUnder(post.id, open);
+      }
+    }
+  }
+
+  void _takeProfile(HeldProfile p) {
+    if (!newerSigned(p, _profile)) return;
+    _profile = p;
+    _emit(ProfileEvent(p.profile));
   }
 
   // --- threads ----------------------------------------------------------------------------------------------------
@@ -1341,7 +1496,8 @@ class SpaceChat {
   }
 
   bool _openAt(Message post, int at) =>
-      commentsOpenAt(post.from, post.at, post.noComments, _switches.of(post.id), _roster, at);
+      commentsOpenAt(post.from, post.at, post.noComments, _switches.of(post.id), _roster, at,
+          channelOff: channel?.noComments == true);
 
   void _takeSwitch(CommentSwitch s) {
     final was = commentsOpen(s.id);
@@ -1424,7 +1580,11 @@ class SpaceChat {
 
   /// Signs and says a new roster, made by [change] from the one held. Only the owner and admins can; the owner's always
   /// replaces whatever an admin signed before it (it starts a new epoch: [Roster.nextBy]).
+  ///
+  /// A channel's roster is its group's: changed there, and handed to every channel open from it.
   Roster updateRoster(void Function(Roster r) change) {
+    final g = _group;
+    if (g != null) return g.updateRoster(change);
     if (!_roster.canManage(_me)) throw const NotAllowed('only the owner and admins change the roles');
     final n = _roster.nextBy(_me);
     final epoch = n.epoch, version = n.version;
@@ -1433,7 +1593,9 @@ class SpaceChat {
       ..epoch = epoch
       ..version = version;
     final signed = n.signedBy(hub.keys);
-    if (!signed.trustedIn(space.owner, room) || !signed.replaces(_roster)) throw const NotAllowed('that roster would not be believed');
+    if (!signed.trustedIn(space.owner, space.rosterRoom) || !signed.replaces(_roster)) {
+      throw const NotAllowed('that roster would not be believed');
+    }
     _say({'t': 'roster', 'r': signed.toJson()}, keep: true);
     _takeRoster(signed);
     return signed;
@@ -1478,6 +1640,8 @@ class SpaceChat {
   /// The hub keeps only so many (300 by default); in a busy space a keeper says it again now and then. It is the same
   /// signed roster, so nobody holding it changes anything. Does nothing where no one has signed one yet.
   void announceRoster() {
+    final g = _group;
+    if (g != null) return g.announceRoster();
     if (_roster.sig == null) return;
     _say({'t': 'roster', 'r': _roster.toJson()}, keep: true);
   }
@@ -1505,8 +1669,12 @@ class SpaceChat {
     _saySigned('kick', {'to': id});
   }
 
-  /// Leaves the chat's room.
+  /// Leaves the chat's room. A group closes its channels with it.
   Future<void> close() async {
+    for (final c in [..._channelChats]) {
+      await c.close();
+    }
+    _group?._channelChats.remove(this);
     await _sub.cancel();
     if (!hub.closed) hub.leave(room);
     if (!_events.isClosed) await _events.close();
@@ -1565,6 +1733,10 @@ class SpaceChat {
     _pinsMayHaveChanged();
     for (final (id, was) in switched) {
       _lookAgainUnder(id, was);
+    }
+    // A group hands its roster to its channels.
+    for (final c in [..._channelChats]) {
+      if (r.replaces(c._roster)) c._takeRoster(r.clone());
     }
   }
 
@@ -1743,7 +1915,9 @@ class SpaceChat {
         }
       case 'roster':
         final r = Roster.fromJson(m['r']);
-        if (r != null && r.replaces(roster) && r.trustedIn(space.owner, room)) _takeRoster(r);
+        // In a channel, the group's: the group takes it and hands it to its channels.
+        final to = _group ?? this;
+        if (r != null && r.replaces(to._roster) && r.trustedIn(space.owner, space.rosterRoom)) to._takeRoster(r);
       case 'kick':
         // Only from whoever signed it, as the hub says: nobody hands a kick on, so one that comes from anyone else is an
         // old one said again.
@@ -1794,8 +1968,19 @@ class SpaceChat {
         final id = m['id'], on = m['on'], at = timeOf(m['at']);
         if (!signed || !isMessageId(id) || on is! bool || at == null || at > _now() + aheadMostMs) break;
         _takeSwitch(CommentSwitch(id as String, writer, on, at, clear));
+      case 'group':
+        // A group's channels: the owner's, signed, in the group's own room.
+        final va = versionOf(m), channels = channelsOf(m['ch']);
+        if (!signed || _group != null || !roster.isOwner(writer) || va == null || channels == null) break;
+        if (va.at > _now() + aheadMostMs) break;
+        _takeGroupList(GroupList(va.v, va.at, channels, clear));
+      case 'gprof':
+        final va = versionOf(m);
+        if (!signed || _group != null || !roster.isOwner(writer) || va == null || va.at > _now() + aheadMostMs) break;
+        _takeProfile(HeldProfile(va.v, va.at, profileOf(m), clear));
       case 'marks':
-        // Pin lists and comment switches handed on with a history: each read by its own signature, whoever passes it.
+        // Pin lists, comment switches, and a group's channels and profile handed on with a history: each read by its own
+        // signature, whoever passes it.
         final list = m['p'];
         for (final p in list is List ? list.take(_answerMost) : const []) {
           if (p is! String) continue;
@@ -1805,9 +1990,7 @@ class SpaceChat {
           } on FormatException {
             continue;
           }
-          if (inner is Map<String, Object?> &&
-              (inner['t'] == 'pins' || inner['t'] == 'cmts') &&
-              inner.containsKey('sg')) {
+          if (inner is Map<String, Object?> && _markKinds.contains(inner['t']) && inner.containsKey('sg')) {
             _readPacket(inner, p, sender);
           }
         }
@@ -1887,10 +2070,12 @@ class SpaceChat {
         final end = i + _reactionsLot < reactions.length ? i + _reactionsLot : reactions.length;
         _say({'t': 'reacts', 'to': from, 'r': reactions.sublist(i, end)}, to: from);
       }
-      // And the pin list that counts, and the comment switches on what was handed on: `marks`, passed over by older
-      // builds.
+      // And the pin list that counts, a group's channels and profile, and the comment switches on what was handed on:
+      // `marks`, passed over by older builds.
       final marks = [
         if (_pinBook.current(roster) case final l?) l.packet,
+        if (_groupList case final l?) l.packet,
+        if (_profile case final p?) p.packet,
         for (final id in ids) ...[for (final s in _switches.of(id)) s.packet],
       ];
       for (var i = 0; i < marks.length; i += _marksLot) {

@@ -38,3 +38,8 @@ every library. Written by `node vectors/threads.ts > vectors/threads.json` (ever
 turned off): signed packets a reader hears in order, with checks after some of them of the pins, the comments shown and
 hidden, and whether each post's comments are open, by the roster held then. Written by
 `node vectors/pins.ts > vectors/pins.json`.
+
+`groups.json` holds groups and channels, and group profiles ([PROTOCOL.md](../PROTOCOL.md), Groups and channels, Group
+profiles): what is made from a group's seed for it and its channels (members-only too), signed packets a reader hears
+in the group's room and its channels' in order, with checks of the channels, the profile and what each channel shows,
+and profile packets read alone. Written by `node vectors/groups.ts > vectors/groups.json`.

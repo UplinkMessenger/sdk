@@ -444,10 +444,10 @@ func UnregisterAllPush(ctx context.Context, hub *Hub) error {
 func (c *SpaceChat) pushKey() []byte {
 	if c.mo != nil {
 		c.mo.mu.Lock()
-		k, ok := c.mo.st.Keys[c.mo.st.NewestKey()]
+		k := c.mo.key(c.mo.st.NewestKey())
 		c.mo.mu.Unlock()
-		if ok {
-			return k.Key
+		if k != nil {
+			return k
 		}
 	}
 	return c.space.Key()

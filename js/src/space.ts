@@ -6,6 +6,7 @@
 import { type Keys, derive, fromHex, idOf, randomBytes, sha256, toHex, utf8, concat } from './crypto.ts';
 import { isObject, sortedMap, stringify } from './json.ts';
 import { membersBase, membersRoom } from './members.ts';
+import { channelRoom, channelSeed, isChannelId } from './groups.ts';
 
 /** What a space is for: `voice` (chat and voice), `text` (a chat), `files` (files with a chat), `open` (a call you walk around in). */
 export type SpaceKind = 'voice' | 'text' | 'files' | 'open';
@@ -67,8 +68,21 @@ export class Space {
    * public key, and what is said is sealed with keys that change when anyone is removed.
    */
   readonly membersOnly: boolean;
+  /**
+   * Where this space is a channel of a group ({@link Space.channel}): the group's chat room, the base of a members-only
+   * group's room, and the channel's id. Null for any other space.
+   */
+  readonly channelOf: { group: string; base: string | null; id: string } | null;
 
-  constructor(init: { seed: string; name: string; owner?: string; kind?: SpaceKind; relay?: string | null; membersOnly?: boolean }) {
+  constructor(init: {
+    seed: string;
+    name: string;
+    owner?: string;
+    kind?: SpaceKind;
+    relay?: string | null;
+    membersOnly?: boolean;
+    channelOf?: { group: string; base: string | null; id: string } | null;
+  }) {
     if (!/^[0-9a-f]{64}$/.test(init.seed)) throw new Error('a seed is 64 lowercase hex digits');
     this.seed = init.seed;
     this.name = init.name;
@@ -76,6 +90,7 @@ export class Space {
     this.kind = init.kind ?? 'voice';
     this.relay = init.relay ?? null;
     this.membersOnly = init.membersOnly === true;
+    this.channelOf = init.channelOf ?? null;
     if (this.membersOnly && !/^0[23][0-9a-f]{64}$/.test(this.owner)) throw new Error('a members-only space has an owner');
   }
 
@@ -87,8 +102,28 @@ export class Space {
     return new Space({ seed: toHex(randomBytes(32)), name, owner: owner.publicHex, kind: 'text', membersOnly: true });
   }
 
+  /**
+   * Channel `id` of this space as a group (`PROTOCOL.md`, "Groups and channels"), called `name`: its seed is made from
+   * this one, its room from this space's chat room, and its roster is this space's. A channel of a members-only group is
+   * members-only, with the group's list.
+   */
+  static channel(group: Space, id: string, name = id): Space {
+    if (!isChannelId(id)) throw new Error('not a channel id: 1 to 32 of a-z, 0-9, _ and -');
+    if (group.channelOf) throw new Error('a channel has no channels');
+    return new Space({
+      seed: channelSeed(group.seed, id),
+      name,
+      owner: group.owner,
+      kind: 'text',
+      relay: group.relay,
+      membersOnly: group.membersOnly,
+      channelOf: { group: group.chatRoom, base: group.membersOnly ? membersBase(group.seed) : null, id },
+    });
+  }
+
   /** What an invite says of the space: `{s, n, o, kd, rl?, mo}`. */
   toInviteJson(): Record<string, unknown> {
+    if (this.channelOf) throw new Error('a channel is not invited to: invite to its group');
     const j: Record<string, unknown> = { s: this.seed, n: this.name, o: this.owner, kd: this.kind };
     if (this.relay) j.rl = this.relay;
     j.mo = this.membersOnly;
@@ -125,7 +160,7 @@ export class Space {
   }
 
   #fields() {
-    return { seed: this.seed, name: this.name, owner: this.owner, kind: this.kind, relay: this.relay, membersOnly: this.membersOnly };
+    return { seed: this.seed, name: this.name, owner: this.owner, kind: this.kind, relay: this.relay, membersOnly: this.membersOnly, channelOf: this.channelOf };
   }
 
   #hexOf(label: string, first = 32): string {
@@ -152,12 +187,20 @@ export class Space {
    * members-only space it is bound to the owner ({@link membersRoom}), so nobody else can open it first on the hub.
    */
   get chatRoom(): string {
+    if (this.channelOf) return channelRoom(this.channelOf.group, this.channelOf.id);
     return this.membersOnly ? membersRoom(membersBase(this.seed), this.owner) : this.#hexOf('hangout room', 16);
   }
 
   /** What a members-only room is made from, which the hub is told on joining it (`mo`); null in any other space. */
-  get membersJoin(): { base: string; owner: string } | null {
-    return this.membersOnly ? { base: membersBase(this.seed), owner: this.owner } : null;
+  get membersJoin(): { base: string; owner: string; g?: string; c?: string } | null {
+    if (!this.membersOnly) return null;
+    const ch = this.channelOf;
+    return ch ? { base: ch.base!, owner: this.owner, g: ch.group, c: ch.id } : { base: membersBase(this.seed), owner: this.owner };
+  }
+
+  /** The chat room the space's roster is bound to: a channel's group's, any other space's own. */
+  get rosterRoom(): string {
+    return this.channelOf?.group ?? this.chatRoom;
   }
 
   /** The chat room's token. */
@@ -180,6 +223,7 @@ export class Space {
    * a browser never sends to a server.
    */
   get link(): string {
+    if (this.channelOf) throw new Error('a channel has no link: share its group');
     if (this.membersOnly) throw new Error('a members-only space has no link: its owner lets people in by their public key');
     let out = `${SITE}/join/#${this.seed}.${base64url(utf8(this.name))}`;
     if (this.owner) out += `.${this.owner}`;
@@ -238,7 +282,9 @@ export class Space {
       this.owner === other.owner &&
       this.kind === other.kind &&
       this.relay === other.relay &&
-      this.membersOnly === other.membersOnly
+      this.membersOnly === other.membersOnly &&
+      this.channelOf?.group === other.channelOf?.group &&
+      this.channelOf?.id === other.channelOf?.id
     );
   }
 }

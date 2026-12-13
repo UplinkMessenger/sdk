@@ -7,6 +7,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'crypto.dart';
+import 'groups.dart' show channelRoom, channelSeed, isChannelId;
 import 'members.dart' show membersBase, membersRoom;
 
 /// What a space is for.
@@ -55,7 +56,8 @@ class Space {
       this.owner = '',
       this.kind = SpaceKind.voice,
       this.relay,
-      this.membersOnly = false}) {
+      this.membersOnly = false,
+      this.channelOf}) {
     if (!RegExp(r'^[0-9a-f]{64}$').hasMatch(seed)) throw ArgumentError('a seed is 64 lowercase hex digits');
     if (membersOnly && !RegExp(r'^0[23][0-9a-f]{64}$').hasMatch(owner)) {
       throw ArgumentError('a members-only space has an owner');
@@ -80,9 +82,30 @@ class Space {
     }
   }
 
-  /// What an invite says of the space: `{s, n, o, kd, rl?, mo}`.
-  Map<String, Object?> toInviteJson() =>
-      {'s': seed, 'n': name, 'o': owner, 'kd': kind.name, if (relay != null) 'rl': relay, 'mo': membersOnly};
+  /// Channel [id] of [group] (`PROTOCOL.md`, "Groups and channels"), called [name] (its id where none is given): its
+  /// seed is made from the group's, its room from the group's chat room, and its roster is the group's. A channel of a
+  /// members-only group is members-only, with the group's list. Opened from the group's chat
+  /// ([SpaceChat.openChannel]).
+  factory Space.channel(Space group, String id, [String? name]) {
+    if (!isChannelId(id)) throw ArgumentError('not a channel id: 1 to 32 of a-z, 0-9, _ and -');
+    if (group.channelOf != null) throw ArgumentError('a channel has no channels');
+    return Space(
+      seed: channelSeed(group.seed, id),
+      name: name ?? id,
+      owner: group.owner,
+      kind: SpaceKind.text,
+      relay: group.relay,
+      membersOnly: group.membersOnly,
+      channelOf: ChannelOf(group: group.chatRoom, base: group.membersOnly ? membersBase(group.seed) : null, id: id),
+    );
+  }
+
+  /// What an invite says of the space: `{s, n, o, kd, rl?, mo}`. A channel has none: invite to its group. Throws
+  /// [StateError] for one.
+  Map<String, Object?> toInviteJson() {
+    if (channelOf != null) throw StateError('a channel is not invited to: invite to its group');
+    return {'s': seed, 'n': name, 'o': owner, 'kd': kind.name, if (relay != null) 'rl': relay, 'mo': membersOnly};
+  }
 
   /// A new space called [name], owned by [owner] where one is given (a platform's key, say: its owner decides who may
   /// write, moderate and ban). A texting space, as a platform's chat is.
@@ -134,13 +157,22 @@ class Space {
   /// their public key, and what is said is sealed with keys that change when anyone is removed.
   final bool membersOnly;
 
+  /// Where this space is a channel of a group ([Space.channel]); null for any other space.
+  final ChannelOf? channelOf;
+
   /// The same space with another kind.
-  Space withKind(SpaceKind kind) =>
-      Space(seed: seed, name: name, owner: owner, kind: kind, relay: relay, membersOnly: membersOnly);
+  Space withKind(SpaceKind kind) => Space(
+      seed: seed, name: name, owner: owner, kind: kind, relay: relay, membersOnly: membersOnly, channelOf: channelOf);
 
   /// The same space on another relay (its host, as a link names it).
-  Space onRelay(String host) =>
-      Space(seed: seed, name: name, owner: owner, kind: kind, relay: host.toLowerCase(), membersOnly: membersOnly);
+  Space onRelay(String host) => Space(
+      seed: seed,
+      name: name,
+      owner: owner,
+      kind: kind,
+      relay: host.toLowerCase(),
+      membersOnly: membersOnly,
+      channelOf: channelOf);
 
   String _hexOf(String label, [int first = 32]) => toHex(derive(fromHex(seed), label).sublist(0, first));
 
@@ -155,10 +187,25 @@ class Space {
 
   /// The space's chat room: a room of its own beside the call's, which anyone looking at the space is in. In a
   /// members-only space it is bound to the owner ([membersRoom]), so nobody else can open it first on the hub.
-  String get chatRoom => membersOnly ? membersRoom(membersBase(seed), owner) : _hexOf('hangout room', 16);
+  /// A channel's is made from its group's ([channelRoom]).
+  String get chatRoom {
+    final ch = channelOf;
+    if (ch != null) return channelRoom(ch.group, ch.id);
+    return membersOnly ? membersRoom(membersBase(seed), owner) : _hexOf('hangout room', 16);
+  }
 
-  /// What a members-only room is made from, which the hub is told on joining it (`mo`); null in any other space.
-  Map<String, Object?>? get membersJoin => membersOnly ? {'base': membersBase(seed), 'owner': owner} : null;
+  /// What a members-only room is made from, which the hub is told on joining it (`mo`); null in any other space. A
+  /// channel's names its group's room (`g`) and its id (`c`) too.
+  Map<String, Object?>? get membersJoin {
+    if (!membersOnly) return null;
+    final ch = channelOf;
+    return ch == null
+        ? {'base': membersBase(seed), 'owner': owner}
+        : {'base': ch.base ?? '', 'owner': owner, 'g': ch.group, 'c': ch.id};
+  }
+
+  /// The chat room the space's roster is bound to: a channel's group's, any other space's own.
+  String get rosterRoom => channelOf?.group ?? chatRoom;
 
   /// The chat room's token.
   String get chatToken => _hexOf('hangout token');
@@ -176,8 +223,10 @@ class Space {
   /// A link anyone can open to join: in a browser at satellite.im/join, or in the app. The seed is after the `#`,
   /// which a browser never sends to a server.
   ///
-  /// A members-only space has none: its owner lets people in by their public key. Throws [StateError] for one.
+  /// A members-only space has none: its owner lets people in by their public key. Nor has a channel: share its group.
+  /// Throws [StateError] for either.
   String get link {
+    if (channelOf != null) throw StateError('a channel has no link: share its group');
     if (membersOnly) throw StateError('a members-only space has no link: its owner lets people in by their public key');
     final out = StringBuffer('$site/join/#$seed.${base64UrlNoPad(utf8.encode(name))}');
     if (owner.isNotEmpty) out.write('.$owner');
@@ -209,13 +258,29 @@ class Space {
       other.owner == owner &&
       other.kind == kind &&
       other.relay == relay &&
-      other.membersOnly == membersOnly;
+      other.membersOnly == membersOnly &&
+      other.channelOf == channelOf;
 
   @override
-  int get hashCode => Object.hash(seed, name, owner, kind, relay, membersOnly);
+  int get hashCode => Object.hash(seed, name, owner, kind, relay, membersOnly, channelOf);
 
   @override
   String toString() => 'Space($name, ${kind.name})';
+}
+
+/// What makes a channel's room ([Space.channel]): its group's chat room, the base of a members-only group's room, and
+/// its id.
+class ChannelOf {
+  const ChannelOf({required this.group, required this.base, required this.id});
+  final String group;
+  final String? base;
+  final String id;
+
+  @override
+  bool operator ==(Object other) => other is ChannelOf && other.group == group && other.base == base && other.id == id;
+
+  @override
+  int get hashCode => Object.hash(group, base, id);
 }
 
 /// A read-only room ([Space.readOnlyRoom]).

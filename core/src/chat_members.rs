@@ -32,6 +32,9 @@ pub(super) fn about_members(kind: &str) -> bool {
 pub(super) struct ChatMembers {
     pub(super) st: MembersState,
     pub(super) relay_checks: bool,
+    /// In a channel of a members-only group, its id: its keys are made from the group's ([crate::groups::channel_epoch_key]),
+    /// and nothing is read under epoch 0, where the group's list is said in the group's room.
+    pub(super) channel: Option<String>,
     stalled: VecDeque<(String, Vec<u8>)>,
     asked_keys: Option<Instant>,
     asked_list: Option<Instant>,
@@ -39,10 +42,11 @@ pub(super) struct ChatMembers {
 }
 
 impl ChatMembers {
-    pub(super) fn new(st: MembersState) -> Self {
+    pub(super) fn new(st: MembersState, channel: Option<String>) -> Self {
         ChatMembers {
             st,
             relay_checks: false,
+            channel,
             stalled: VecDeque::new(),
             asked_keys: None,
             asked_list: None,
@@ -61,7 +65,7 @@ impl ChatMembers {
             return members::seal_frame(0, seed_key, clear, None);
         }
         let e = self.st.newest_key();
-        let Some(k) = self.st.keys.get(&e) else {
+        let Some(k) = self.key(e) else {
             return Err(Error::NotAllowed(
                 "this install holds no key of this members-only space yet",
             ));
@@ -72,7 +76,21 @@ impl ChatMembers {
                 "this install holds no key of the space's newest epoch yet",
             ));
         }
-        members::seal_frame(e, &k.key, clear, None)
+        members::seal_frame(e, &k, clear, None)
+    }
+
+    /// Epoch `e`'s key here: the list's, or in a channel, made from its group's for this channel.
+    pub(super) fn key(&self, e: i64) -> Option<[u8; 32]> {
+        let k = self.st.keys.get(&e)?;
+        Some(match &self.channel {
+            Some(id) => crate::groups::channel_epoch_key(&k.key, id),
+            None => k.key,
+        })
+    }
+
+    /// What waited for keys not here yet, to read now.
+    pub(super) fn take_stalled(&mut self) -> Vec<(String, Vec<u8>)> {
+        self.stalled.drain(..).collect()
     }
 
     /// A frame's epoch and what it holds (`None` where it doesn't open); where its epoch's key isn't here, keeps it and
@@ -87,10 +105,14 @@ impl ChatMembers {
             return (-1, None, false);
         };
         if e == 0 {
+            // In a channel, nothing: what is about the list is said in the group's room.
+            if self.channel.is_some() {
+                return (0, None, false);
+            }
             return (0, members::open_frame(seed_key, payload), false);
         }
-        match self.st.keys.get(&e) {
-            Some(k) => (e, members::open_frame(&k.key, payload), false),
+        match self.key(e) {
+            Some(k) => (e, members::open_frame(&k, payload), false),
             None => {
                 self.stalled.push_back((from.to_string(), payload.to_vec()));
                 if self.stalled.len() > STALLED_MOST {
@@ -243,6 +265,10 @@ impl SpaceChat {
     }
 
     fn update_members(&self, mut change: MembersChange) -> Result<MemberList, Error> {
+        // A channel's list is its group's.
+        if let Some(g) = self.group() {
+            return g.update_members(change);
+        }
         let keys = self.hub.keys().clone();
         let u = {
             let mut g = self.state.lock().unwrap();
@@ -274,6 +300,7 @@ impl SpaceChat {
             self.follow_push_key();
         }
         let _ = self.events.send(ChatEvent::Members(u.list.clone()));
+        self.share_members();
         Ok(u.list)
     }
 
@@ -404,7 +431,9 @@ impl SpaceChat {
     pub(super) fn ask_members(&self) {
         let (no_members, no_keys) = {
             let s = self.state.lock().unwrap();
-            let Some(mo) = &s.mo else { return };
+            let Some(mo) = s.mo.as_ref().filter(|mo| mo.channel.is_none()) else {
+                return;
+            };
             (
                 mo.st.members.is_none(),
                 mo.st
@@ -422,6 +451,10 @@ impl SpaceChat {
     }
 
     pub(super) fn ask_keys(&self, now: bool) {
+        // A channel's keys are its group's: asked for there.
+        if let Some(g) = self.group() {
+            return g.ask_keys(now);
+        }
         let have: Vec<i64> = {
             let mut s = self.state.lock().unwrap();
             let Some(mo) = s.mo.as_mut() else { return };
@@ -456,6 +489,10 @@ impl SpaceChat {
             let _ = self
                 .hub
                 .send_json(crate::push::unreg_frame(Some(&self.push_keys().scope)));
+        }
+        // Out of the group, out of every channel of it.
+        for c in self.channel_chats() {
+            c.removed_from_list();
         }
         let _ = self.events.send(ChatEvent::Removed { banned });
         self.close();
@@ -583,6 +620,7 @@ impl SpaceChat {
             self.removed_from_list();
             return;
         }
+        self.share_members();
         for a in after {
             match a {
                 After::Emit(l) => {

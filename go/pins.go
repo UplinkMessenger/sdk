@@ -141,18 +141,19 @@ func (b *switchBook) take(s *commentSwitch) bool {
 
 // commentsOpenAt says whether comments on a post by writer, written at postAt (nc: sent with comments off), are open
 // at time at: the switch that counts with the greatest at no later than this one is on, or there is none. nc counts as
-// its writer's off switch at the post's own time, and sorts before any packet as late.
-func commentsOpenAt(writer string, postAt uint64, nc bool, switches []*commentSwitch, roster *Roster, at uint64) bool {
-	found, on, bestAt, bestPacket, isPacket := false, true, uint64(0), "", false
+// its writer's off switch at the post's own time, and sorts before any packet as late. In a channel whose comments are
+// off (channelOff), they start off, before every switch.
+func commentsOpenAt(writer string, postAt uint64, nc bool, switches []*commentSwitch, roster *Roster, at uint64, channelOff bool) bool {
+	found, on, bestAt, bestPacket, isPacket, floor := channelOff, !channelOff, uint64(0), "", false, channelOff
 	if nc && postAt <= at && mayTurnComments(roster, writer, writer) {
-		found, on, bestAt = true, false, postAt
+		found, on, bestAt, floor = true, false, postAt, false
 	}
 	for _, s := range switches {
 		if s.at > at || !mayTurnComments(roster, s.by, writer) {
 			continue
 		}
-		if !found || s.at > bestAt || (s.at == bestAt && (!isPacket || s.packet > bestPacket)) {
-			found, on, bestAt, bestPacket, isPacket = true, s.on, s.at, s.packet, true
+		if !found || floor || s.at > bestAt || (s.at == bestAt && (!isPacket || s.packet > bestPacket)) {
+			found, on, bestAt, bestPacket, isPacket, floor = true, s.on, s.at, s.packet, true, false
 		}
 	}
 	return on

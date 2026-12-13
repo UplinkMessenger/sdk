@@ -10,13 +10,24 @@ const _askAgain = Duration(seconds: 10);
 
 /// What a chat holds of a members-only space.
 final class _MembersChat {
-  _MembersChat(this.st);
+  _MembersChat(this.st, [this.channel]);
   final MembersState st;
+
+  /// In a channel of a members-only group, its id: its keys are made from the group's ([channelEpochKey]), and nothing
+  /// is read under epoch 0, where the group's list is said in the group's room.
+  final String? channel;
   bool relayChecks = false;
   final stalled = <(String, Uint8List)>[];
   Duration? askedKeys;
   Duration? askedList;
   final answered = <String, List<Duration>>{};
+
+  /// Epoch [e]'s key here: the list's, or in a channel, made from its group's for this channel.
+  EpochKey? keyOf(int e) {
+    final k = st.keys[e];
+    final ch = channel;
+    return k == null || ch == null ? k : EpochKey(channelEpochKey(k.key, ch), k.at);
+  }
 }
 
 /// A members-only space's list changed ([SpaceChatMembers.memberList]).
@@ -81,6 +92,9 @@ extension SpaceChatMembers on SpaceChat {
 
   MemberList _updateMembers(
       {List<String> add = const [], List<String> remove = const [], HistoryPolicy? policy, bool rotate = false}) {
+    // A channel's list is its group's.
+    final g = _group;
+    if (g != null) return g._updateMembers(add: add, remove: remove, policy: policy, rotate: rotate);
     final mo = _mo;
     if (mo == null) throw StateError('not a members-only space');
     Map<String, String>? admins;
@@ -158,13 +172,16 @@ extension SpaceChatMembers on SpaceChat {
   /// Asks for what is missing: the whole list, and keys of epochs not held.
   void _askMembers() {
     final mo = _mo;
-    if (mo == null) return;
+    if (mo == null || mo.channel != null) return;
     if (mo.st.members == null) _askList();
     final l = mo.st.list;
     if (l == null || mo.st.newestKey < l.epoch) _askKeys();
   }
 
   void _askKeys({bool now = false}) {
+    // A channel's keys are its group's: asked for there.
+    final g = _group;
+    if (g != null) return g._askKeys(now: now);
     final mo = _mo!;
     final t = _clock.elapsed;
     final asked = mo.askedKeys;
@@ -202,8 +219,32 @@ extension SpaceChatMembers on SpaceChat {
         // closed
       }
     }
+    // Out of the group, out of every channel of it.
+    for (final c in [..._channelChats]) {
+      c._removedFromList();
+    }
     _emit(RemovedEvent(banned: _roster.banned.contains(_me)));
     close();
+  }
+
+  /// Keys came: what waited for them is read, here and in every channel open from here, and, where they are the first,
+  /// this install greets and asks for what it missed.
+  void _tookKeys(bool first) {
+    final mo = _mo;
+    if (mo == null) return;
+    _followPushKey();
+    final lot = [...mo.stalled];
+    mo.stalled.clear();
+    for (final (f, p) in lot) {
+      _heard(f, p);
+    }
+    for (final c in [..._channelChats]) {
+      c._tookKeys(first);
+    }
+    if (first) {
+      _greet(null, ask: true);
+      _askSync();
+    }
   }
 
   /// Whether the list held says this install is out.
@@ -233,15 +274,16 @@ extension SpaceChatMembers on SpaceChat {
     // A list naming a newer epoch has come, its key not yet: what is said now would be read by whoever it removed.
     final l = mo.st.list;
     if (l != null && e < l.epoch) throw const NotAllowed("this install holds no key of the space's newest epoch yet");
-    return sealFrame(e, mo.st.keys[e]!.key, clear);
+    return sealFrame(e, mo.keyOf(e)!.key, clear);
   }
 
   /// A frame's epoch and what it holds; where its epoch's key isn't here, keeps it and asks for keys.
   (int, Uint8List?) _openMembers(_MembersChat mo, String from, Uint8List payload) {
     final e = frameEpoch(payload);
     if (e == null) return (-1, null);
-    if (e == 0) return (0, openFrame(space.key, payload));
-    final k = mo.st.keys[e];
+    // In a channel, nothing: what is about the list is said in the group's room.
+    if (e == 0) return (0, mo.channel != null ? null : openFrame(space.key, payload));
+    final k = mo.keyOf(e);
     if (k != null) return (e, openFrame(k.key, payload));
     mo.stalled.add((from, payload));
     if (mo.stalled.length > _stalledMost) mo.stalled.removeAt(0);
@@ -278,17 +320,7 @@ extension SpaceChatMembers on SpaceChat {
             took = true;
           }
         }
-        if (!took) return;
-        _followPushKey();
-        final lot = [...mo.stalled];
-        mo.stalled.clear();
-        for (final (f, p) in lot) {
-          _heard(f, p);
-        }
-        if (first) {
-          _greet(null, ask: true);
-          _askSync();
-        }
+        if (took) _tookKeys(first);
       case 'mkeys?':
         final owner = st.owner;
         final who =

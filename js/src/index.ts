@@ -27,6 +27,7 @@ export * from './automod.ts';
 export * from './automod_signed.ts';
 export * from './push.ts';
 export * from './pins.ts';
+export * from './groups.ts';
 export { Emitter } from './emitter.ts';
 export * from './text.ts';
 export { parse, stringify, sortedMap } from './json.ts';

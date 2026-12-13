@@ -23,6 +23,7 @@ export 'src/automod_signed.dart';
 export 'src/chat.dart';
 export 'src/crypto.dart';
 export 'src/embed.dart';
+export 'src/groups.dart';
 export 'src/hub.dart';
 export 'src/json.dart';
 export 'src/members.dart';

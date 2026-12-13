@@ -58,6 +58,45 @@ type Space struct {
 	// MembersOnly says only those on its signed member list may read it (members.go): it has no link, people are let in
 	// by their public key, and what is said is sealed with keys that change when anyone is removed. It needs an owner.
 	MembersOnly bool
+	// ChannelOf says what channel of a group this space is ([ChannelSpace]); its ID is "" for any other space.
+	ChannelOf ChannelOf
+}
+
+// ChannelOf is what makes a channel's room: its group's chat room, the base of a members-only group's room ("" in any
+// other), and its id.
+type ChannelOf struct {
+	Group string
+	Base  string
+	ID    string
+}
+
+// IsChannel answers whether the space is a channel of a group.
+func (s Space) IsChannel() bool { return s.ChannelOf.ID != "" }
+
+// ChannelSpace answers channel id of group (PROTOCOL.md, "Groups and channels"), called name: its seed is made from the
+// group's, its room from the group's chat room, and its roster is the group's. A channel of a members-only group is
+// members-only, with the group's list. A channel's chat is opened from its group's: [SpaceChat.OpenChannel].
+func ChannelSpace(group Space, id, name string) (Space, error) {
+	if !IsChannelID(id) {
+		return Space{}, errors.New("uplink: not a channel id: 1 to 32 of a-z, 0-9, _ and -")
+	}
+	if group.IsChannel() {
+		return Space{}, errors.New("uplink: a channel has no channels")
+	}
+	c := Space{Seed: ChannelSeed(group.Seed, id), Name: name, Owner: group.Owner, Kind: KindText, Relay: group.Relay,
+		MembersOnly: group.MembersOnly, ChannelOf: ChannelOf{Group: group.ChatRoom(), ID: id}}
+	if group.MembersOnly {
+		c.ChannelOf.Base = MembersBase(group.Seed)
+	}
+	return c, nil
+}
+
+// RosterRoom answers the chat room the space's roster is bound to: a channel's group's, any other space's own.
+func (s Space) RosterRoom() string {
+	if s.IsChannel() {
+		return s.ChannelOf.Group
+	}
+	return s.ChatRoom()
 }
 
 // CreateMembersOnlySpace makes a new members-only texting space owned by owner: no link opens it; its owner (or an
@@ -106,6 +145,9 @@ func (s Space) MembersJoin() Obj {
 	if !s.MembersOnly {
 		return nil
 	}
+	if s.IsChannel() {
+		return Obj{{"base", s.ChannelOf.Base}, {"owner", s.Owner}, {"g", s.ChannelOf.Group}, {"c", s.ChannelOf.ID}}
+	}
 	return Obj{{"base", MembersBase(s.Seed)}, {"owner", s.Owner}}
 }
 
@@ -146,6 +188,9 @@ func (s Space) Key() []byte { return Derive(s.seedBytes(), "voice key") }
 // ChatRoom answers the space's chat room: a room of its own beside the call's, which anyone looking at the space is in.
 // In a members-only space it is bound to the owner ([MembersRoom]), so nobody else can open it first on the hub.
 func (s Space) ChatRoom() string {
+	if s.IsChannel() {
+		return ChannelRoom(s.ChannelOf.Group, s.ChannelOf.ID)
+	}
 	if s.MembersOnly {
 		return MembersRoom(MembersBase(s.Seed), s.Owner)
 	}
@@ -165,9 +210,9 @@ func (s Space) OwnerID() string {
 }
 
 // Link answers a link anyone can open to join: in a browser at satellite.im/join, or in the app. The seed is after the
-// "#", which a browser never sends to a server. A members-only space has none: "".
+// "#", which a browser never sends to a server. A members-only space has none: "", nor has a channel: share its group.
 func (s Space) Link() string {
-	if s.MembersOnly {
+	if s.MembersOnly || s.IsChannel() {
 		return ""
 	}
 	out := Site + "/join/#" + s.Seed + "." + base64.RawURLEncoding.EncodeToString([]byte(s.Name))

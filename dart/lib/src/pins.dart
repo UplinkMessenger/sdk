@@ -139,10 +139,13 @@ class SwitchBook {
 
 /// Whether comments on a post by [writer], written at [postAt] ([nc]: sent with comments off), are open at time [at]:
 /// the switch that counts with the greatest `at` no later than this one is on, or there is none. [nc] counts as its
-/// writer's off switch at the post's own time, and sorts before any packet as late.
-bool commentsOpenAt(String writer, int postAt, bool nc, List<CommentSwitch> switches, Roster roster, int at) {
-  ({bool on, int at, String? packet})? best =
-      nc && postAt <= at && mayTurnComments(roster, writer, writer) ? (on: false, at: postAt, packet: null) : null;
+/// writer's off switch at the post's own time, and sorts before any packet as late. In a channel with comments off
+/// ([channelOff]), they are off until a switch turns them on.
+bool commentsOpenAt(String writer, int postAt, bool nc, List<CommentSwitch> switches, Roster roster, int at,
+    {bool channelOff = false}) {
+  // A channel with comments off: an off switch before any other (no time is below 0).
+  ({bool on, int at, String? packet})? best = channelOff ? (on: false, at: -1, packet: null) : null;
+  if (nc && postAt <= at && mayTurnComments(roster, writer, writer)) best = (on: false, at: postAt, packet: null);
   for (final s in switches) {
     if (s.at > at || !mayTurnComments(roster, s.by, writer)) continue;
     final b = best;

@@ -21,6 +21,7 @@ pub mod automod;
 pub mod chat;
 pub mod crypto;
 pub mod embed;
+pub mod groups;
 pub mod hub;
 pub mod members;
 pub mod pins;
@@ -40,6 +41,9 @@ pub use chat::{
 };
 pub use crypto::Keys;
 pub use embed::{Embed, EmbedAction, EmbedField};
+pub use groups::{
+    open_group_profile, Channel, GroupList, GroupProfile, HeldProfile, ProfileLink, CHANNELS_MOST,
+};
 pub use hub::{Hub, HubEvent};
 pub use members::{HistoryPolicy, Member, MemberList, MembersChange, MembersState, MembersUpdate};
 pub use pins::{CommentSwitch, PinList, PINS_MOST};

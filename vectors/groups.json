@@ -1,0 +1,445 @@
+{
+  "about": "Groups and channels, and group profiles (PROTOCOL.md). `derived` is what is made from the seeds: of `link`'s group, of three of its channels, and of a members-only group, with a channel's key of an epoch made from the group's. A reader whose name is none of these, in `link`, hears `packets` in order, each sent by `from` in the group's room (`in`: `group`) or in a channel's, opened from the group when its first packet comes (sealed with that room's key). After the packet at index `after` of each of `checks`, the chat named by `in` holds: `channels`, its list; `profile`, its profile; `shown` and `hidden`, messages it shows and doesn't; `open`, whether comments on each post are on. Each of `outside` is a profile packet read alone, with a room and an owner's key: `ok` says whether it is one.",
+  "link": "https://satellite.im/join/#7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c.QSBncm91cA.03c00aac349effd31a0ff2d6ecd4426b5907919dccf65b2ee383b37ba254143559.text",
+  "keys": {
+    "owner": "06487cd0aacbf7f6b064664476fb8feb",
+    "mod": "498e3b4a33766e037c40441310972baf",
+    "member": "76099246c2b6060711914b51c43721df",
+    "other": "a89777f3a2ac708b0ec517a7ae4fb3a2"
+  },
+  "derived": {
+    "group": {
+      "seed": "7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c",
+      "chatRoom": "3c8ce989068552131c3420bba2153e59",
+      "chatToken": "524b2a22738f291f34c6c3d100f53d691ca455e4a6c4739ef250556ee654eb95",
+      "key": "f30cdb392323c13702426ccb1892580c5436a0f31897f8c1fe4fc8c7c5b0be22",
+      "room": "fd43a7f6a7a355a592736042238c38b6",
+      "token": "83773b3cb425956b3c67faa463e3576008e037c5c62fab91098eadc6be486b13"
+    },
+    "channels": {
+      "general": {
+        "seed": "7dce6395b6dd0d59437031de069ebb96402ef3e9214e588a9628f63939b35674",
+        "chatRoom": "bbbc9ecfcc6000e73571568d8c5f9c57",
+        "chatToken": "69e363ac5ebda413efdd347a9204a3113e1244eca45691e2324b95fd264981a9",
+        "key": "1c96a7405e087286b10df584c527f587a7c3987aa1621f73d0eff91fd7450de4",
+        "room": "e97fe82a06e47c5f4c35bba995266bb4",
+        "token": "a607c006ef1578c51f1eece7545175b4846c00244c1da32ec6d7f550762016e9",
+        "roomFrom": "bbbc9ecfcc6000e73571568d8c5f9c57"
+      },
+      "qa": {
+        "seed": "377ff738e7569e9c64add0a0801a4bacdf74c254be5346228b57f673888ff870",
+        "chatRoom": "ba6cd704bdcce80d14ac3f75587599be",
+        "chatToken": "4fe1da9e440b285cd377b9d0155a23de656d4e9c4970f02f9b2dd63485269907",
+        "key": "0be136d62839a538806de179a1f2bfcc9d54ab9e49de3f2e787cfeced9f26581",
+        "room": "6b7251118df4a8c1f8dfc2915c5779ef",
+        "token": "a33c6bf3d40616e3dab9c70a4b0da0b577640c871904d5ba225f449eb17af1c3",
+        "roomFrom": "ba6cd704bdcce80d14ac3f75587599be"
+      },
+      "news": {
+        "seed": "e830380e836530893c69cde6e1a6da8e96379f0f35b68ebc1e4195139ccd74e4",
+        "chatRoom": "e2f572cddc95899e7975efdcf79e7cf6",
+        "chatToken": "e78bbd1b2415e53cf4dbe2c5b50e41cef9abb3c68cc683c0438871391d30545e",
+        "key": "689125f603d7b79d0d51556af8c4ed02b5c6fdfdb75dfd3b966afe1ff57f1809",
+        "room": "13c5366dd74a847f91b743952136ee60",
+        "token": "2bf9ef5a6b38db7f2722fa9d447e24f814155b2ab7d7e78a10a3d7599445073c",
+        "roomFrom": "e2f572cddc95899e7975efdcf79e7cf6"
+      }
+    },
+    "membersOnly": {
+      "seed": "c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3",
+      "owner": "03c00aac349effd31a0ff2d6ecd4426b5907919dccf65b2ee383b37ba254143559",
+      "base": "f0b796501edd40c51f6bcdf9a93f384a",
+      "chatRoom": "af0d36c4637621ce6b18c0251a8c4dba",
+      "channel": "general",
+      "channelRoom": "a090e540a6f2e2f95f936990a342a54a",
+      "join": {
+        "base": "f0b796501edd40c51f6bcdf9a93f384a",
+        "owner": "03c00aac349effd31a0ff2d6ecd4426b5907919dccf65b2ee383b37ba254143559",
+        "g": "af0d36c4637621ce6b18c0251a8c4dba",
+        "c": "general"
+      },
+      "groupEpochKey": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "channelEpochKey": "755c43e3771e9d212696e47c3da06bed2f08a9a84d667ce60bf8ff40126f6213"
+    }
+  },
+  "packets": [
+    {
+      "about": "a list of channels from a member: only the owner's is read",
+      "in": "group",
+      "from": "76099246c2b6060711914b51c43721df",
+      "text": "{\"t\":\"group\",\"sg\":\"75a48de97cee0da86865a3b0774f6cc06aa65bb2655b75d3383340e4b1079fd1eda63359cb200fa1f28e3c459febe8709fada01ed950a9732e9a85c335c51775\",\"v\":9,\"ch\":[{\"id\":\"x\",\"n\":\"X\",\"k\":\"chat\"}],\"at\":1765000000100,\"k\":\"03f6b9611005b21f0e5ca6e0d7f6565c5a781475558e5a57095dda10dda0eb7bf2\"}"
+    },
+    {
+      "about": "an unsigned list: not read",
+      "in": "group",
+      "from": "06487cd0aacbf7f6b064664476fb8feb",
+      "text": "{\"t\":\"group\",\"v\":9,\"ch\":[{\"id\":\"y\",\"n\":\"Y\",\"k\":\"chat\"}],\"at\":1765000000100}"
+    },
+    {
+      "about": "the owner's first list",
+      "in": "group",
+      "from": "06487cd0aacbf7f6b064664476fb8feb",
+      "text": "{\"t\":\"group\",\"sg\":\"984599ca0a11231e20306a9d741dd0ed8ef257c2332e15cc050f5cbd36f56816849e8358fdde38940ae4a5a6022c33f60dd1b22b6a0f8ac194a96874879d230e\",\"v\":1,\"ch\":[{\"id\":\"news\",\"n\":\"News\",\"k\":\"posts\",\"o\":1,\"e\":\"📣\",\"ds\":\"  What is new  \"},{\"id\":\"general\",\"n\":\"General\",\"k\":\"chat\"}],\"at\":1765000001000,\"k\":\"03c00aac349effd31a0ff2d6ecd4426b5907919dccf65b2ee383b37ba254143559\"}"
+    },
+    {
+      "about": "the same version, earlier: the held one stays",
+      "in": "group",
+      "from": "06487cd0aacbf7f6b064664476fb8feb",
+      "text": "{\"t\":\"group\",\"sg\":\"258e980219c0e21199f87900c57920bd956a9e4aeec0aeb01ee9963a8be2b0c561a992e9b0b9cdba57373e9338dabcfac60baf244b7d8180ae402ecd03d1772b\",\"v\":1,\"ch\":[{\"id\":\"old\",\"n\":\"Old\",\"k\":\"chat\"}],\"at\":1765000000900,\"k\":\"03c00aac349effd31a0ff2d6ecd4426b5907919dccf65b2ee383b37ba254143559\"}"
+    },
+    {
+      "about": "the owner's second list: what isn't a channel is passed over",
+      "in": "group",
+      "from": "06487cd0aacbf7f6b064664476fb8feb",
+      "text": "{\"t\":\"group\",\"sg\":\"9d267f7c8c7d98696bd0b3c98dec23793e9e7465dd7ce8720181cc579c2d52efc074c9194df939466b225dc75d1c20becd2d76da720b29c41dc59a4b2fff74f1\",\"v\":2,\"ch\":[{\"id\":\"general\",\"n\":\"General\",\"k\":\"chat\"},{\"id\":\"general\",\"n\":\"Twice\",\"k\":\"chat\"},{\"id\":\"Bad Id\",\"n\":\"Bad\",\"k\":\"chat\"},{\"id\":\"blank\",\"n\":\"   \",\"k\":\"chat\"},{\"id\":\"long\",\"n\":\"Long kind\",\"k\":\"kkkkkkkkkkkkkkkkk\"},7,{\"id\":\"qa\",\"n\":\"Questions\",\"k\":\"posts\",\"nc\":true,\"o\":2},{\"id\":\"news\",\"n\":\"News\",\"k\":\"posts\",\"o\":1,\"e\":\"not an emoji\"},{\"id\":\"later\",\"n\":\"Later\",\"k\":\"announce\",\"o\":3,\"nc\":\"yes\"}],\"at\":1765000002000,\"k\":\"03c00aac349effd31a0ff2d6ecd4426b5907919dccf65b2ee383b37ba254143559\"}"
+    },
+    {
+      "about": "a list of 51 channels: no list",
+      "in": "group",
+      "from": "06487cd0aacbf7f6b064664476fb8feb",
+      "text": "{\"t\":\"group\",\"sg\":\"440d510150f0a4e346e71e8df1d56aa7e90cbb208593dff803c400ba18b43d1c7595edc73f49ea96eb01beabe91e6eb877be6e12c61f14acb76d0218fd438e51\",\"v\":3,\"ch\":[{\"id\":\"c0\",\"n\":\"C0\",\"k\":\"chat\"},{\"id\":\"c1\",\"n\":\"C1\",\"k\":\"chat\"},{\"id\":\"c2\",\"n\":\"C2\",\"k\":\"chat\"},{\"id\":\"c3\",\"n\":\"C3\",\"k\":\"chat\"},{\"id\":\"c4\",\"n\":\"C4\",\"k\":\"chat\"},{\"id\":\"c5\",\"n\":\"C5\",\"k\":\"chat\"},{\"id\":\"c6\",\"n\":\"C6\",\"k\":\"chat\"},{\"id\":\"c7\",\"n\":\"C7\",\"k\":\"chat\"},{\"id\":\"c8\",\"n\":\"C8\",\"k\":\"chat\"},{\"id\":\"c9\",\"n\":\"C9\",\"k\":\"chat\"},{\"id\":\"c10\",\"n\":\"C10\",\"k\":\"chat\"},{\"id\":\"c11\",\"n\":\"C11\",\"k\":\"chat\"},{\"id\":\"c12\",\"n\":\"C12\",\"k\":\"chat\"},{\"id\":\"c13\",\"n\":\"C13\",\"k\":\"chat\"},{\"id\":\"c14\",\"n\":\"C14\",\"k\":\"chat\"},{\"id\":\"c15\",\"n\":\"C15\",\"k\":\"chat\"},{\"id\":\"c16\",\"n\":\"C16\",\"k\":\"chat\"},{\"id\":\"c17\",\"n\":\"C17\",\"k\":\"chat\"},{\"id\":\"c18\",\"n\":\"C18\",\"k\":\"chat\"},{\"id\":\"c19\",\"n\":\"C19\",\"k\":\"chat\"},{\"id\":\"c20\",\"n\":\"C20\",\"k\":\"chat\"},{\"id\":\"c21\",\"n\":\"C21\",\"k\":\"chat\"},{\"id\":\"c22\",\"n\":\"C22\",\"k\":\"chat\"},{\"id\":\"c23\",\"n\":\"C23\",\"k\":\"chat\"},{\"id\":\"c24\",\"n\":\"C24\",\"k\":\"chat\"},{\"id\":\"c25\",\"n\":\"C25\",\"k\":\"chat\"},{\"id\":\"c26\",\"n\":\"C26\",\"k\":\"chat\"},{\"id\":\"c27\",\"n\":\"C27\",\"k\":\"chat\"},{\"id\":\"c28\",\"n\":\"C28\",\"k\":\"chat\"},{\"id\":\"c29\",\"n\":\"C29\",\"k\":\"chat\"},{\"id\":\"c30\",\"n\":\"C30\",\"k\":\"chat\"},{\"id\":\"c31\",\"n\":\"C31\",\"k\":\"chat\"},{\"id\":\"c32\",\"n\":\"C32\",\"k\":\"chat\"},{\"id\":\"c33\",\"n\":\"C33\",\"k\":\"chat\"},{\"id\":\"c34\",\"n\":\"C34\",\"k\":\"chat\"},{\"id\":\"c35\",\"n\":\"C35\",\"k\":\"chat\"},{\"id\":\"c36\",\"n\":\"C36\",\"k\":\"chat\"},{\"id\":\"c37\",\"n\":\"C37\",\"k\":\"chat\"},{\"id\":\"c38\",\"n\":\"C38\",\"k\":\"chat\"},{\"id\":\"c39\",\"n\":\"C39\",\"k\":\"chat\"},{\"id\":\"c40\",\"n\":\"C40\",\"k\":\"chat\"},{\"id\":\"c41\",\"n\":\"C41\",\"k\":\"chat\"},{\"id\":\"c42\",\"n\":\"C42\",\"k\":\"chat\"},{\"id\":\"c43\",\"n\":\"C43\",\"k\":\"chat\"},{\"id\":\"c44\",\"n\":\"C44\",\"k\":\"chat\"},{\"id\":\"c45\",\"n\":\"C45\",\"k\":\"chat\"},{\"id\":\"c46\",\"n\":\"C46\",\"k\":\"chat\"},{\"id\":\"c47\",\"n\":\"C47\",\"k\":\"chat\"},{\"id\":\"c48\",\"n\":\"C48\",\"k\":\"chat\"},{\"id\":\"c49\",\"n\":\"C49\",\"k\":\"chat\"},{\"id\":\"c50\",\"n\":\"C50\",\"k\":\"chat\"}],\"at\":1765000003000,\"k\":\"03c00aac349effd31a0ff2d6ecd4426b5907919dccf65b2ee383b37ba254143559\"}"
+    },
+    {
+      "about": "a profile from a member: only the owner's is read",
+      "in": "group",
+      "from": "76099246c2b6060711914b51c43721df",
+      "text": "{\"t\":\"gprof\",\"sg\":\"64f2f6d19add040cabc6a0cc68c538e05b45f8489d9656d1e2ef0008f53fa636d12fd7d1ac96a28eb32632bb6b86b1d13268b0bdf73714af493b2e828560e11d\",\"v\":5,\"n\":\"Not theirs\",\"at\":1765000000100,\"k\":\"03f6b9611005b21f0e5ca6e0d7f6565c5a781475558e5a57095dda10dda0eb7bf2\"}"
+    },
+    {
+      "about": "the owner's profile",
+      "in": "group",
+      "from": "06487cd0aacbf7f6b064664476fb8feb",
+      "text": "{\"t\":\"gprof\",\"sg\":\"c2b2251a107736669db702b7998bc8dd12e26b37e210ac1fdb8ba3ea20e29438314efd6e6581c6fbf3da921e369264becb6ce0dabfddeb3a2df0d8b9f344c6fd\",\"v\":1,\"n\":\"  A group  \",\"ds\":\"What it is\",\"ab\":\"Who runs it\",\"av\":\"https://img.example/a.png\",\"bn\":\"javascript:alert(1)\",\"ln\":[{\"k\":\"web\",\"u\":\"https://example.com\"},{\"k\":\"x\",\"u\":\"http://not-https.example\"},{\"k\":\"\",\"u\":\"https://no-kind.example\"},{\"k\":\"discord\",\"u\":\"https://discord.example/abc\"}],\"tp\":[\"Science\",\" Science \",\"\",\"Books\",7,\"tttttttttttttttttttttttttttttttttttttttt\"],\"rq\":[\"03c00aac349effd31a0ff2d6ecd4426b5907919dccf65b2ee383b37ba254143559\",\"zz\",\"037893728d3f564923a95a948d5004f86d8cf8ab8362bd14bf0fb47b5eb06515df\",\"03c00aac349effd31a0ff2d6ecd4426b5907919dccf65b2ee383b37ba254143559\"],\"at\":1765000001500,\"k\":\"03c00aac349effd31a0ff2d6ecd4426b5907919dccf65b2ee383b37ba254143559\"}"
+    },
+    {
+      "about": "the roster naming `mod` a moderator",
+      "in": "group",
+      "from": "06487cd0aacbf7f6b064664476fb8feb",
+      "text": "{\"t\":\"roster\",\"r\":{\"o\":\"03c00aac349effd31a0ff2d6ecd4426b5907919dccf65b2ee383b37ba254143559\",\"v\":1,\"roles\":[{\"id\":\"admin\",\"n\":\"Admin\",\"p\":[\"speak\",\"video\",\"chat\",\"invite\",\"muteOthers\",\"removeMembers\",\"ban\",\"manageMessages\"],\"r\":30},{\"id\":\"moderator\",\"n\":\"Moderator\",\"p\":[\"speak\",\"video\",\"chat\",\"invite\",\"muteOthers\",\"removeMembers\",\"manageMessages\"],\"r\":20},{\"id\":\"member\",\"n\":\"Member\",\"p\":[\"speak\",\"video\",\"chat\",\"invite\"],\"r\":10}],\"a\":{\"498e3b4a33766e037c40441310972baf\":\"moderator\"},\"g\":{},\"b\":[],\"m\":[],\"n\":\"member\",\"rm\":\"3c8ce989068552131c3420bba2153e59\",\"sv\":2,\"e\":1,\"es\":\"b653051118d683f9e48cfec09a32c1d6725a4d4c9c51dceddd0ba60fa1c209a0c3ac5923ebeb2ffae4cf44564f92e8b1c2700f12049edc0a1c29b967bb4e5cc2\",\"by\":\"06487cd0aacbf7f6b064664476fb8feb\",\"k\":\"03c00aac349effd31a0ff2d6ecd4426b5907919dccf65b2ee383b37ba254143559\",\"s\":\"c718741cb9d534d0f05b3f39586539e33e6913ec9c523035e71f0ddeffcbfc2da38fa1708a4b7071f3f3422365adaee8869f3f066214fda8542f611bc966f55d\"}}"
+    },
+    {
+      "about": "a post by a member, in a channel for posts: not taken",
+      "in": "qa",
+      "from": "76099246c2b6060711914b51c43721df",
+      "text": "{\"t\":\"msg\",\"sg\":\"bdbc7889e3fda5ffb59b955e4686fd231600c1ad8365843fd82fcd4747939e7788bf3b30b4b8e8d474edf57568b7f68b5927bba14094a0713efcc3047da1fd4c\",\"id\":\"p1\",\"x\":\"A question?\",\"at\":1765000004000,\"n\":\"Someone\",\"k\":\"03f6b9611005b21f0e5ca6e0d7f6565c5a781475558e5a57095dda10dda0eb7bf2\"}"
+    },
+    {
+      "about": "a post by the moderator: taken",
+      "in": "qa",
+      "from": "498e3b4a33766e037c40441310972baf",
+      "text": "{\"t\":\"msg\",\"sg\":\"34f97573a2a0792596dbe9d5f614dd1f6e80344582b22d48b867bd77e1a0e5139836f2e1aa472ca609f65b75948af2e1e43169cc7c49f3b34856b44b0a85b035\",\"id\":\"p2\",\"x\":\"Ask here\",\"at\":1765000004100,\"n\":\"Someone\",\"k\":\"037893728d3f564923a95a948d5004f86d8cf8ab8362bd14bf0fb47b5eb06515df\"}"
+    },
+    {
+      "about": "a post by the owner: taken",
+      "in": "qa",
+      "from": "06487cd0aacbf7f6b064664476fb8feb",
+      "text": "{\"t\":\"msg\",\"sg\":\"428ba7a0455aed2c968865d439369e5def854e9eda25ac0b55f1f80cc50412892c3f307f5c15ec35936a7c372a4ce98ba51615351dfcfac3975b5c00a93fae24\",\"id\":\"p3\",\"x\":\"Welcome\",\"at\":1765000004200,\"n\":\"Someone\",\"k\":\"03c00aac349effd31a0ff2d6ecd4426b5907919dccf65b2ee383b37ba254143559\"}"
+    },
+    {
+      "about": "a comment by a member: comments are off in the channel",
+      "in": "qa",
+      "from": "76099246c2b6060711914b51c43721df",
+      "text": "{\"t\":\"msg\",\"sg\":\"fe1b6490a0257404f6389fada94c953b67ed0fc2188d2326f6885716f914ccb0bd6f95a6473f23a77897dd57e386bcc90a7cd8d27f80ff3620406298a508ba60\",\"id\":\"c1\",\"x\":\"Me first\",\"at\":1765000004300,\"n\":\"Someone\",\"th\":\"p2\",\"k\":\"03f6b9611005b21f0e5ca6e0d7f6565c5a781475558e5a57095dda10dda0eb7bf2\"}"
+    },
+    {
+      "about": "the moderator turns comments on p2 on",
+      "in": "qa",
+      "from": "498e3b4a33766e037c40441310972baf",
+      "text": "{\"t\":\"cmts\",\"sg\":\"da3ab5b1ac04baa40cc03ebb0c1c5dbbdfcb1497540058c577b8661ecffbdd289b224c23117f789b8e2df623cfa50946fe0d786200720d51aa512d5d8cce4109\",\"id\":\"p2\",\"on\":true,\"at\":1765000004400,\"k\":\"037893728d3f564923a95a948d5004f86d8cf8ab8362bd14bf0fb47b5eb06515df\"}"
+    },
+    {
+      "about": "a comment after that: taken",
+      "in": "qa",
+      "from": "76099246c2b6060711914b51c43721df",
+      "text": "{\"t\":\"msg\",\"sg\":\"6c0c8be3a23f9fe8c7ccb91ff6bbeabbeb86e72e7bd4bee465f97cf9987bc2e3e274dc165dc518971d39f96e2b5e847ab5da589da869bbfcd5ae03f133d4aeda\",\"id\":\"c2\",\"x\":\"Now\",\"at\":1765000004500,\"n\":\"Someone\",\"th\":\"p2\",\"k\":\"03f6b9611005b21f0e5ca6e0d7f6565c5a781475558e5a57095dda10dda0eb7bf2\"}"
+    },
+    {
+      "about": "a roster bound to the channel's own room: not believed",
+      "in": "qa",
+      "from": "06487cd0aacbf7f6b064664476fb8feb",
+      "text": "{\"t\":\"roster\",\"r\":{\"o\":\"03c00aac349effd31a0ff2d6ecd4426b5907919dccf65b2ee383b37ba254143559\",\"v\":1,\"roles\":[{\"id\":\"admin\",\"n\":\"Admin\",\"p\":[\"speak\",\"video\",\"chat\",\"invite\",\"muteOthers\",\"removeMembers\",\"ban\",\"manageMessages\"],\"r\":30},{\"id\":\"moderator\",\"n\":\"Moderator\",\"p\":[\"speak\",\"video\",\"chat\",\"invite\",\"muteOthers\",\"removeMembers\",\"manageMessages\"],\"r\":20},{\"id\":\"member\",\"n\":\"Member\",\"p\":[\"speak\",\"video\",\"chat\",\"invite\"],\"r\":10}],\"a\":{\"498e3b4a33766e037c40441310972baf\":\"moderator\",\"76099246c2b6060711914b51c43721df\":\"moderator\"},\"g\":{},\"b\":[],\"m\":[],\"n\":\"member\",\"rm\":\"ba6cd704bdcce80d14ac3f75587599be\",\"sv\":2,\"e\":1,\"es\":\"b3546a5102a4866fc1908aa53b21156cc0f58256ea300a4b69772b2f8095ff2e7e64bd038164aac07024188e2e9c481110170abaf01fddc1cdc22c6164d85021\",\"by\":\"06487cd0aacbf7f6b064664476fb8feb\",\"k\":\"03c00aac349effd31a0ff2d6ecd4426b5907919dccf65b2ee383b37ba254143559\",\"s\":\"3d7fad467c9165c470398dfa6cb3be0213e63e95515430681cd3936036309b0d6534c763a12df58cbfedf613ca994373ddf92a28ec703349cea467e0f850a946\"}}"
+    },
+    {
+      "about": "so a post by the member is not taken",
+      "in": "qa",
+      "from": "76099246c2b6060711914b51c43721df",
+      "text": "{\"t\":\"msg\",\"sg\":\"5c56fedc419a82abae8754e5204dd7ae5713ee8f3665fa49242a722e8347e8bb76e8097a681e0f1a702c7d183d66ec9b01dc03ceca114384a400e2d7b3352148\",\"id\":\"p4\",\"x\":\"Still no\",\"at\":1765000004600,\"n\":\"Someone\",\"k\":\"03f6b9611005b21f0e5ca6e0d7f6565c5a781475558e5a57095dda10dda0eb7bf2\"}"
+    },
+    {
+      "about": "the group's next roster, said in the channel: `member` a moderator",
+      "in": "qa",
+      "from": "06487cd0aacbf7f6b064664476fb8feb",
+      "text": "{\"t\":\"roster\",\"r\":{\"o\":\"03c00aac349effd31a0ff2d6ecd4426b5907919dccf65b2ee383b37ba254143559\",\"v\":2,\"roles\":[{\"id\":\"admin\",\"n\":\"Admin\",\"p\":[\"speak\",\"video\",\"chat\",\"invite\",\"muteOthers\",\"removeMembers\",\"ban\",\"manageMessages\"],\"r\":30},{\"id\":\"moderator\",\"n\":\"Moderator\",\"p\":[\"speak\",\"video\",\"chat\",\"invite\",\"muteOthers\",\"removeMembers\",\"manageMessages\"],\"r\":20},{\"id\":\"member\",\"n\":\"Member\",\"p\":[\"speak\",\"video\",\"chat\",\"invite\"],\"r\":10}],\"a\":{\"498e3b4a33766e037c40441310972baf\":\"moderator\",\"76099246c2b6060711914b51c43721df\":\"moderator\"},\"g\":{},\"b\":[],\"m\":[],\"n\":\"member\",\"rm\":\"3c8ce989068552131c3420bba2153e59\",\"sv\":2,\"e\":2,\"es\":\"f160930ddfbd7dc3abb3149d148736dba336602dda598d32be4e19cd12a868bfdd97c936c023707a98a37eee15ee6f5eb0cb37a357bd15a1b7a231468fca12ef\",\"by\":\"06487cd0aacbf7f6b064664476fb8feb\",\"k\":\"03c00aac349effd31a0ff2d6ecd4426b5907919dccf65b2ee383b37ba254143559\",\"s\":\"ec7a15f6a1f4fd4026d375d213023b24dc35037692fa9a0422eb8f36343cb0ac798674b731d3413c563fb27eaab8277478ecc3d144f7bd2b7dbc8712cf91a6dc\"}}"
+    },
+    {
+      "about": "a post by the member now: taken",
+      "in": "qa",
+      "from": "76099246c2b6060711914b51c43721df",
+      "text": "{\"t\":\"msg\",\"sg\":\"21271543eeeca5d3b6eefbd80dd73370af2406fab176bf4a7940d1fd10e5dbe918344fd089bf309fcc63ed77b9680e696b222367ae77f685191111350a663d60\",\"id\":\"p5\",\"x\":\"Now I lead\",\"at\":1765000004700,\"n\":\"Someone\",\"k\":\"03f6b9611005b21f0e5ca6e0d7f6565c5a781475558e5a57095dda10dda0eb7bf2\"}"
+    },
+    {
+      "about": "in a channel for chat, a post by anyone who may chat",
+      "in": "general",
+      "from": "a89777f3a2ac708b0ec517a7ae4fb3a2",
+      "text": "{\"t\":\"msg\",\"sg\":\"016b42e37b382b8c61476a4c8437d22d0bbdc000182aa27452986feed35da382416ec5257043ddbb8224098648e7f97a7c5fb2b00ee55d5fe74ca880ac64bd22\",\"id\":\"g1\",\"x\":\"Hello\",\"at\":1765000005000,\"n\":\"Someone\",\"k\":\"033bb91001a52587b5a1dbb94006df9af61fa8d4e89da16fe406e45f1371eb27df\"}"
+    },
+    {
+      "about": "and a comment under it",
+      "in": "general",
+      "from": "a89777f3a2ac708b0ec517a7ae4fb3a2",
+      "text": "{\"t\":\"msg\",\"sg\":\"62982c87b050ee00cd1840f32e361981ffbe30f6beec84abf1c9f5d31f0e91e4649eb023e4a810470abc2b09ebd847e0dc1f5b467606891d53a93f016d742601\",\"id\":\"g2\",\"x\":\"Hi\",\"at\":1765000005100,\"n\":\"Someone\",\"th\":\"g1\",\"k\":\"033bb91001a52587b5a1dbb94006df9af61fa8d4e89da16fe406e45f1371eb27df\"}"
+    },
+    {
+      "about": "a list of channels said in a channel's room: not read there",
+      "in": "general",
+      "from": "06487cd0aacbf7f6b064664476fb8feb",
+      "text": "{\"t\":\"group\",\"sg\":\"db23633c1eec83aa560bbb3fa392ef092c0a194dd9b110ea698caa03e1798a2d34f8754bd9b21495a5a0672e11a743248bd752e6ff5322cdbcda5302430e076f\",\"v\":50,\"ch\":[],\"at\":1765000005200,\"k\":\"03c00aac349effd31a0ff2d6ecd4426b5907919dccf65b2ee383b37ba254143559\"}"
+    },
+    {
+      "about": "the owner's third list: comments on in qa, the rest as they were",
+      "in": "group",
+      "from": "06487cd0aacbf7f6b064664476fb8feb",
+      "text": "{\"t\":\"group\",\"sg\":\"8c4b179963f1a6d5367d5fcfef9140b8421df7b9dd06908f6079a78350e368eaa288d05223704900598dec91dfc563e2806c6d6eb9c459dab916de2861ebded4\",\"v\":4,\"ch\":[{\"id\":\"general\",\"n\":\"General\",\"k\":\"chat\"},{\"id\":\"qa\",\"n\":\"Questions\",\"k\":\"posts\",\"o\":2},{\"id\":\"news\",\"n\":\"News\",\"k\":\"posts\",\"o\":1}],\"at\":1765000006000,\"k\":\"03c00aac349effd31a0ff2d6ecd4426b5907919dccf65b2ee383b37ba254143559\"}"
+    }
+  ],
+  "checks": [
+    {
+      "after": 1,
+      "about": "no list yet",
+      "in": "group",
+      "channels": []
+    },
+    {
+      "after": 3,
+      "about": "channels by place, then id; `ds` trimmed",
+      "in": "group",
+      "channels": [
+        {
+          "id": "general",
+          "name": "General",
+          "kind": "chat",
+          "emoji": null,
+          "about": null,
+          "place": 0,
+          "noComments": false
+        },
+        {
+          "id": "news",
+          "name": "News",
+          "kind": "posts",
+          "emoji": "📣",
+          "about": "What is new",
+          "place": 1,
+          "noComments": false
+        }
+      ]
+    },
+    {
+      "after": 5,
+      "about": "the second list; a kind a reader doesn't know is kept as said",
+      "in": "group",
+      "channels": [
+        {
+          "id": "general",
+          "name": "General",
+          "kind": "chat",
+          "emoji": null,
+          "about": null,
+          "place": 0,
+          "noComments": false
+        },
+        {
+          "id": "news",
+          "name": "News",
+          "kind": "posts",
+          "emoji": null,
+          "about": null,
+          "place": 1,
+          "noComments": false
+        },
+        {
+          "id": "qa",
+          "name": "Questions",
+          "kind": "posts",
+          "emoji": null,
+          "about": null,
+          "place": 2,
+          "noComments": true
+        },
+        {
+          "id": "later",
+          "name": "Later",
+          "kind": "announce",
+          "emoji": null,
+          "about": null,
+          "place": 3,
+          "noComments": false
+        }
+      ]
+    },
+    {
+      "after": 7,
+      "about": "each field passed over where not as the protocol says",
+      "in": "group",
+      "profile": {
+        "name": "A group",
+        "description": "What it is",
+        "about": "Who runs it",
+        "avatar": "https://img.example/a.png",
+        "banner": null,
+        "links": [
+          {
+            "kind": "web",
+            "url": "https://example.com"
+          },
+          {
+            "kind": "discord",
+            "url": "https://discord.example/abc"
+          }
+        ],
+        "topics": [
+          "Science",
+          "Books",
+          "tttttttttttttttttttttttttttttttt"
+        ],
+        "requestKeys": [
+          "03c00aac349effd31a0ff2d6ecd4426b5907919dccf65b2ee383b37ba254143559",
+          "037893728d3f564923a95a948d5004f86d8cf8ab8362bd14bf0fb47b5eb06515df"
+        ]
+      }
+    },
+    {
+      "after": 12,
+      "about": "hosts post; comments wait",
+      "in": "qa",
+      "shown": [
+        "p2",
+        "p3"
+      ],
+      "hidden": [
+        "p1",
+        "c1"
+      ],
+      "open": {
+        "p2": false,
+        "p3": false
+      }
+    },
+    {
+      "after": 14,
+      "about": "a switch turns them on, from its time",
+      "in": "qa",
+      "shown": [
+        "c2"
+      ],
+      "hidden": [
+        "c1"
+      ],
+      "open": {
+        "p2": true,
+        "p3": false
+      }
+    },
+    {
+      "after": 16,
+      "about": "a channel's roster is the group's",
+      "in": "qa",
+      "hidden": [
+        "p4"
+      ]
+    },
+    {
+      "after": 18,
+      "about": "the group's roster, wherever it is said",
+      "in": "qa",
+      "shown": [
+        "p5"
+      ],
+      "hidden": [
+        "p4"
+      ]
+    },
+    {
+      "after": 21,
+      "about": "as in any space",
+      "in": "general",
+      "shown": [
+        "g1",
+        "g2"
+      ],
+      "open": {
+        "g1": true
+      }
+    },
+    {
+      "after": 22,
+      "about": "the list turned them on: c1 is taken now, and p3 is open",
+      "in": "qa",
+      "shown": [
+        "c1",
+        "c2"
+      ],
+      "open": {
+        "p2": true,
+        "p3": true
+      }
+    },
+    {
+      "after": 22,
+      "about": "the third list",
+      "in": "group",
+      "channels": [
+        {
+          "id": "general",
+          "name": "General",
+          "kind": "chat",
+          "emoji": null,
+          "about": null,
+          "place": 0,
+          "noComments": false
+        },
+        {
+          "id": "news",
+          "name": "News",
+          "kind": "posts",
+          "emoji": null,
+          "about": null,
+          "place": 1,
+          "noComments": false
+        },
+        {
+          "id": "qa",
+          "name": "Questions",
+          "kind": "posts",
+          "emoji": null,
+          "about": null,
+          "place": 2,
+          "noComments": false
+        }
+      ]
+    }
+  ],
+  "outside": [
+    {
+      "about": "the owner's, checked with the group's room and the owner's key",
+      "packet": "{\"t\":\"gprof\",\"sg\":\"c2b2251a107736669db702b7998bc8dd12e26b37e210ac1fdb8ba3ea20e29438314efd6e6581c6fbf3da921e369264becb6ce0dabfddeb3a2df0d8b9f344c6fd\",\"v\":1,\"n\":\"  A group  \",\"ds\":\"What it is\",\"ab\":\"Who runs it\",\"av\":\"https://img.example/a.png\",\"bn\":\"javascript:alert(1)\",\"ln\":[{\"k\":\"web\",\"u\":\"https://example.com\"},{\"k\":\"x\",\"u\":\"http://not-https.example\"},{\"k\":\"\",\"u\":\"https://no-kind.example\"},{\"k\":\"discord\",\"u\":\"https://discord.example/abc\"}],\"tp\":[\"Science\",\" Science \",\"\",\"Books\",7,\"tttttttttttttttttttttttttttttttttttttttt\"],\"rq\":[\"03c00aac349effd31a0ff2d6ecd4426b5907919dccf65b2ee383b37ba254143559\",\"zz\",\"037893728d3f564923a95a948d5004f86d8cf8ab8362bd14bf0fb47b5eb06515df\",\"03c00aac349effd31a0ff2d6ecd4426b5907919dccf65b2ee383b37ba254143559\"],\"at\":1765000001500,\"k\":\"03c00aac349effd31a0ff2d6ecd4426b5907919dccf65b2ee383b37ba254143559\"}",
+      "room": "3c8ce989068552131c3420bba2153e59",
+      "owner": "03c00aac349effd31a0ff2d6ecd4426b5907919dccf65b2ee383b37ba254143559",
+      "ok": true
+    },
+    {
+      "about": "checked with another room",
+      "packet": "{\"t\":\"gprof\",\"sg\":\"c2b2251a107736669db702b7998bc8dd12e26b37e210ac1fdb8ba3ea20e29438314efd6e6581c6fbf3da921e369264becb6ce0dabfddeb3a2df0d8b9f344c6fd\",\"v\":1,\"n\":\"  A group  \",\"ds\":\"What it is\",\"ab\":\"Who runs it\",\"av\":\"https://img.example/a.png\",\"bn\":\"javascript:alert(1)\",\"ln\":[{\"k\":\"web\",\"u\":\"https://example.com\"},{\"k\":\"x\",\"u\":\"http://not-https.example\"},{\"k\":\"\",\"u\":\"https://no-kind.example\"},{\"k\":\"discord\",\"u\":\"https://discord.example/abc\"}],\"tp\":[\"Science\",\" Science \",\"\",\"Books\",7,\"tttttttttttttttttttttttttttttttttttttttt\"],\"rq\":[\"03c00aac349effd31a0ff2d6ecd4426b5907919dccf65b2ee383b37ba254143559\",\"zz\",\"037893728d3f564923a95a948d5004f86d8cf8ab8362bd14bf0fb47b5eb06515df\",\"03c00aac349effd31a0ff2d6ecd4426b5907919dccf65b2ee383b37ba254143559\"],\"at\":1765000001500,\"k\":\"03c00aac349effd31a0ff2d6ecd4426b5907919dccf65b2ee383b37ba254143559\"}",
+      "room": "ba6cd704bdcce80d14ac3f75587599be",
+      "owner": "03c00aac349effd31a0ff2d6ecd4426b5907919dccf65b2ee383b37ba254143559",
+      "ok": false
+    },
+    {
+      "about": "a member's, checked with the owner's key",
+      "packet": "{\"t\":\"gprof\",\"sg\":\"64f2f6d19add040cabc6a0cc68c538e05b45f8489d9656d1e2ef0008f53fa636d12fd7d1ac96a28eb32632bb6b86b1d13268b0bdf73714af493b2e828560e11d\",\"v\":5,\"n\":\"Not theirs\",\"at\":1765000000100,\"k\":\"03f6b9611005b21f0e5ca6e0d7f6565c5a781475558e5a57095dda10dda0eb7bf2\"}",
+      "room": "3c8ce989068552131c3420bba2153e59",
+      "owner": "03c00aac349effd31a0ff2d6ecd4426b5907919dccf65b2ee383b37ba254143559",
+      "ok": false
+    }
+  ]
+}

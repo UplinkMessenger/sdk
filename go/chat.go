@@ -497,6 +497,10 @@ type (
 		ID, From, Emoji string
 		On              bool
 	}
+	// ChannelsEvent is a group's channels changing ([SpaceChat.Channels]).
+	ChannelsEvent struct{ Channels []Channel }
+	// ProfileEvent is a group's profile changing ([SpaceChat.Profile]).
+	ProfileEvent struct{ Profile GroupProfile }
 	// PinsEvent is the pinned messages changing: their ids, pinned message #1 first ([SpaceChat.Pins]).
 	PinsEvent struct{ IDs []string }
 	// CommentsEvent is comments on post ID being turned on or off ([SpaceChat.CommentsOpen]).
@@ -538,6 +542,8 @@ func (MembersEvent) chatEvent()  {}
 func (ReactionEvent) chatEvent() {}
 func (PinsEvent) chatEvent()     {}
 func (CommentsEvent) chatEvent() {}
+func (ChannelsEvent) chatEvent() {}
+func (ProfileEvent) chatEvent()  {}
 func (ClosedEvent) chatEvent()   {}
 
 func before(a, b *Message) bool {
@@ -635,6 +641,16 @@ type SpaceChat struct {
 	// This device's push registration, to follow a members-only space's key.
 	pushMu  sync.Mutex
 	pushReg *pushRegistered
+	// In a channel, its group's chat, which holds the roster, the list of channels and the members; and the channel as
+	// the group's list says it now (nil where the list no longer names it).
+	group   *SpaceChat
+	channel *Channel
+	// In a group, the chats of its channels open from it, to hand the roster and the list to (under chansMu, taken
+	// after c.mu where both are), and the list of channels and the profile held.
+	chansMu   sync.Mutex
+	chans     []*SpaceChat
+	groupList *groupList
+	profile   *HeldProfile
 }
 
 // ChatOption is a choice made in opening a chat, such as [WithRoster].
@@ -651,33 +667,57 @@ func WithRoster(r *Roster) ChatOption { return func(o *chatOptions) { o.roster =
 
 // OpenChat joins space's chat on hub, as name, and asks for what was missed.
 func OpenChat(ctx context.Context, hub *Hub, space Space, name string, options ...ChatOption) (*SpaceChat, error) {
+	if space.IsChannel() {
+		return nil, errors.New("uplink: a channel is opened from its group's chat: OpenChannel(id)")
+	}
 	var o chatOptions
 	for _, opt := range options {
 		opt(&o)
 	}
-	room := space.ChatRoom()
-	first := FirstRosterIn(space.Owner, space.Kind, room)
+	return openSpaceChat(ctx, hub, space, name, o, nil, nil)
+}
+
+// openSpaceChat opens a chat: of a space, or of a channel of group's (with entry, the channel as its list says it).
+func openSpaceChat(ctx context.Context, hub *Hub, space Space, name string, o chatOptions, group *SpaceChat, entry *Channel) (*SpaceChat, error) {
+	room, rosterRoom := space.ChatRoom(), space.RosterRoom()
+	first := FirstRosterIn(space.Owner, space.Kind, rosterRoom)
 	if space.Owner == "" {
 		first = FirstRoster("", space.Kind)
 	}
 	c := newChat(space, room, hub.ID(), name, first)
 	c.hub = hub
-	if r := o.roster; r != nil && r.Replaces(first) && r.TrustedIn(space.Owner, room) {
+	if r := o.roster; r != nil && r.Replaces(first) && r.TrustedIn(space.Owner, rosterRoom) {
 		c.roster = r.Clone()
+	}
+	if group != nil {
+		// A channel holds its group's list and keys, its own keys made from them.
+		c.group, c.channel = group, entry
+		if space.MembersOnly && group.mo != nil {
+			c.mo = channelMembers(group.mo, space)
+		}
+		group.chansMu.Lock()
+		group.chans = append(group.chans, c)
+		group.chansMu.Unlock()
+	} else if space.MembersOnly {
+		c.mo = newChatMembers(space, room, o.members)
+	}
+	failed := func(err error) (*SpaceChat, error) {
+		c.off()
+		if group != nil {
+			group.forget(c)
+		}
+		return nil, err
 	}
 	// Listen before joining: the room's kept packets come right after the join's answer.
 	c.off = hub.On(c.hubSaid)
 	if space.MembersOnly {
-		c.mo = newChatMembers(space, room, o.members)
 		a, err := hub.JoinWith(ctx, c.room, space.ChatToken(), Obj{{"mo", space.MembersJoin()}})
 		if err != nil {
-			c.off()
-			return nil, err
+			return failed(err)
 		}
 		c.mo.relayChecks = a.Get("mo") == true
 	} else if _, err := hub.Join(ctx, c.room, space.ChatToken(), nil); err != nil {
-		c.off()
-		return nil, err
+		return failed(err)
 	}
 	c.greet("", true)
 	c.askSync()
@@ -1211,7 +1251,7 @@ func (c *SpaceChat) take(m *Message) []ChatEvent {
 	}
 	if m.Thread == "" {
 		m.Depth = 0
-		if !c.roster.Can(m.From, PermChat) {
+		if !c.mayPost(m.From) {
 			return nil
 		}
 		return c.consider(m)
@@ -1463,7 +1503,11 @@ func (c *SpaceChat) SendWith(text string, o SendOptions) (Message, error) {
 	}
 	may, comments, name := c.roster.Can(c.me, PermToWrite(o.Thread != "")), c.roster.Can(c.me, PermComment), c.name
 	exempt, rules := c.exempt(c.me), c.rules().clone()
+	leads := o.Thread != "" || c.mayPost(c.me)
 	c.mu.Unlock()
+	if may && !leads {
+		return Message{}, ErrNotAllowed("only hosts of the group post in this channel")
+	}
 	if !may {
 		if comments {
 			return Message{}, ErrNotAllowed("this space's roles let you comment, not post")
@@ -1870,6 +1914,10 @@ func (c *SpaceChat) Typing(on bool) error {
 // UpdateRoster signs and says a new roster, made by change from the one held. Only the owner and admins can; the owner's
 // always replaces whatever an admin signed before it (it starts a new epoch: [Roster.NextBy]).
 func (c *SpaceChat) UpdateRoster(change func(r *Roster)) (*Roster, error) {
+	// A channel's roster is its group's: changed there, and handed to every channel open from it.
+	if c.group != nil {
+		return c.group.UpdateRoster(change)
+	}
 	c.mu.Lock()
 	if !c.roster.CanManage(c.me) {
 		c.mu.Unlock()
@@ -1885,7 +1933,7 @@ func (c *SpaceChat) UpdateRoster(change func(r *Roster)) (*Roster, error) {
 	change(n)
 	n.Epoch, n.Version = epoch, version
 	signed := n.SignedBy(c.hub.Keys())
-	if !signed.TrustedIn(c.space.Owner, c.room) || !signed.Replaces(held) {
+	if !signed.TrustedIn(c.space.Owner, c.space.RosterRoom()) || !signed.Replaces(held) {
 		return nil, ErrNotAllowed("that roster would not be believed")
 	}
 	if err := c.say(Obj{{"t", "roster"}, {"r", signed.JSON()}}, true, ""); err != nil {
@@ -1895,16 +1943,20 @@ func (c *SpaceChat) UpdateRoster(change func(r *Roster)) (*Roster, error) {
 	return signed.Clone(), nil
 }
 
-// takeRoster believes r where it replaces the one held, and answers what that changed.
+// takeRoster believes r where it replaces the one held, and answers what that changed. A group hands it on to its
+// channels.
 func (c *SpaceChat) takeRoster(r *Roster) []ChatEvent {
 	c.mu.Lock()
-	defer c.mu.Unlock()
 	if !r.Replaces(c.roster) {
+		c.mu.Unlock()
 		return nil
 	}
 	was := c.roster
 	c.roster = r
-	return append([]ChatEvent{RosterEvent{r.Clone()}}, c.rosterTaken(was)...)
+	out := append([]ChatEvent{RosterEvent{r.Clone()}}, c.rosterTaken(was)...)
+	c.mu.Unlock()
+	c.shareRoster()
+	return out
 }
 
 func (c *SpaceChat) check(p Perm, id, what string) error {
@@ -1966,6 +2018,9 @@ func (c *SpaceChat) Mute(id string, on bool) error {
 // joins later. The hub keeps only so many (300 by default); in a busy space a keeper says it again now and then. It is
 // the same signed roster, so nobody holding it changes anything. Does nothing where no one has signed one yet.
 func (c *SpaceChat) AnnounceRoster() error {
+	if c.group != nil {
+		return c.group.AnnounceRoster()
+	}
 	c.mu.Lock()
 	r := c.roster.Clone()
 	c.mu.Unlock()
@@ -2008,12 +2063,18 @@ func (c *SpaceChat) Remove(id string) error {
 	return err
 }
 
-// Close leaves the chat's room.
+// Close leaves the chat's room; a group's closes its channels open from it too.
 func (c *SpaceChat) Close() error {
 	c.mu.Lock()
 	was := c.closed
 	c.closed = true
 	c.mu.Unlock()
+	for _, ch := range c.channelChats() {
+		_ = ch.Close()
+	}
+	if c.group != nil {
+		c.group.forget(c)
+	}
 	if c.off != nil {
 		c.off()
 	}
@@ -2109,10 +2170,15 @@ func (c *SpaceChat) heard(from string, payload []byte) {
 
 	var out heardOutcome
 	c.mu.Lock()
+	was := c.roster
 	if !c.roster.Banned[from] {
 		c.read(m, string(clear), from, &out)
 	}
+	rosterChanged := c.roster != was
 	c.mu.Unlock()
+	if rosterChanged {
+		c.shareRoster()
+	}
 
 	for _, say := range out.replies {
 		say()
@@ -2236,10 +2302,36 @@ func (c *SpaceChat) read(m Obj, clear, sender string, out *heardOutcome) {
 			c.refused.add(sender, refusal{writer, id, signed})
 		}
 	case "roster":
-		if r := RosterFromJSON(m.Get("r")); r != nil && r.Replaces(roster) && r.TrustedIn(c.space.Owner, c.room) {
+		r := RosterFromJSON(m.Get("r"))
+		if r == nil || !r.TrustedIn(c.space.Owner, c.space.RosterRoom()) {
+			break
+		}
+		// In a channel, the group's: the group takes it and hands it to its channels.
+		if g := c.group; g != nil {
+			out.replies = append(out.replies, func() { g.emit(g.takeRoster(r)) })
+		} else if r.Replaces(roster) {
 			c.roster = r
 			out.events = append(out.events, RosterEvent{r.Clone()})
 			out.events = append(out.events, c.rosterTaken(roster)...)
+		}
+	case "group":
+		// A group's channels: the owner's, signed, in the group's own room.
+		v, at, ok := versionOf(m)
+		channels, okC := channelsOf(m.Get("ch"))
+		if !signed || !ok || !okC || c.group != nil || !roster.IsOwner(writer) || at > nowMs()+aheadMost {
+			break
+		}
+		if l := (&groupList{signedVersion{v, at, packet}, channels}); c.takeGroupList(l) {
+			out.events = append(out.events, ChannelsEvent{slices.Clone(channels)})
+			out.replies = append(out.replies, func() { c.shareChannels(channels) })
+		}
+	case "gprof":
+		v, at, ok := versionOf(m)
+		if !signed || !ok || c.group != nil || !roster.IsOwner(writer) || at > nowMs()+aheadMost {
+			break
+		}
+		if p := (&HeldProfile{V: v, At: at, Profile: profileOf(m), Packet: packet}); c.takeProfile(p) {
+			out.events = append(out.events, ProfileEvent{p.Profile})
 		}
 	case "kick":
 		// Only from whoever signed it, as the hub says: nobody hands a kick on, so one that comes from anyone else is an
@@ -2306,7 +2398,7 @@ func (c *SpaceChat) read(m Obj, clear, sender string, out *heardOutcome) {
 				continue
 			}
 			if inner, ok := v.(Obj); ok && inner.Has("sg") {
-				if t, _ := inner.Str("t"); t == "pins" || t == "cmts" {
+				if t, _ := inner.Str("t"); markKinds[t] {
 					c.read(inner, p, sender, out)
 				}
 			}
@@ -2440,6 +2532,12 @@ func (c *SpaceChat) answerSync(asker string, m Obj, roster *Roster) []Obj {
 		var marks []any
 		if l := c.pinBook.current(roster); l != nil {
 			marks = append(marks, l.packet)
+		}
+		if c.groupList != nil {
+			marks = append(marks, c.groupList.packet)
+		}
+		if c.profile != nil {
+			marks = append(marks, c.profile.Packet)
 		}
 		for _, x := range all {
 			for _, s := range c.switches.of[x.ID] {

@@ -172,7 +172,8 @@ impl SwitchBook {
 
 /// Whether comments on a post by `writer`, written at `post_at` (`nc`: sent with comments off), are open at time `at`:
 /// the switch that counts with the greatest `at` no later than this one is on, or there is none. `nc` counts as its
-/// writer's off switch at the post's own time, and sorts before any packet as late.
+/// writer's off switch at the post's own time, and sorts before any packet as late. In a channel with comments off
+/// (`channel_off`), they are off until a switch turns them on.
 pub fn comments_open_at(
     writer: &str,
     post_at: u64,
@@ -180,11 +181,14 @@ pub fn comments_open_at(
     switches: &[CommentSwitch],
     roster: &Roster,
     at: u64,
+    channel_off: bool,
 ) -> bool {
-    // (on, at, packet): no packet for `nc`.
-    let mut best: Option<(bool, u64, Option<&str>)> =
-        (nc && post_at <= at && may_turn_comments(roster, writer, writer))
-            .then_some((false, post_at, None));
+    // (on, at, packet): no packet for `nc`, and no time for a channel's, which is before any.
+    let mut best: Option<(bool, Option<u64>, Option<&str>)> =
+        channel_off.then_some((false, None, None));
+    if nc && post_at <= at && may_turn_comments(roster, writer, writer) {
+        best = Some((false, Some(post_at), None));
+    }
     for s in switches {
         if s.at > at || !may_turn_comments(roster, &s.by, writer) {
             continue;
@@ -192,11 +196,12 @@ pub fn comments_open_at(
         let wins = match best {
             None => true,
             Some((_, b_at, b_packet)) => {
-                s.at > b_at || (s.at == b_at && b_packet.is_none_or(|p| s.packet.as_str() > p))
+                b_at.is_none_or(|b| s.at > b)
+                    || (b_at == Some(s.at) && b_packet.is_none_or(|p| s.packet.as_str() > p))
             }
         };
         if wins {
-            best = Some((s.on, s.at, Some(&s.packet)));
+            best = Some((s.on, Some(s.at), Some(&s.packet)));
         }
     }
     best.is_none_or(|(on, _, _)| on)
