@@ -22,11 +22,14 @@ import 'crypto.dart';
 import 'embed.dart';
 import 'hub.dart';
 import 'json.dart';
+import 'members.dart';
 import 'push.dart';
 import 'refused.dart';
 import 'roster.dart';
 import 'space.dart';
 import 'text.dart';
+
+part 'chat_members.dart';
 
 /// The most messages kept here and handed to someone catching up.
 const keepMessages = 5000;
@@ -38,6 +41,7 @@ const _answerMost = 1000;
 /// A history's entry for a signed message carries the message's own fields too, for readers that don't know signed
 /// packets, where it stays under this many bytes.
 const _bothMost = 24000;
+
 /// The most approvals kept for one message, one for each moderator; the one heard first goes when another comes.
 const _approvalsEach = 8;
 
@@ -593,23 +597,41 @@ class SpaceChat {
   final _events = StreamController<ChatEvent>.broadcast(sync: true);
   late final StreamSubscription<HubEvent> _sub;
 
+  /// A members-only space's list and keys (`chat_members.dart`); null in any other space.
+  _MembersChat? _mo;
+
   /// Joins [space]'s chat on [hub], as [name], and asks for what was missed.
   ///
   /// [roster] is one held from before (kept from a [RosterEvent], say), believed where it is signed for the space's
   /// owner: the hub keeps only a room's newest packets, so a roster said long ago may no longer be among them.
-  static Future<SpaceChat> open(Hub hub, Space space, String name, {Roster? roster}) async {
+  ///
+  /// [members] is what was kept of a members-only space ([SpaceChatMembers.membersState], or an [Invite]'s).
+  static Future<SpaceChat> open(Hub hub, Space space, String name, {Roster? roster, MembersState? members}) async {
     final chat = SpaceChat._(hub, space, name);
     if (roster != null && roster.replaces(chat._roster) && roster.trustedIn(space.owner, chat.room)) {
       chat._roster = roster.clone();
     }
+    if (space.membersOnly) {
+      final st = members != null && members.room == chat.room && members.owner == space.owner
+          ? members
+          : MembersState(space.owner, chat.room);
+      chat._mo = _MembersChat(st);
+    }
     try {
-      await hub.join(chat.room, space.chatToken);
+      final mo = space.membersJoin;
+      if (mo != null) {
+        final a = await hub.joinWith(chat.room, space.chatToken, {'mo': mo});
+        chat._mo!.relayChecks = a['mo'] == true;
+      } else {
+        await hub.join(chat.room, space.chatToken);
+      }
     } catch (_) {
       await chat._sub.cancel();
       rethrow;
     }
     chat._greet(null, ask: true);
     chat._askSync();
+    chat._askMembers();
     return chat;
   }
 
@@ -799,17 +821,49 @@ class SpaceChat {
   /// The key this space's pushes are named and sealed with ([PushKeys.of]): the space's key. A space whose members' key
   /// turns when someone is put out (members-only spaces) names that one here, so the removed are left registered where
   /// nobody hints any more.
-  Uint8List _pushKey() => space.key;
+  ///
+  /// In a members-only space, the newest epoch's key held: a removed member is never given the next, so the hints said
+  /// after are named and sealed where they are not.
+  Uint8List _pushKey() {
+    final st = _mo?.st;
+    return st?.keys[st.newestKey]?.key ?? space.key;
+  }
+
+  /// This device's push registration and the scope it was made in, to make again when a members-only key turns.
+  (PushRegistration, String)? _pushReg;
+
+  /// Where a members-only space's key turned since this device registered for its pushes: registers it in the new
+  /// scope and takes it out of the old, where nobody hints any more.
+  void _followPushKey() {
+    final was = _pushReg;
+    if (was == null || !hub.info.push) return;
+    final keys = pushKeys;
+    if (keys.scope == was.$2) return;
+    try {
+      hub.sendJson(unregFrame(was.$2));
+      hub.sendJson(regFrame(keys, was.$1, _me));
+      _pushReg = (was.$1, keys.scope);
+    } catch (_) {
+      // closed: registered again on the next turn
+    }
+  }
 
   /// What this space's pushes are named and sealed with: for opening a pushed hint ([openHint]).
   PushKeys get pushKeys => PushKeys.of(_pushKey());
 
   /// Registers this device for the space's pushes, and waits for the relay to take it. Throws [HubException] where the
   /// relay sends no pushes or refuses. Register again whenever the token changes.
-  Future<void> registerPush(PushRegistration reg) => askRelay(hub, regFrame(pushKeys, reg, _me));
+  Future<void> registerPush(PushRegistration reg) async {
+    final keys = pushKeys;
+    await askRelay(hub, regFrame(keys, reg, _me));
+    _pushReg = (reg, keys.scope);
+  }
 
   /// Takes this device off the space's pushes. [unregisterAllPush] takes it off every space's, for signing out.
-  Future<void> unregisterPush() => askRelay(hub, unregFrame(pushKeys.scope));
+  Future<void> unregisterPush() {
+    _pushReg = null;
+    return askRelay(hub, unregFrame(pushKeys.scope));
+  }
 
   /// Hands the relay the hint for [m], just sent, where the relay takes hints and [m] may wake anyone. Never throws: a
   /// hint that doesn't go never fails the send.
@@ -841,6 +895,9 @@ class SpaceChat {
       // A newcomer is told who is here: once, to them alone.
       case RoomCame(room: final r, :final id) when r == room:
         _greet(id);
+      // The hub put this install out of a members-only room: it is no longer on the list.
+      case TextFrame(:final json) when _mo != null && json['room'] == room && json['out'] == 'members':
+        _removedFromList();
       case HubClosed(:final code):
         _emit(ChatClosed(code));
         _sub.cancel();
@@ -907,7 +964,8 @@ class SpaceChat {
     }
   }
 
-  void _say(Map<String, Object?> what, {bool keep = false, String? to}) => _sayText(jsonEncode(what), keep: keep, to: to);
+  void _say(Map<String, Object?> what, {bool keep = false, String? to}) =>
+      _sayText(jsonEncode(what), keep: keep, to: to, about: _memberKinds.contains(what['t']));
 
   /// Signs [fields] as a packet of [kind] and says it. Answers the packet's text, to hand on in a history.
   String _saySigned(String kind, Map<String, Object?> fields, {bool keep = false}) {
@@ -916,8 +974,11 @@ class SpaceChat {
     return packet;
   }
 
-  void _sayText(String text, {bool keep = false, String? to}) {
-    final sealed = seal(space.key, utf8Bytes(text));
+  /// Says [text] sealed for the room: in a members-only space under the newest epoch's key, or, where [about] (the
+  /// list, its pages and keys), the seed's.
+  void _sayText(String text, {bool keep = false, String? to, bool about = false}) {
+    final mo = _mo;
+    final sealed = mo != null ? _sealMembers(mo, utf8Bytes(text), about) : seal(space.key, utf8Bytes(text));
     if (to != null && !keep) {
       hub.sendRoomTo(room, to, sealed);
     } else {
@@ -930,6 +991,8 @@ class SpaceChat {
       _say({'t': 'hi', 'n': _name, 'a': false, if (ask) 'q': true}, to: to);
     } on HubException {
       // closed: nothing to greet
+    } on NotAllowed {
+      // a members-only space whose key hasn't come: greeted once it does
     }
   }
 
@@ -947,6 +1010,8 @@ class SpaceChat {
       });
     } on HubException {
       // closed
+    } on NotAllowed {
+      // a members-only space whose key hasn't come: asked once it does
     }
   }
 
@@ -1216,6 +1281,9 @@ class SpaceChat {
       r.dropAdmin(id);
     });
     _saySigned('kick', {'to': id});
+    // In a members-only space a ban takes their keys away too, where this install may change the list.
+    final mo = _mo;
+    if (mo != null && (mo.st.members?.containsKey(id) ?? false) && mo.st.mayManage(_me)) removeMember(id);
   }
 
   /// Lets [id] back in, as an admin only where the owner lifts a ban that left them one.
@@ -1350,7 +1418,14 @@ class SpaceChat {
   }
 
   void _heard(String from, Uint8List payload) {
-    final bytes = _openSealed(space.key, payload);
+    final mo = _mo;
+    var epoch = -1;
+    final Uint8List? bytes;
+    if (mo != null) {
+      (epoch, bytes) = _openMembers(mo, from, payload);
+    } else {
+      bytes = _openSealed(space.key, payload);
+    }
     if (bytes == null) return;
     // Dart's UTF-8 reader takes a byte order mark off without a word; it is not JSON.
     if (bytes.length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF) return;
@@ -1364,6 +1439,22 @@ class SpaceChat {
     }
     if (m is! Map<String, Object?>) return;
     if (m['to'] is String && m['to'] != _me) return;
+    if (mo != null) {
+      // Under the seed's key, only what is about the list; under an epoch's, nothing about it, and nothing from anyone
+      // off it.
+      final about = _memberKinds.contains(m['t']);
+      if (epoch == 0) {
+        if (about) {
+          try {
+            _readMembers(mo, m, from);
+          } catch (_) {
+            // one that can't be read is passed over
+          }
+        }
+        return;
+      }
+      if (about || mo.st.admits(from) == false) return;
+    }
     if (_roster.banned.contains(from)) return;
     try {
       _readPacket(m, clear, from);
@@ -1552,9 +1643,12 @@ class SpaceChat {
       final haveList = m['have'];
       final have = haveList is List ? haveList.whereType<String>().toSet() : null;
       final fromAt = timeOf(m['from']) ?? 0;
+      // In a members-only space, only what was said in the epochs the asker is owed.
+      final cutoff = _historyFrom(from);
       // What the automod held is handed on with the rest: the asker's own automod decides.
       final known = [..._messages, for (final h in _held.values) h.message]..sort(_order);
       final all = known
+          .where((x) => cutoff != null && x.at >= cutoff)
           .where((x) => have == null
               ? x.at > since
               : (x.at >= fromAt || x.at > since) &&

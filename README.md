@@ -155,6 +155,28 @@ chat.react(r.id, '👍'); chat.unreact(r.id, '👍'); chat.reactions(r.id);   //
 
 A reader that doesn't know replies yet (the app, until it does) shows them as comments on their post.
 
+## Members-only spaces
+
+A paid space: only those on its signed member list read it, and whoever is removed reads nothing said after. It has no
+link; you let people in by their public key, and each gets an invite on the hub. What is said is sealed with a key that
+changes whenever anyone is removed, handed to each member alone.
+
+```ts
+const space = Space.createMembersOnly('Pro traders', platformKeys);
+const chat = await SpaceChat.open(hub, space, 'Platform');
+chat.addMembers([alicePublicKey, bobPublicKey]);         // one signed update; each gets an invite
+chat.setHistoryPolicy({ lastDays: 30 });                 // or 'all', or 'fromJoin'
+chat.removeMember(bobId);                                // a new key, for everyone but Bob
+
+// A backend, in Node with no browser:
+const admin = await MembersAdmin.open({ url, keys: platformKeys, space });
+admin.removeMembers(lapsed);
+```
+
+A member opens an invite with `SpaceChat.onInvite(hub, (i) => SpaceChat.open(hub, i.space, name, { members: i.members }))`.
+The same is in Rust, Go and Dart; the rules are in [PROTOCOL.md](PROTOCOL.md), with what a relay must do to keep a
+removed member out of the room.
+
 ## The automod
 
 Every space has one, on by default. Each reader's device reads each message as it comes (the chat is sealed, so no
@@ -237,7 +259,7 @@ write, gives roles, bans, writes as the team and deletes messages. See [`web/REA
 ## Testing
 
 - `cargo test`, `cd js && npm test`, `cd go && go test ./...` and `cd dart && dart test`: each library against
-  `vectors/core.json`.
+  `vectors/core.json`, and `vectors/members.json` for members-only spaces.
 - With a relay of your own (`GHOST_HUB_NAMES=127.0.0.1:8787 dart run bin/relay.dart --port 8787` in
   [uplink-relay](https://github.com/UplinkMessenger/uplink-relay)) and `UPLINK_TEST_HUB=ws://127.0.0.1:8787/hub`, the
   live tests run too: two installs talk, a latecomer catches up, a ban holds, and JavaScript, Go and Dart each hear the

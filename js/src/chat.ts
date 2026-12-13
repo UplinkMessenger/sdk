@@ -12,7 +12,7 @@
  * answers (`hist`), so one copy comes back, not one from each. A signed message in an answer is read by its own
  * signature; an unsigned one only as the answerer's own.
  */
-import { open as openSealed, randomBytes, seal, toHex, utf8 } from './crypto.ts';
+import { type Keys, fromHex, idOf, open as openSealed, randomBytes, seal, toHex, utf8 } from './crypto.ts';
 import { openSigned, signPacket } from './signed.ts';
 import { type Embed, type EmbedInput, EMBEDS_MOST, checkEmbed, embedFallback, embedJson, embedOf, embedsOf } from './embed.ts';
 import { Emitter } from './emitter.ts';
@@ -20,7 +20,7 @@ import type { Hub, HubEvent } from './hub.ts';
 import { isObject, parse, stringify } from './json.ts';
 import { Refused } from './refused.ts';
 import { permToWrite, Role, Roster } from './roster.ts';
-import type { Space } from './space.ts';
+import { Space } from './space.ts';
 import {
   AHEAD_MOST_MS, MESSAGE_DEPTH_MOST, NAME_MOST, VERSION_MOST, WORDS_MOST, cut, depth, first, intIn, isFormat, isHex, timeOf,
   trim,
@@ -29,6 +29,10 @@ import {
   type AutomodRules, type AutomodVerdict, AUTOMOD_DEFAULT, automodCheck, automodCheckName, automodStandIn,
 } from './automod.ts';
 import { AutomodApproval, SpaceAutomod } from './automod_signed.ts';
+import {
+  type HistoryPolicy, type Member, type MembersUpdate, BOXES_AT_ONCE, INVITE_BOXES_MOST, MemberList, MembersState,
+  boxesOwed, frameEpoch, historyPolicy, owedEpochs, openBox, openFrame, openInvite, planUpdate, sealFrame, sealInvite,
+} from './members.ts';
 import { type PushRegistration, PushKeys, askRelay, hintFor, hintFrame, parentOf, regFrame, sealHint, unregFrame } from './push.ts';
 
 /** The most messages kept here and handed to someone catching up. */
@@ -72,6 +76,25 @@ const ANSWERS_MOST = 3;
 const ANSWERS_IN = 30_000;
 
 type Json = Record<string, unknown>;
+
+/**
+ * What is said in a members-only room under the seed's key (epoch 0), about the list: the list, its pages, key boxes, and
+ * asking for either. Nothing else is read there, and none of these anywhere else.
+ */
+const MEMBER_KINDS = new Set(['members', 'mpage', 'mkeys', 'mkeys?', 'members?']);
+/** The most packets kept for an epoch whose key hasn't come; how long between asking for keys or the list again. */
+const STALLED_MOST = 1000;
+const ASK_AGAIN_MS = 10_000;
+
+/** An invite to a members-only space ({@link SpaceChat.readInvite}): open it with `SpaceChat.open(hub, space, name, { members })`. */
+export interface Invite {
+  space: Space;
+  /** Who invited: their name and key. */
+  from: string;
+  fromKey: string;
+  /** The list and the keys it gave: pass it to {@link SpaceChat.open}, and keep it ({@link MembersState.toJson}). */
+  members: MembersState;
+}
 
 // Signed packets live in signed.ts, so push.ts can sign hints without importing the chat.
 export { signedMessage, signPacket, openSigned } from './signed.ts';
@@ -348,6 +371,8 @@ export type ChatEvent =
   | { type: 'automod'; rules: AutomodRules }
   /** This install was put out of the space. */
   | { type: 'removed'; banned: boolean }
+  /** A members-only space's member list changed ({@link SpaceChat.memberList}). */
+  | { type: 'members'; list: MemberList }
   /** The relay connection closed (`code` as the hub's {@link HubEvent} said it). */
   | { type: 'closed'; code: number | null };
 
@@ -411,6 +436,16 @@ export class SpaceChat {
   #waitingAutomod = new Map<string, SpaceAutomod>();
   #events = new Emitter<ChatEvent>();
   #off: () => void;
+  /** A members-only space's list and keys (`members.ts`); null in any other space. */
+  #members: MembersState | null = null;
+  /** Whether the hub said it lets only members in (`mo: true` in its answer to the join). */
+  #relayChecks = false;
+  /** Packets under an epoch whose key isn't here yet, to read once it is. */
+  #stalled: { from: string; payload: Uint8Array }[] = [];
+  /** When each asker's asking for keys or the list was last answered: apart from catching up. */
+  #answeredMembers = new Map<string, number[]>();
+  /** When keys and the list were last asked for. */
+  #askedAt = { keys: -Infinity, list: -Infinity };
 
   private constructor(hub: Hub, space: Space, name: string) {
     this.hub = hub;
@@ -429,19 +464,26 @@ export class SpaceChat {
    * of this space held before ({@link SpaceChat.messages}, over a reconnect): they are held from the start, so each id
    * stays its first writer's, and what was edited or deleted meanwhile is heard for them.
    */
-  static async open(hub: Hub, space: Space, name: string, options: { roster?: Roster | null; messages?: readonly Message[] } = {}): Promise<SpaceChat> {
+  static async open(hub: Hub, space: Space, name: string, options: { roster?: Roster | null; messages?: readonly Message[]; members?: MembersState | unknown } = {}): Promise<SpaceChat> {
     const chat = new SpaceChat(hub, space, name);
     const held = options.roster;
     if (held && held.replaces(chat.#roster) && held.trustedIn(space.owner, chat.room)) chat.#roster = held.clone();
     for (const m of options.messages ?? []) chat.#add({ ...m });
+    const mo = space.membersJoin;
+    if (mo) {
+      const st = options.members;
+      chat.#members = st instanceof MembersState ? st : MembersState.fromJson(st ?? null, space.owner, chat.room);
+    }
     try {
-      await hub.join(chat.room, space.chatToken);
+      if (mo) chat.#relayChecks = (await hub.joinRoom(chat.room, space.chatToken, { mo })).mo === true;
+      else await hub.join(chat.room, space.chatToken);
     } catch (err) {
       chat.#off();
       throw err;
     }
     chat.#greet(null, true);
     chat.#askSync();
+    if (chat.#members) chat.#askMembers();
     return chat;
   }
 
@@ -642,7 +684,28 @@ export class SpaceChat {
    * where nobody hints any more.
    */
   #pushKey(): Uint8Array {
-    return this.space.key;
+    // In a members-only space, the newest epoch's key held: a removed member is never given the next.
+    const st = this.#members;
+    const k = st?.keys.get(st.newestKey);
+    return k ? k.key : this.space.key;
+  }
+
+  /** This device's push registration and the scope it was made in, to make again when a members-only key turns. */
+  #pushReg: { reg: PushRegistration; scope: string } | null = null;
+
+  /** Where the key turned since this device registered for pushes: registers it in the new scope, out of the old. */
+  #followPushKey(): void {
+    const was = this.#pushReg;
+    if (!was || !this.hub.info?.push) return;
+    const keys = this.pushKeys;
+    if (keys.scope === was.scope) return;
+    try {
+      this.hub.sendJson(unregFrame(was.scope));
+      this.hub.sendJson(regFrame(keys, was.reg, this.#me));
+      this.#pushReg = { reg: was.reg, scope: keys.scope };
+    } catch {
+      // closed: registered again on the next turn
+    }
   }
 
   /** What this space's pushes are named and sealed with: for opening a pushed hint ({@link openHint}). */
@@ -655,11 +718,14 @@ export class SpaceChat {
    * pushes or refuses. Register again whenever the token changes.
    */
   async registerPush(reg: PushRegistration): Promise<void> {
-    await askRelay(this.hub, regFrame(this.pushKeys, reg, this.#me));
+    const keys = this.pushKeys;
+    await askRelay(this.hub, regFrame(keys, reg, this.#me));
+    this.#pushReg = { reg, scope: keys.scope };
   }
 
   /** Takes this device off the space's pushes. {@link unregisterAllPush} takes it off every space's, for signing out. */
   async unregisterPush(): Promise<void> {
+    this.#pushReg = null;
     await askRelay(this.hub, unregFrame(this.pushKeys.scope));
   }
 
@@ -696,6 +762,10 @@ export class SpaceChat {
       case 'closed':
         this.#events.emit({ type: 'closed', code: e.code });
         this.#off();
+        break;
+      case 'text':
+        // The hub put this install out of a members-only room: it is no longer on the list.
+        if (this.#members && e.json.room === this.room && e.json.out === 'members') this.#removedFromList();
         break;
     }
   }
@@ -745,7 +815,7 @@ export class SpaceChat {
   }
 
   #say(what: Json, keep: boolean, to: string | null): void {
-    this.#sayText(stringify(what), keep, to);
+    this.#sayText(stringify(what), keep, to, MEMBER_KINDS.has(what.t as string));
   }
 
   /** Signs `fields` as a packet of `kind` and says it. Answers the packet's text, to hand on in a history. */
@@ -755,8 +825,8 @@ export class SpaceChat {
     return packet;
   }
 
-  #sayText(text: string, keep: boolean, to: string | null): void {
-    const sealed = seal(this.space.key, utf8(text));
+  #sayText(text: string, keep: boolean, to: string | null, aboutMembers = false): void {
+    const sealed = this.#members ? this.#sealFrame(utf8(text), aboutMembers) : seal(this.space.key, utf8(text));
     if (to && !keep) this.hub.sendRoomTo(this.room, to, sealed);
     else this.hub.sendRoom(this.room, sealed, keep);
   }
@@ -1034,6 +1104,9 @@ export class SpaceChat {
       r.dropAdmin(id);
     });
     this.#saySigned('kick', { to: id }, false);
+    // In a members-only space a ban takes their keys away too, where this install may change the list.
+    const st = this.#members;
+    if (st?.members?.has(id) && st.mayManage(this.#me)) this.removeMembers([id]);
   }
 
   /** Lets `id` back in, as an admin only where the owner lifts a ban that left them one. */
@@ -1074,6 +1147,269 @@ export class SpaceChat {
   grantAdmin(id: string): void {
     if (!this.#roster.isOwner(this.hub.keys.id)) throw new Error('not allowed: only the owner names admins');
     this.updateRoster((r) => r.grantAdmin(this.hub.keys, id));
+  }
+
+  // --- members-only spaces (members.ts) ------------------------------------------------------------------------------
+
+  /** Whether the hub said it lets only the list's members into this room (a relay that checks, `PROTOCOL.md`). */
+  get relayChecksMembers(): boolean {
+    return this.#relayChecks;
+  }
+
+  /** The member list believed, in a members-only space; null in any other, or before one has come. */
+  get memberList(): MemberList | null {
+    return this.#members?.list ?? null;
+  }
+
+  /** The members, where the whole list is here; null otherwise. The owner is a member whether listed or not. */
+  get members(): Member[] | null {
+    const ms = this.#members?.members;
+    return ms ? [...ms.values()] : null;
+  }
+
+  /**
+   * What this install holds of a members-only space, to keep between runs and pass back to {@link SpaceChat.open} as
+   * `members`. **It holds the space's keys: keep it as safe as the install's own key.** Null in any other space.
+   */
+  get membersState(): MembersState | null {
+    return this.#members;
+  }
+
+  /** Lets in those whose public keys (66 hex) these are, as one signed update, and sends each an invite. */
+  addMembers(keys: string[]): MemberList {
+    return this.#updateMembers({ add: keys }).list;
+  }
+
+  /** Lets in the one whose public key (66 hex) this is, and sends them an invite. */
+  addMember(key: string): MemberList {
+    return this.addMembers([key]);
+  }
+
+  /** Puts these (ids) out, as one signed update, and starts a new epoch whose key only those left are given. */
+  removeMembers(ids: string[]): MemberList {
+    return this.#updateMembers({ remove: ids }).list;
+  }
+
+  /** Puts `id` out of a members-only space for good: they read nothing said from now on. */
+  removeMember(id: string): MemberList {
+    return this.removeMembers([id]);
+  }
+
+  /** Sets which old epochs whoever joins from now on is given: `'all'`, `'fromJoin'` or `{ lastDays: n }`. */
+  setHistoryPolicy(policy: HistoryPolicy | 'all' | 'fromJoin' | { lastDays: number }): MemberList {
+    return this.#updateMembers({ policy: historyPolicy(policy) }).list;
+  }
+
+  /** Starts a new epoch, its key given to every member (for `lastDays`, done on a schedule: {@link MembersAdmin.tick}). */
+  rotateKeys(): MemberList {
+    return this.#updateMembers({ rotate: true }).list;
+  }
+
+  #mustBeMembersOnly(): MembersState {
+    if (!this.#members) throw new Error('not a members-only space');
+    return this.#members;
+  }
+
+  /** Signs and says the next list, its pages and boxes, tells the hub, and sends newcomers their invites. */
+  #updateMembers(change: { add?: string[]; remove?: string[]; policy?: HistoryPolicy; rotate?: boolean }): MembersUpdate {
+    const st = this.#mustBeMembersOnly();
+    const r = this.#roster;
+    // The owner names the list's admins: the roster's, who are members.
+    const admins = r.isOwner(this.#me) && r.room !== null ? new Map([...r.adminGrants].filter(([id]) => r.canManage(id))) : undefined;
+    const u = planUpdate(st, this.hub.keys, { ...change, admins }, Date.now());
+    if (u.newKey) st.keys.set(u.newKey.e, u.newKey.k);
+    st.setOwn(u.list, u.members);
+    this.#sayList(u.list, u.pages, null);
+    this.#sayBoxes(u.issuer, u.boxes, null);
+    for (const m of u.added) this.#invite(m, u);
+    if (u.newKey) this.#followPushKey();
+    this.#events.emit({ type: 'members', list: u.list });
+    return u;
+  }
+
+  /** Says the list (kept, so whoever joins later has it) and its pages, and gives both to a hub that checks. */
+  #sayList(list: MemberList, pages: Json[], to: string | null): void {
+    const l = JSON.parse(stringify(list.toJson()));
+    this.#say(to ? { t: 'members', to, l } : { t: 'members', l }, to === null, to);
+    for (const p of pages) this.#say({ t: 'mpage', ...(to ? { to } : {}), ...p }, false, to);
+    if (to === null && this.#relayChecks) {
+      this.hub.sendJson({ members: this.room, l });
+      for (const p of pages) this.hub.sendJson({ members: this.room, p });
+    }
+  }
+
+  /** Says boxes, a lot at a time: kept where there are few, so a member who was away has them. */
+  #sayBoxes(issuer: string, boxes: [string, number, string][], to: string | null): void {
+    const lots = Math.ceil(boxes.length / BOXES_AT_ONCE);
+    for (let i = 0; i < lots; i++) {
+      const x = boxes.slice(i * BOXES_AT_ONCE, (i + 1) * BOXES_AT_ONCE);
+      this.#say(to ? { t: 'mkeys', to, k: issuer, x } : { t: 'mkeys', k: issuer, x }, to === null && lots <= 2, to);
+    }
+  }
+
+  /** An invite to `m`'s name on the hub: the space, the list, and their newest boxes; the rest they ask for. */
+  #invite(m: Member, u: MembersUpdate): void {
+    const x = u.boxes.filter(([id]) => id === m.id).sort((a, b) => b[1] - a[1]).slice(0, INVITE_BOXES_MOST).map(([, e, b]) => [e, b]);
+    const json = { t: 'invite', sp: this.space.toInviteJson(), l: JSON.parse(stringify(u.list.toJson())), x };
+    this.hub.sendTo(m.id, sealInvite(this.hub.keys, m.key, json));
+  }
+
+  /**
+   * The invite in a packet the hub handed `keys` from `from` (a `packet` {@link HubEvent}); null where it isn't one, or
+   * doesn't check out: its list signed for its space, by whoever sealed it, who may sign the list.
+   */
+  static readInvite(keys: Keys, from: string, payload: Uint8Array): Invite | null {
+    const o = openInvite(keys, from, payload);
+    if (!o || o.json.t !== 'invite') return null;
+    const space = Space.fromInviteJson(o.json.sp);
+    const list = MemberList.fromJson(o.json.l);
+    if (!space?.membersOnly || !list) return null;
+    const st = new MembersState(space.owner, space.chatRoom);
+    if (!st.takeList(list) || !list.mayManage(from, space.owner)) return null;
+    for (const x of Array.isArray(o.json.x) ? o.json.x : []) {
+      if (!Array.isArray(x)) continue;
+      const e = intIn(x[0], 1, VERSION_MOST);
+      const k = e === null || typeof x[1] !== 'string' ? null : openBox(keys, o.by, space.chatRoom, e, x[1]);
+      if (k) st.keys.set(e!, k);
+    }
+    return { space, from, fromKey: o.by, members: st };
+  }
+
+  /** Calls `fn` with every invite `hub` hands over from now on. Answers the function that stops it. */
+  static onInvite(hub: Hub, fn: (invite: Invite) => void): () => void {
+    return hub.on((e) => {
+      if (e.type !== 'packet') return;
+      const i = SpaceChat.readInvite(hub.keys, e.from, e.payload);
+      if (i) fn(i);
+    });
+  }
+
+  /** `clear` sealed for a members-only room: about the list under the seed's key, anything else under the newest epoch held. */
+  #sealFrame(clear: Uint8Array, aboutMembers: boolean): Uint8Array {
+    if (aboutMembers) return sealFrame(0, this.space.key, clear);
+    const st = this.#members!;
+    const e = st.newestKey;
+    if (e === 0) throw new Error("not allowed: this install holds no key of this members-only space yet");
+    // A list naming a newer epoch has come, its key not yet: what is said now would be read by whoever it removed.
+    if (st.list && e < st.list.epoch) throw new Error("not allowed: this install holds no key of the space's newest epoch yet");
+    return sealFrame(e, st.keys.get(e)!.key, clear);
+  }
+
+  /** Keeps a packet under an epoch whose key hasn't come, and asks for keys. */
+  #stall(from: string, payload: Uint8Array, epoch: number): void {
+    if (epoch > VERSION_MOST) return;
+    this.#stalled.push({ from, payload });
+    if (this.#stalled.length > STALLED_MOST) this.#stalled.shift();
+    this.#askKeys(false);
+  }
+
+  /** Asks for what is missing: the whole list, and the keys of epochs not held. */
+  #askMembers(): void {
+    const st = this.#members!;
+    if (!st.members) this.#askList(false);
+    if (!st.list || st.newestKey < st.list.epoch) this.#askKeys(false);
+  }
+
+  #askKeys(now: boolean): void {
+    const t = performance.now();
+    if (!now && t - this.#askedAt.keys < ASK_AGAIN_MS) return;
+    this.#askedAt.keys = t;
+    try {
+      this.#say({ t: 'mkeys?', h: [...this.#members!.keys.keys()].sort((a, b) => a - b) }, false, null);
+    } catch {
+      // closed
+    }
+  }
+
+  #askList(now: boolean): void {
+    const t = performance.now();
+    if (!now && t - this.#askedAt.list < ASK_AGAIN_MS) return;
+    this.#askedAt.list = t;
+    try {
+      this.#say({ t: 'members?' }, false, null);
+    } catch {
+      // closed
+    }
+  }
+
+  #removedFromList(): void {
+    // Put out: no more pushes of the space to this device.
+    if (this.hub.info?.push) {
+      try {
+        this.hub.sendJson(unregFrame(this.pushKeys.scope));
+      } catch {
+        // closed
+      }
+    }
+    this.#events.emit({ type: 'removed', banned: this.#roster.banned.has(this.#me) });
+    this.close();
+  }
+
+  /** Whether the list held says this install is out: named in its `out`, or not among its members. */
+  #outOfList(): boolean {
+    const st = this.#members!;
+    if (!st.list || st.admits(this.#me) === true) return false;
+    return st.list.out.includes(this.#me) || st.admits(this.#me) === false;
+  }
+
+  /** Reads what is said about the list (under the seed's key). */
+  #readMembers(m: Json, from: string): void {
+    const st = this.#members!;
+    switch (m.t) {
+      case 'members': {
+        const l = MemberList.fromJson(m.l);
+        if (!l || !st.takeList(l)) break;
+        this.#events.emit({ type: 'members', list: l });
+        if (this.#outOfList()) return this.#removedFromList();
+        this.#askMembers();
+        break;
+      }
+      case 'mpage':
+        if (st.takePage(m) && this.#outOfList()) this.#removedFromList();
+        break;
+      case 'mkeys': {
+        if (!isHex(m.k, 66) || !Array.isArray(m.x)) break;
+        const issuer = m.k;
+        if (!st.mayManage(idOf(fromHex(issuer)))) break;
+        const first = st.newestKey === 0;
+        let took = false;
+        for (const x of m.x.slice(0, BOXES_AT_ONCE)) {
+          if (!Array.isArray(x) || x[0] !== this.#me) continue;
+          const e = intIn(x[1], 1, VERSION_MOST);
+          if (e === null || st.keys.has(e) || typeof x[2] !== 'string') continue;
+          const k = openBox(this.hub.keys, issuer, this.room, e, x[2]);
+          if (k) {
+            st.keys.set(e, k);
+            took = true;
+          }
+        }
+        if (took) this.#tookKeys(first);
+        break;
+      }
+      case 'mkeys?': {
+        const owner = this.#roster.isOwner(from) ? { key: this.space.owner, id: from, joinEpoch: 1, joinedAt: 0 } : undefined;
+        const who = owner ?? st.members?.get(from);
+        if (!who || !st.mayManage(this.#me) || !this.#mayAnswer(from, this.#answeredMembers)) break;
+        const have = new Set(Array.isArray(m.h) ? m.h.filter((e): e is number => intIn(e, 1, VERSION_MOST) !== null) : []);
+        this.#sayBoxes(this.hub.keys.publicHex, boxesOwed(st, this.hub.keys, who, have), from);
+        break;
+      }
+      case 'members?':
+        if (st.list && st.members && st.mayManage(this.#me) && st.admits(from) && this.#mayAnswer(from, this.#answeredMembers))
+          this.#sayList(st.list, st.list.pages(st.members.values()), from);
+        break;
+    }
+  }
+
+  /** New keys: what waited for them is read now, and where these are the first, hello and catching up are said. */
+  #tookKeys(first: boolean): void {
+    this.#followPushKey();
+    const lot = this.#stalled;
+    this.#stalled = [];
+    for (const p of lot) this.#heard(p.from, p.payload);
+    if (!first) return;
+    this.#greet(null, true);
+    this.#askSync();
   }
 
   /** Puts `id` out now; they can come back. */
@@ -1144,23 +1480,45 @@ export class SpaceChat {
     return lowest === null || this.#me <= lowest;
   }
 
+  /**
+   * From when `asker` is handed what was said: in a members-only space, the start of the first epoch the history policy
+   * owes them of those held here (a history goes under the newest epoch's key, so it must not reach back further); never
+   * where they aren't a member or the list isn't all here. 0 in any other space.
+   */
+  #historyFrom(asker: string): number {
+    const st = this.#members;
+    if (!st) return 0;
+    const isOwner = this.#roster.isOwner(asker);
+    const who = isOwner ? { joinEpoch: 1, joinedAt: 0 } : st.members?.get(asker);
+    if (!who || !st.list) return Infinity;
+    const owed = owedEpochs(st.list.policy, who, st.epochs(), isOwner || st.list.mayManage(asker, st.owner));
+    return owed.length ? st.keys.get(owed[0]!)!.at : Infinity;
+  }
+
   /** Whether `asker`'s catching up may be answered now: {@link ANSWERS_MOST} times in {@link ANSWERS_IN}. */
-  #mayAnswer(asker: string): boolean {
+  #mayAnswer(asker: string, answered = this.#answered): boolean {
     const now = performance.now();
     const lately = (t: number) => now - t < ANSWERS_IN;
-    if (!this.#answered.has(asker) && this.#answered.size >= PRESENT_MOST) {
-      for (const [id, times] of this.#answered) if (!times.some(lately)) this.#answered.delete(id);
-      if (this.#answered.size >= PRESENT_MOST) return false;
+    if (!answered.has(asker) && answered.size >= PRESENT_MOST) {
+      for (const [id, times] of answered) if (!times.some(lately)) answered.delete(id);
+      if (answered.size >= PRESENT_MOST) return false;
     }
-    const times = (this.#answered.get(asker) ?? []).filter(lately);
+    const times = (answered.get(asker) ?? []).filter(lately);
     const may = times.length < ANSWERS_MOST;
     if (may) times.push(now);
-    this.#answered.set(asker, times);
+    answered.set(asker, times);
     return may;
   }
 
   #heard(from: string, payload: Uint8Array): void {
-    const sealed = openSealed(this.space.key, payload);
+    let epoch = -1;
+    let sealed: Uint8Array | null;
+    if (this.#members) {
+      epoch = frameEpoch(payload) ?? -1;
+      const key = epoch === 0 ? this.space.key : this.#members.keys.get(epoch)?.key;
+      if (epoch > 0 && !key) return this.#stall(from, payload, epoch);
+      sealed = key ? openFrame(key, payload) : null;
+    } else sealed = openSealed(this.space.key, payload);
     if (!sealed) return;
     let clear: string;
     try {
@@ -1173,6 +1531,12 @@ export class SpaceChat {
     if (!m) return;
     if (typeof m.to === 'string' && m.to !== this.#me) return;
     if (this.#roster.banned.has(from)) return;
+    if (this.#members) {
+      // Under the seed's key, only what is about the list; under an epoch's, nothing about it, and nothing from anyone off it.
+      const about = MEMBER_KINDS.has(m.t as string);
+      if (epoch === 0) return about ? this.#readMembers(m, from) : undefined;
+      if (about || this.#members.admits(from) === false) return;
+    }
     this.#read(m, clear, from);
   }
 
@@ -1337,8 +1701,10 @@ export class SpaceChat {
       const fromAt = timeOf(m.from) ?? 0;
       // What the automod held is handed on with the rest: the asker's own automod decides.
       const known = [...this.#messages, ...[...this.#held.values()].map((h) => h.message)].sort(order);
+      // In a members-only space, only what was said in the epochs the asker is owed.
+      const cutoff = this.#historyFrom(from);
       const all = known.filter((x) =>
-        have === null ? x.at > since : (x.at >= fromAt || x.at > since) && !have.has(first(x.id, 12)),
+        x.at >= cutoff && (have === null ? x.at > since : (x.at >= fromAt || x.at > since) && !have.has(first(x.id, 12))),
       );
       const handed = all.slice(Math.max(0, all.length - ANSWER_MOST));
       const missed = handed.flatMap(stored);

@@ -7,6 +7,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'crypto.dart';
+import 'members.dart' show membersBase, membersRoom;
 
 /// What a space is for.
 enum SpaceKind {
@@ -48,9 +49,40 @@ final _link =
 /// A space.
 class Space {
   /// A space from its parts. [seed] is 64 lowercase hex digits.
-  Space({required this.seed, required this.name, this.owner = '', this.kind = SpaceKind.voice, this.relay}) {
+  Space(
+      {required this.seed,
+      required this.name,
+      this.owner = '',
+      this.kind = SpaceKind.voice,
+      this.relay,
+      this.membersOnly = false}) {
     if (!RegExp(r'^[0-9a-f]{64}$').hasMatch(seed)) throw ArgumentError('a seed is 64 lowercase hex digits');
+    if (membersOnly && !RegExp(r'^0[23][0-9a-f]{64}$').hasMatch(owner)) {
+      throw ArgumentError('a members-only space has an owner');
+    }
   }
+
+  /// A new members-only texting space owned by [owner]: no link opens it; its owner (or an admin) lets people in by
+  /// their public key ([SpaceChat.addMembers]).
+  factory Space.createMembersOnly(String name, Keys owner) =>
+      Space(seed: toHex(randomBytes(32)), name: name, owner: owner.publicHex, kind: SpaceKind.text, membersOnly: true);
+
+  /// The space an invite says (`{s, n, o, kd, rl?, mo}`); null where it isn't one.
+  static Space? fromInviteJson(Object? j) {
+    if (j is! Map<String, Object?>) return null;
+    final (s, n, o, kd, rl) = (j['s'], j['n'], j['o'], j['kd'], j['rl']);
+    if (s is! String || n is! String || o is! String || kd is! String || (rl != null && rl is! String)) return null;
+    try {
+      return Space(
+          seed: s, name: n, owner: o, kind: SpaceKind.of(kd), relay: rl as String?, membersOnly: j['mo'] == true);
+    } on ArgumentError {
+      return null;
+    }
+  }
+
+  /// What an invite says of the space: `{s, n, o, kd, rl?, mo}`.
+  Map<String, Object?> toInviteJson() =>
+      {'s': seed, 'n': name, 'o': owner, 'kd': kind.name, if (relay != null) 'rl': relay, 'mo': membersOnly};
 
   /// A new space called [name], owned by [owner] where one is given (a platform's key, say: its owner decides who may
   /// write, moderate and ban). A texting space, as a platform's chat is.
@@ -98,11 +130,17 @@ class Space {
   /// The relay it lives on, where its link names one (`…@relay.example.com`); null for Uplink's own.
   final String? relay;
 
+  /// Whether only those on its signed member list may read it (`members.dart`): it has no link, people are let in by
+  /// their public key, and what is said is sealed with keys that change when anyone is removed.
+  final bool membersOnly;
+
   /// The same space with another kind.
-  Space withKind(SpaceKind kind) => Space(seed: seed, name: name, owner: owner, kind: kind, relay: relay);
+  Space withKind(SpaceKind kind) =>
+      Space(seed: seed, name: name, owner: owner, kind: kind, relay: relay, membersOnly: membersOnly);
 
   /// The same space on another relay (its host, as a link names it).
-  Space onRelay(String host) => Space(seed: seed, name: name, owner: owner, kind: kind, relay: host.toLowerCase());
+  Space onRelay(String host) =>
+      Space(seed: seed, name: name, owner: owner, kind: kind, relay: host.toLowerCase(), membersOnly: membersOnly);
 
   String _hexOf(String label, [int first = 32]) => toHex(derive(fromHex(seed), label).sublist(0, first));
 
@@ -115,8 +153,12 @@ class Space {
   /// The key everything said in the space is sealed with (32 bytes).
   Uint8List get key => derive(fromHex(seed), 'voice key');
 
-  /// The space's chat room: a room of its own beside the call's, which anyone looking at the space is in.
-  String get chatRoom => _hexOf('hangout room', 16);
+  /// The space's chat room: a room of its own beside the call's, which anyone looking at the space is in. In a
+  /// members-only space it is bound to the owner ([membersRoom]), so nobody else can open it first on the hub.
+  String get chatRoom => membersOnly ? membersRoom(membersBase(seed), owner) : _hexOf('hangout room', 16);
+
+  /// What a members-only room is made from, which the hub is told on joining it (`mo`); null in any other space.
+  Map<String, Object?>? get membersJoin => membersOnly ? {'base': membersBase(seed), 'owner': owner} : null;
 
   /// The chat room's token.
   String get chatToken => _hexOf('hangout token');
@@ -133,7 +175,10 @@ class Space {
 
   /// A link anyone can open to join: in a browser at satellite.im/join, or in the app. The seed is after the `#`,
   /// which a browser never sends to a server.
+  ///
+  /// A members-only space has none: its owner lets people in by their public key. Throws [StateError] for one.
   String get link {
+    if (membersOnly) throw StateError('a members-only space has no link: its owner lets people in by their public key');
     final out = StringBuffer('$site/join/#$seed.${base64UrlNoPad(utf8.encode(name))}');
     if (owner.isNotEmpty) out.write('.$owner');
     if (kind != SpaceKind.voice) out.write('.${kind.name}');
@@ -163,10 +208,11 @@ class Space {
       other.name == name &&
       other.owner == owner &&
       other.kind == kind &&
-      other.relay == relay;
+      other.relay == relay &&
+      other.membersOnly == membersOnly;
 
   @override
-  int get hashCode => Object.hash(seed, name, owner, kind, relay);
+  int get hashCode => Object.hash(seed, name, owner, kind, relay, membersOnly);
 
   @override
   String toString() => 'Space($name, ${kind.name})';

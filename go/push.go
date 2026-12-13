@@ -438,7 +438,48 @@ func UnregisterAllPush(ctx context.Context, hub *Hub) error {
 // pushKey is the key this space's pushes are named and sealed with ([PushKeysOf]): the space's key. A space whose
 // members' key turns when someone is put out (members-only spaces) names that one here, so the removed are left
 // registered where nobody hints any more.
-func (c *SpaceChat) pushKey() []byte { return c.space.Key() }
+//
+// In a members-only space, the newest epoch's key held: a removed member is never given the next, so the hints said
+// after are named and sealed where they are not.
+func (c *SpaceChat) pushKey() []byte {
+	if c.mo != nil {
+		c.mo.mu.Lock()
+		k, ok := c.mo.st.Keys[c.mo.st.NewestKey()]
+		c.mo.mu.Unlock()
+		if ok {
+			return k.Key
+		}
+	}
+	return c.space.Key()
+}
+
+// pushRegistered is this device's push registration and the scope it was made in, to make again when a members-only
+// space's key turns.
+type pushRegistered struct {
+	reg   PushRegistration
+	scope string
+}
+
+// followPushKey registers this device in the new scope, and takes it out of the old, where a members-only space's key
+// turned since it registered for the space's pushes.
+func (c *SpaceChat) followPushKey() {
+	if c.hub == nil || !c.hub.Info().Push {
+		return
+	}
+	p := c.PushKeys()
+	c.pushMu.Lock()
+	defer c.pushMu.Unlock()
+	if c.pushReg == nil || c.pushReg.scope == p.Scope {
+		return
+	}
+	f, err := RegFrame(p, c.pushReg.reg, c.me)
+	if err != nil {
+		return
+	}
+	_ = c.hub.SendJSON(UnregFrame(c.pushReg.scope))
+	_ = c.hub.SendJSON(f)
+	c.pushReg.scope = p.Scope
+}
 
 // PushKeys answers what this space's pushes are named and sealed with: for opening a pushed hint ([OpenHint]).
 func (c *SpaceChat) PushKeys() PushKeys { return PushKeysOf(c.pushKey()) }
@@ -446,16 +487,26 @@ func (c *SpaceChat) PushKeys() PushKeys { return PushKeysOf(c.pushKey()) }
 // RegisterPush registers this device for the space's pushes, and waits for the relay to take it. [ErrRefused] where the
 // relay sends no pushes or refuses. Register again whenever the token changes.
 func (c *SpaceChat) RegisterPush(ctx context.Context, reg PushRegistration) error {
-	f, err := RegFrame(c.PushKeys(), reg, c.me)
+	p := c.PushKeys()
+	f, err := RegFrame(p, reg, c.me)
 	if err != nil {
 		return err
 	}
-	return AskRelay(ctx, c.hub, f)
+	if err := AskRelay(ctx, c.hub, f); err != nil {
+		return err
+	}
+	c.pushMu.Lock()
+	c.pushReg = &pushRegistered{reg, p.Scope}
+	c.pushMu.Unlock()
+	return nil
 }
 
 // UnregisterPush takes this device off the space's pushes. [UnregisterAllPush] takes it off every space's, for
 // signing out.
 func (c *SpaceChat) UnregisterPush(ctx context.Context) error {
+	c.pushMu.Lock()
+	c.pushReg = nil
+	c.pushMu.Unlock()
 	return AskRelay(ctx, c.hub, UnregFrame(c.PushKeys().Scope))
 }
 

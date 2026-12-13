@@ -234,6 +234,98 @@ isn't ASCII is best given in its `xn--` form, since the libraries differ in turn
 its names by their letters. The hub's number is at least 16 bytes.
 - `ws://` is taken only for a host on this machine (`localhost`, `*.localhost`, `127.0.0.0/8`, `::1`), unless asked.
 
+## Members-only spaces
+
+A space whose `membersOnly` is set (`mo: true` in an invite) is read only by those on its signed member list, held by
+`vectors/members.json`. Every other space, global chat among them, is as above, byte for byte.
+
+- **The space.** It has an owner (a key) and no link. Its chat room is bound to the owner:
+  `sha256("ghost-members|" ‖ base ‖ owner)`, its first 16 bytes, where `base` is the first 16 bytes of
+  `derive(seed, "hangout room")` (an open space's chat room). Its chat token is an open space's. A join to it carries
+  `"mo": {"base": <32 hex>, "owner": <66 hex>}`.
+- **Frames.** Every packet in the room is the epoch (4 bytes, big-endian) and then the packet sealed as any other.
+  Epoch 0 is sealed with the space's key (`derive(seed, "voice key")`) and carries only `members`, `mpage`, `mkeys`,
+  `mkeys?` and `members?`; none of those is read under any other epoch, nor anything else under epoch 0. Every other
+  epoch has a random 32-byte key. A frame shorter than 4 + 12 + 16 bytes is not read.
+- **The list** (`{"t": "members", "l": …}`, kept) is an object of exactly these fields, signed over
+  `ghost-hangout members v1|` and its JSON without `s`, in this order:
+
+  | field | |
+  |---|---|
+  | `rm` | the chat room (32 hex) |
+  | `v` | its version: 1 … 2^53 − 1 |
+  | `ke`, `ka` | the current epoch (1 … 2^31 − 1) and when it began (ms) |
+  | `h`, `hd` | the history policy: `"all"`, `"fromJoin"`, or `"lastDays"` with `hd` 1 … 36,500 days (and only then) |
+  | `n`, `d` | how many members (0 … 20,000), and the SHA-256 (64 hex) of the JSON of all their entries `[key, joinEpoch, joinedAt]`, sorted by key |
+  | `out` | the ids this update removed: 1,000 at most, ascending, each once |
+  | `a` | who besides the owner may sign the list: id → the owner's form-2 grant (`ghost-hangout admin v2|<owner hex>|<room>|<id>`), keys sorted |
+  | `by`, `k`, `s` | the signer's id, key, and signature (128 hex) |
+
+  A list is **believed** in its space where `rm` is the room, `by` is the id of `k`, `s` is `k`'s, every grant in `a`
+  is the owner's, and its signer is the owner or in `a`. It **replaces** the one held where it is believed and, with
+  one held, its `v` is greater and its `ke` no less; and where not the owner's, its signer is in the held list's `a`,
+  its `a` is the same, and its `v` is 2^31 − 1 at most. A member's entry has `joinEpoch` 1 … 2^31 − 1 and `joinedAt` a
+  time.
+- **Pages.** `{"t": "mpage", "v", "d", "p", "m"}`: page `p` of the list whose version and digest these are, its `m` 400
+  entries at most, in order. The members are known once every page of a list is here, each entry whole, keys strictly
+  ascending, `n` of them, their digest `d`.
+- **Boxes.** An epoch's key goes to one member as a box: 40 bytes (the key, then its start in ms as 8 bytes
+  big-endian) sealed under `derive(conversationKey(issuer, member), "members key|<room>|<epoch>")`, 136 hex.
+  `{"t": "mkeys", "k": <issuer's key>, "x": [[id, epoch, box], …]}` carries 200 at most; a reader takes those to it
+  whose issuer may sign the list it holds.
+- **Asking.** `{"t": "mkeys?", "h": [epochs held]}` and `{"t": "members?"}` are answered, to the asker alone, by one who
+  may sign the list: the boxes the policy owes a member (or the owner) besides those held; the list and its pages to a
+  member. Each at most 3 times in 30 seconds an asker. A reader keeps up to 1,000 frames of an epoch whose key it
+  hasn't got, and asks at most every 10 seconds.
+- **Updates.** Removing anyone, any rotation, the first list, and adding anyone where the policy is `fromJoin`, start a
+  new epoch; its key goes to everyone on the list and to the owner. Whoever is added joins in the current epoch, at the
+  update's time, and is given the epochs the policy owes them. Only the owner sets `a` (its admins on the roster who may
+  manage, who are members).
+- **Owed epochs.** Of the epochs held, in order, each ending where the next begins (the newest never): all of them to
+  the owner and to whoever may sign the list; otherwise those from `joinEpoch` on, every one under `all`, and under
+  `lastDays` also those that ended after `joinedAt − hd` days.
+- **Invites.** A member is let in by key. The invite goes to their name (`Kind.TO_PEER`): the inviter's key (33
+  bytes), then sealed under `derive(conversationKey(inviter, member), "members invite")`:
+  `{"t": "invite", "sp": {"s", "n", "o", "kd", "rl"?, "mo": true}, "l": <the list>, "x": [[epoch, box], …]}`, its
+  newest 200 boxes. Read where its sender is the inviter's id, the list is believed in the space, and the inviter may
+  sign it.
+- **Reading.** Under an epoch, a packet from one the full list doesn't hold (the owner aside) is not read. A reader is
+  **removed** (it emits `removed` and leaves) where a list it believes names it in `out` or, once all its pages are
+  here, doesn't hold it, or where the hub says it is out (below).
+- **Saying.** Under the newest epoch held; nothing while the list held names an epoch whose key hasn't come, since it
+  would be read by whoever that list removed.
+- **History.** `sync?` is answered in a members-only space only with what was said from the start of the first epoch
+  the asker is owed (as above, of those the answerer holds); to one who isn't on the list, with none.
+
+What this doesn't do: whoever was removed keeps what they could read before, and so does the hub where it keeps
+packets; nothing stops a member from handing on a key or the words. Whoever holds the seed reads the list (keys, and
+when each joined) and can say packets under epoch 0, which nobody believes unless signed or sealed as above. Under
+`lastDays`, the window is as fine as the epochs are short: a backend rotates daily (`tick`).
+
+## Members-only spaces: the hub
+
+What the relay (`UplinkMessenger/uplink-relay`) must do so a removed member can't stay in the room. Every rule it
+needs is a pure function in each library (`membersRoom`, `MemberList.fromJson`, `replaces`, `membersFrom`, `admits`).
+Until a relay does this, the space still holds: a removed member opens nothing sealed after their removal, but can
+stay in the room, read the list, and say packets nobody takes.
+
+1. **The room.** A join carrying `mo` is refused (`"err": "not that room"`) unless the room is
+   `membersRoom(mo.base, mo.owner)` and `mo.owner` is a key. The room is then members-only, owned by `mo.owner`, for
+   good: every later join to it is checked, with `mo` or without. The hub keeps what it holds of the room (owner, list,
+   members) as long as it keeps its packets.
+2. **The list.** `{"members": <room>, "l": <list>}` from a connection in the room is taken where it replaces the list
+   held, by the rules above, as pending; `{"members": <room>, "p": <page>}` adds a page to it. Once every page is here
+   and they check out (`membersFrom`), it is the list held. A list of no members needs no page.
+3. **Admission.** A join to the room is admitted only from the owner, or from one the held list holds; before any list,
+   only from the owner. Otherwise: `"ok": false, "err": "not a member"`, for a fresh key as for a returning one.
+4. **Putting out.** When a list is taken, every connection in the room that it doesn't admit is put out of the room
+   and told so: `{"room": <room>, "out": "members"}`. No packet into the room (kept, to all, or to one) is taken from
+   anyone it doesn't admit.
+5. **Saying so.** The answer to an admitted members-only join has `"mo": true`. A client tells the hub of each list it
+   says, and its pages, only where it was told that.
+
+What the hub still can't do: read anything. It checks who is let in, never what is said.
+
 ## Push
 
 A phone that isn't in the chat can be woken when a leader posts or when somebody answers it, without the relay, Apple or
@@ -243,8 +335,9 @@ open the chat.
 
 ### Keys
 
-Everything comes from one key `K`, the space's key (members-only spaces name their members' key instead, so that the
-names move when it turns):
+Everything comes from one key `K`: the space's key, or in a members-only space the newest epoch's key the device holds,
+so that the names move when it turns. There a device registered for pushes, on taking a newer epoch's key (or making
+one), says `unreg` for the old scope and `reg` for the new; a device told it is removed says `unreg`:
 
 - the **scope** `derive(K, "push scope")`, its first 16 bytes as hex: what the relay files registrations and hints under;
 - its **token** `derive(K, "push token")` as hex: whoever registers or hints in a scope shows it, as with a room's;
@@ -330,8 +423,9 @@ signs out (every scope) and when it is put out of a space; a library does the la
   answered among a dozen or more; **in a small space a bucket is often one person, and the relay can tell who was
   answered.** A bucket is a keyed hash under the space's key, so it says nothing of the same person in another space.
 - APNs and FCM see that a device was woken, when, and a sealed blob of a fixed size.
-- A member put out of a space keeps `K` until the key turns (members-only spaces). Until then, unless they unregistered,
-  they keep being woken and can open the hints: ids, names and times, never words. Where members-only spaces turn the
-  key, the scope moves with it and the removed device's registration is left where nobody hints.
+- A member put out of an open space keeps `K`: unless they unregistered, they keep being woken and can open the hints
+  (ids, names and times, never words). In a members-only space removal turns the key, so the scope moves with it: the
+  removed device unregisters, and if it doesn't, its registration is left where nobody hints and it can open none of
+  the hints said after. Nor can they register in the new scope: its token comes from a key they are never given.
 - A member can send hints that claim anything. A device believes a leader's post only of a leader by its own roster, a
   reply only where it is named, and opens the chat to see the message; the relay's limits bound the noise.

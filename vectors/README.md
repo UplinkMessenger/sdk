@@ -19,6 +19,12 @@ Its `signed` part is signed packets to refuse, `role_reads` roles with whether t
 rosters with which takes another's place (an admin who was removed or banned and signs on doesn't come back, nor does
 another admin bring them back).
 
+`members.json` holds members-only spaces ([PROTOCOL.md](../PROTOCOL.md), "Members-only spaces"): the room bound to its
+owner, a member list's entries, digest, signed bytes and signature, a key box and the key it is sealed with, a frame, an
+invite's key, the epochs each history policy owes, which list takes another's place (`order`), and what is read as a
+list (`reads`). Written by the TypeScript library: `node scripts/members-vectors.ts > ../vectors/members.json` in `js/`.
+Every language's library has a test that reads it.
+
 `push.json` holds what every library's pushes must do (`PROTOCOL.md`, "Push"): the push keys and reply buckets made
 from a space's key, hints each library seals byte for byte (signatures are deterministic) and the frames that carry
 them, which hints open, which a device shows by the roster it holds, and the frames that register a device. Written by

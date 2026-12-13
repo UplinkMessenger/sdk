@@ -55,6 +55,58 @@ type Space struct {
 	Kind SpaceKind
 	// Relay is the relay it lives on, where its link names one ("…@relay.example.com"); empty for Uplink's own.
 	Relay string
+	// MembersOnly says only those on its signed member list may read it (members.go): it has no link, people are let in
+	// by their public key, and what is said is sealed with keys that change when anyone is removed. It needs an owner.
+	MembersOnly bool
+}
+
+// CreateMembersOnlySpace makes a new members-only texting space owned by owner: no link opens it; its owner (or an
+// admin) lets people in by their public key ([SpaceChat.AddMembers]).
+func CreateMembersOnlySpace(name string, owner *Keys) Space {
+	return Space{Seed: hex.EncodeToString(RandomBytes(32)), Name: name, Kind: KindText, Owner: owner.PublicHex(), MembersOnly: true}
+}
+
+// InviteJSON answers what an invite says of the space: {s, n, o, kd, rl?, mo}.
+func (s Space) InviteJSON() Obj {
+	kind := s.Kind
+	if kind == "" {
+		kind = KindVoice
+	}
+	j := Obj{{"s", s.Seed}, {"n", s.Name}, {"o", s.Owner}, {"kd", string(kind)}}
+	if s.Relay != "" {
+		j = append(j, Field{"rl", s.Relay})
+	}
+	return append(j, Field{"mo", s.MembersOnly})
+}
+
+// SpaceFromInviteJSON answers the space an invite says.
+func SpaceFromInviteJSON(v any) (Space, bool) {
+	o, ok := v.(Obj)
+	if !ok {
+		return Space{}, false
+	}
+	seed, ok1 := o.Str("s")
+	name, ok2 := o.Str("n")
+	owner, ok3 := o.Str("o")
+	kind, ok4 := o.Str("kd")
+	relay, okR := o.Str("rl")
+	if !ok1 || !ok2 || !ok3 || !ok4 || (o.Has("rl") && !okR) || !isHex(seed, 64) {
+		return Space{}, false
+	}
+	s := Space{Seed: seed, Name: name, Owner: owner, Kind: SpaceKindOf(kind), Relay: relay, MembersOnly: o.Get("mo") == true}
+	if s.MembersOnly && !isPublicKey(owner) {
+		return Space{}, false
+	}
+	return s, true
+}
+
+// MembersJoin answers what a members-only room is made from, which the hub is told on joining it (mo); nil in any
+// other space.
+func (s Space) MembersJoin() Obj {
+	if !s.MembersOnly {
+		return nil
+	}
+	return Obj{{"base", MembersBase(s.Seed)}, {"owner", s.Owner}}
 }
 
 // CreateSpace makes a new texting space called name, owned by owner where one is given (a platform's key, say: its
@@ -92,7 +144,13 @@ func (s Space) Token() string { return s.hexOf("voice token", 32) }
 func (s Space) Key() []byte { return Derive(s.seedBytes(), "voice key") }
 
 // ChatRoom answers the space's chat room: a room of its own beside the call's, which anyone looking at the space is in.
-func (s Space) ChatRoom() string { return s.hexOf("hangout room", 16) }
+// In a members-only space it is bound to the owner ([MembersRoom]), so nobody else can open it first on the hub.
+func (s Space) ChatRoom() string {
+	if s.MembersOnly {
+		return MembersRoom(MembersBase(s.Seed), s.Owner)
+	}
+	return s.hexOf("hangout room", 16)
+}
 
 // ChatToken answers the chat room's token.
 func (s Space) ChatToken() string { return s.hexOf("hangout token", 32) }
@@ -107,8 +165,11 @@ func (s Space) OwnerID() string {
 }
 
 // Link answers a link anyone can open to join: in a browser at satellite.im/join, or in the app. The seed is after the
-// "#", which a browser never sends to a server.
+// "#", which a browser never sends to a server. A members-only space has none: "".
 func (s Space) Link() string {
+	if s.MembersOnly {
+		return ""
+	}
 	out := Site + "/join/#" + s.Seed + "." + base64.RawURLEncoding.EncodeToString([]byte(s.Name))
 	if s.Owner != "" {
 		out += "." + s.Owner

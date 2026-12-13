@@ -17,6 +17,7 @@ fn main() {
         owner: a.public_hex(),
         kind: SpaceKind::Text,
         relay: None,
+        members_only: false,
     };
     let ro = space.read_only_room().unwrap();
     let nonce = [9u8; 12];

@@ -314,6 +314,15 @@ export class Hub {
    * read-only room's `ro` ({@link ReadOnlyRoom.joinJson}). Answers the names of the others in it.
    */
   async join(room: string, token: string, readOnly?: Record<string, unknown> | null, ms = 15_000): Promise<string[]> {
+    const a = await this.joinRoom(room, token, readOnly ? { ro: readOnly } : {}, ms);
+    return Array.isArray(a.members) ? a.members.filter((m): m is string => typeof m === 'string') : [];
+  }
+
+  /**
+   * Joins `room` with `token` and `fields` beside them in the join (`ro`, `mo`), and answers the hub's whole answer.
+   * Throws where the hub refuses.
+   */
+  async joinRoom(room: string, token: string, fields: Record<string, unknown> = {}, ms = 15_000): Promise<Record<string, unknown>> {
     const answer = new Promise<Record<string, unknown>>((resolve, reject) => {
       const timer = setTimeout(() => {
         this.#joins.delete(room);
@@ -324,12 +333,10 @@ export class Hub {
         resolve(v);
       });
     });
-    const j: Record<string, unknown> = { join: room, token };
-    if (readOnly) j.ro = readOnly;
-    this.sendJson(j);
+    this.sendJson({ join: room, token, ...fields });
     const a = await answer;
     if (a.ok !== true) throw new Error(`the relay refused: ${typeof a.err === 'string' ? a.err : 'join'}`);
-    return Array.isArray(a.members) ? a.members.filter((m): m is string => typeof m === 'string') : [];
+    return a;
   }
 
   /** Leaves `room`. */

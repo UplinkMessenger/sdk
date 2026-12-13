@@ -475,6 +475,8 @@ type (
 	ReleasedEvent struct{ ID, By string }
 	// AutomodEvent is the space's automod rules changing.
 	AutomodEvent struct{ Rules AutomodRules }
+	// MembersEvent is a members-only space's member list changing ([SpaceChat.MemberList]).
+	MembersEvent struct{ List *MemberList }
 	// ReactionEvent is someone reacting to message ID with Emoji (On), or taking their reaction back.
 	ReactionEvent struct {
 		ID, From, Emoji string
@@ -510,6 +512,7 @@ func (RemovedEvent) chatEvent()  {}
 func (HeldEvent) chatEvent()     {}
 func (ReleasedEvent) chatEvent() {}
 func (AutomodEvent) chatEvent()  {}
+func (MembersEvent) chatEvent()  {}
 func (ReactionEvent) chatEvent() {}
 func (ClosedEvent) chatEvent()   {}
 
@@ -596,12 +599,20 @@ type SpaceChat struct {
 	// them.
 	approvals     map[string][]*AutomodApproval
 	approvalOrder []string
+	// mo is a members-only space's list and keys (chat_members.go); nil in any other space.
+	mo *chatMembers
+	// This device's push registration, to follow a members-only space's key.
+	pushMu  sync.Mutex
+	pushReg *pushRegistered
 }
 
 // ChatOption is a choice made in opening a chat, such as [WithRoster].
 type ChatOption func(*chatOptions)
 
-type chatOptions struct{ roster *Roster }
+type chatOptions struct {
+	roster  *Roster
+	members *MembersState
+}
 
 // WithRoster starts from a roster held from before (kept from a [RosterEvent], say), believed where it is signed for
 // the space's owner: the hub keeps only a room's newest packets, so a roster said long ago may no longer be among them.
@@ -625,12 +636,23 @@ func OpenChat(ctx context.Context, hub *Hub, space Space, name string, options .
 	}
 	// Listen before joining: the room's kept packets come right after the join's answer.
 	c.off = hub.On(c.hubSaid)
-	if _, err := hub.Join(ctx, c.room, space.ChatToken(), nil); err != nil {
+	if space.MembersOnly {
+		c.mo = newChatMembers(space, room, o.members)
+		a, err := hub.JoinWith(ctx, c.room, space.ChatToken(), Obj{{"mo", space.MembersJoin()}})
+		if err != nil {
+			c.off()
+			return nil, err
+		}
+		c.mo.relayChecks = a.Get("mo") == true
+	} else if _, err := hub.Join(ctx, c.room, space.ChatToken(), nil); err != nil {
 		c.off()
 		return nil, err
 	}
 	c.greet("", true)
 	c.askSync()
+	if c.mo != nil {
+		c.askMembers()
+	}
 	return c, nil
 }
 
@@ -1122,6 +1144,11 @@ func (c *SpaceChat) hubSaid(e HubEvent) {
 	case ClosedEvent:
 		c.off()
 		c.events.emit(e)
+	case TextEvent:
+		// The hub put this install out of a members-only room: it is no longer on the list.
+		if room, _ := e.JSON.Str("room"); c.mo != nil && room == c.room && e.JSON.Get("out") == "members" {
+			c.removedFromList()
+		}
 	}
 }
 
@@ -1247,7 +1274,8 @@ func (c *SpaceChat) heldUnder(id string) bool {
 
 // say seals what and says it in the room: kept for later comers, or to one alone.
 func (c *SpaceChat) say(what Obj, keep bool, to string) error {
-	return c.sayText(string(JSON(what)), keep, to)
+	t, _ := what.Str("t")
+	return c.sayTextAbout(string(JSON(what)), keep, to, memberKinds[t])
 }
 
 // saySigned signs fields as a packet of kind and says it to everyone. Answers the packet's text, to hand on in a history.
@@ -1257,7 +1285,20 @@ func (c *SpaceChat) saySigned(kind string, fields Obj, keep bool) (string, error
 }
 
 func (c *SpaceChat) sayText(text string, keep bool, to string) error {
-	sealed, err := Seal(c.space.Key(), []byte(text))
+	return c.sayTextAbout(text, keep, to, false)
+}
+
+func (c *SpaceChat) sayTextAbout(text string, keep bool, to string, aboutMembers bool) error {
+	if c.hub == nil {
+		return errors.New("uplink: not on a hub")
+	}
+	var sealed []byte
+	var err error
+	if c.mo != nil {
+		sealed, err = c.mo.seal([]byte(text), aboutMembers)
+	} else {
+		sealed, err = Seal(c.space.Key(), []byte(text))
+	}
 	if err != nil {
 		return err
 	}
@@ -1821,8 +1862,15 @@ func (c *SpaceChat) Ban(id string) error {
 	if _, err := c.UpdateRoster(func(r *Roster) { r.Banned[id] = true; r.DropAdmin(id) }); err != nil {
 		return err
 	}
-	_, err := c.saySigned("kick", Obj{{"to", id}}, false)
-	return err
+	if _, err := c.saySigned("kick", Obj{{"to", id}}, false); err != nil {
+		return err
+	}
+	// In a members-only space a ban takes their keys away too, where this install may change the list.
+	if c.mo != nil && c.mo.mayRemove(c.me, id) {
+		_, err := c.RemoveMembers([]string{id})
+		return err
+	}
+	return nil
 }
 
 // Unban lets id back in, as an admin only where the owner lifts a ban that left them one.
@@ -1904,8 +1952,10 @@ func (c *SpaceChat) Close() error {
 	was := c.closed
 	c.closed = true
 	c.mu.Unlock()
-	c.off()
-	if was || c.hub.Closed() {
+	if c.off != nil {
+		c.off()
+	}
+	if was || c.hub == nil || c.hub.Closed() {
 		return nil
 	}
 	return c.hub.Leave(c.room)
@@ -1955,7 +2005,17 @@ type heardOutcome struct {
 }
 
 func (c *SpaceChat) heard(from string, payload []byte) {
-	clear := Open(c.space.Key(), payload)
+	epoch := int64(-1)
+	var clear []byte
+	if c.mo != nil {
+		var stalled bool
+		epoch, clear, stalled = c.mo.open(from, payload)
+		if stalled {
+			c.askKeys(false)
+		}
+	} else {
+		clear = Open(c.space.Key(), payload)
+	}
 	if clear == nil {
 		return
 	}
@@ -1969,6 +2029,20 @@ func (c *SpaceChat) heard(from string, payload []byte) {
 	}
 	if to, ok := m.Str("to"); ok && to != c.me {
 		return
+	}
+	if c.mo != nil {
+		// Under the seed's key, only what is about the list; under an epoch's, nothing about it, and nothing from anyone
+		// off it.
+		t, _ := m.Str("t")
+		if epoch == 0 {
+			if memberKinds[t] {
+				c.readMembers(m, from)
+			}
+			return
+		}
+		if admitted, known := c.mo.admits(from); memberKinds[t] || (known && !admitted) {
+			return
+		}
 	}
 
 	var out heardOutcome
@@ -2199,7 +2273,12 @@ func (c *SpaceChat) answerSync(asker string, m Obj, roster *Roster) []Obj {
 			slices.SortFunc(known, order)
 		}
 		var all []*Message
+		// In a members-only space, only what was said in the epochs the asker is owed.
+		cutoff := c.historyFrom(asker)
 		for _, x := range known {
+			if float64(x.At) < cutoff {
+				continue
+			}
 			if have == nil {
 				if x.At > since {
 					all = append(all, x)

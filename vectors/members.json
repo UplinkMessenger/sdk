@@ -1,0 +1,395 @@
+{
+  "about": "Members-only spaces (PROTOCOL.md): the room bound to its owner, a member list (signed bytes, JSON, signature, digest of its members), a box (one epoch's key sealed to one member), a frame (an epoch's 4 bytes, then sealed), the invite key, which epochs each history policy owes a member, and which lists take the place of which. Written by js/scripts/members-vectors.ts.",
+  "keys": {
+    "owner": "1111111111111111111111111111111111111111111111111111111111111111",
+    "admin": "2222222222222222222222222222222222222222222222222222222222222222",
+    "member": "3333333333333333333333333333333333333333333333333333333333333333",
+    "stranger": "4444444444444444444444444444444444444444444444444444444444444444"
+  },
+  "space": {
+    "seed": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a",
+    "owner": "020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed",
+    "base": "20270fbab9042a933b8d6752db8eb288",
+    "chat_room": "f46c77fa658c2eaac21da453ceb22360",
+    "open_chat_room": "20270fbab9042a933b8d6752db8eb288"
+  },
+  "members": {
+    "entries": [
+      [
+        "0351a7580833898ea1b183cbd7350a4099078c6ef1c1e18e970cd7683035f25e7d",
+        2,
+        1700000100000
+      ],
+      [
+        "03d65a93977caa3d1b081852ff57a79e465f1660577304baead505dd3a48589cf3",
+        1,
+        1700000000000
+      ]
+    ],
+    "json": "[[\"0351a7580833898ea1b183cbd7350a4099078c6ef1c1e18e970cd7683035f25e7d\",2,1700000100000],[\"03d65a93977caa3d1b081852ff57a79e465f1660577304baead505dd3a48589cf3\",1,1700000000000]]",
+    "digest": "841686933cbf135786c6f4d66eb3b90011bb92f00faff4d4d8becdae28fbeb67"
+  },
+  "list": {
+    "grant": "80e7f606626ed350a905fb2a865f3b7a1b690918c840e836e455cd8b22f1138355b71c1ada62b2d3eceedef73ee26a064c5df443236e07451dab33c3f0e7a4ed",
+    "signed": "ghost-hangout members v1|{\"rm\":\"f46c77fa658c2eaac21da453ceb22360\",\"v\":1,\"ke\":2,\"ka\":1700000100000,\"h\":\"lastDays\",\"hd\":30,\"n\":2,\"d\":\"841686933cbf135786c6f4d66eb3b90011bb92f00faff4d4d8becdae28fbeb67\",\"out\":[\"634ffad2253d580a08500e14fd18446d\"],\"a\":{\"52f50667e2ca598ce63152e112e1de9a\":\"80e7f606626ed350a905fb2a865f3b7a1b690918c840e836e455cd8b22f1138355b71c1ada62b2d3eceedef73ee26a064c5df443236e07451dab33c3f0e7a4ed\"},\"by\":\"bc609618bfe80ad8dfcc8e15df6c07c0\",\"k\":\"020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed\"}",
+    "json": "{\"rm\":\"f46c77fa658c2eaac21da453ceb22360\",\"v\":1,\"ke\":2,\"ka\":1700000100000,\"h\":\"lastDays\",\"hd\":30,\"n\":2,\"d\":\"841686933cbf135786c6f4d66eb3b90011bb92f00faff4d4d8becdae28fbeb67\",\"out\":[\"634ffad2253d580a08500e14fd18446d\"],\"a\":{\"52f50667e2ca598ce63152e112e1de9a\":\"80e7f606626ed350a905fb2a865f3b7a1b690918c840e836e455cd8b22f1138355b71c1ada62b2d3eceedef73ee26a064c5df443236e07451dab33c3f0e7a4ed\"},\"by\":\"bc609618bfe80ad8dfcc8e15df6c07c0\",\"k\":\"020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed\",\"s\":\"16ec9d123e4fe377f245b1a2326ec8e6979f65d90b93187cd9e9e617a67c2263434e81f78192635d20a5edebee74785394036a0ed95ed381626ba0995b9c6d30\"}",
+    "sig": "16ec9d123e4fe377f245b1a2326ec8e6979f65d90b93187cd9e9e617a67c2263434e81f78192635d20a5edebee74785394036a0ed95ed381626ba0995b9c6d30"
+  },
+  "box": {
+    "issuer": "owner",
+    "member": "member",
+    "epoch": 2,
+    "key": "7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c",
+    "at": 1700000100000,
+    "nonce": "0102030405060708090a0b0c",
+    "box_key": "c0b2735f9026ac304eeac08f4e2853752e6a44b2133d316fa6c8e5cc4c16507a",
+    "box": "0102030405060708090a0b0c7380eaa259c47fc0cf13e2ca72445b3b6cba4d7f654b4d72f569fa819d3f6221e68f0173d59378391145626d458a9c4d221f3103bbe8ce34"
+  },
+  "frame": {
+    "epoch": 2,
+    "key": "7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c",
+    "nonce": "0102030405060708090a0b0c",
+    "clear": "{\"t\":\"hi\",\"n\":\"Alice\",\"a\":false}",
+    "frame": "000000020102030405060708090a0b0c37414cf02f6d02ca72dbcd3bf1bf050f611e165adb8f78a0febd70287e48f9862ca70b16ebf0c5aeef7fd4bd2f45a092"
+  },
+  "invite_key": "4d96d8e5917b22b455fefdd4637ed07547851470c96bcf1706aa17851f96b9c9",
+  "owed": [
+    {
+      "policy": {
+        "kind": "all"
+      },
+      "manager": false,
+      "member": {
+        "joinEpoch": 4,
+        "joinedAt": 88218000000
+      },
+      "epochs": [
+        {
+          "e": 1,
+          "at": 86400000000
+        },
+        {
+          "e": 2,
+          "at": 87264000000
+        },
+        {
+          "e": 3,
+          "at": 88128000000
+        },
+        {
+          "e": 4,
+          "at": 88214400000
+        }
+      ],
+      "owed": [
+        1,
+        2,
+        3,
+        4
+      ]
+    },
+    {
+      "policy": {
+        "kind": "fromJoin"
+      },
+      "manager": false,
+      "member": {
+        "joinEpoch": 4,
+        "joinedAt": 88218000000
+      },
+      "epochs": [
+        {
+          "e": 1,
+          "at": 86400000000
+        },
+        {
+          "e": 2,
+          "at": 87264000000
+        },
+        {
+          "e": 3,
+          "at": 88128000000
+        },
+        {
+          "e": 4,
+          "at": 88214400000
+        }
+      ],
+      "owed": [
+        4
+      ]
+    },
+    {
+      "policy": {
+        "kind": "lastDays",
+        "days": 1
+      },
+      "manager": false,
+      "member": {
+        "joinEpoch": 4,
+        "joinedAt": 88218000000
+      },
+      "epochs": [
+        {
+          "e": 1,
+          "at": 86400000000
+        },
+        {
+          "e": 2,
+          "at": 87264000000
+        },
+        {
+          "e": 3,
+          "at": 88128000000
+        },
+        {
+          "e": 4,
+          "at": 88214400000
+        }
+      ],
+      "owed": [
+        3,
+        4
+      ]
+    },
+    {
+      "policy": {
+        "kind": "lastDays",
+        "days": 2
+      },
+      "manager": false,
+      "member": {
+        "joinEpoch": 4,
+        "joinedAt": 88218000000
+      },
+      "epochs": [
+        {
+          "e": 1,
+          "at": 86400000000
+        },
+        {
+          "e": 2,
+          "at": 87264000000
+        },
+        {
+          "e": 3,
+          "at": 88128000000
+        },
+        {
+          "e": 4,
+          "at": 88214400000
+        }
+      ],
+      "owed": [
+        2,
+        3,
+        4
+      ]
+    },
+    {
+      "policy": {
+        "kind": "lastDays",
+        "days": 11
+      },
+      "manager": false,
+      "member": {
+        "joinEpoch": 4,
+        "joinedAt": 88218000000
+      },
+      "epochs": [
+        {
+          "e": 1,
+          "at": 86400000000
+        },
+        {
+          "e": 2,
+          "at": 87264000000
+        },
+        {
+          "e": 3,
+          "at": 88128000000
+        },
+        {
+          "e": 4,
+          "at": 88214400000
+        }
+      ],
+      "owed": [
+        2,
+        3,
+        4
+      ]
+    },
+    {
+      "policy": {
+        "kind": "fromJoin"
+      },
+      "manager": true,
+      "member": {
+        "joinEpoch": 4,
+        "joinedAt": 88218000000
+      },
+      "epochs": [
+        {
+          "e": 1,
+          "at": 86400000000
+        },
+        {
+          "e": 2,
+          "at": 87264000000
+        },
+        {
+          "e": 3,
+          "at": 88128000000
+        },
+        {
+          "e": 4,
+          "at": 88214400000
+        }
+      ],
+      "owed": [
+        1,
+        2,
+        3,
+        4
+      ]
+    }
+  ],
+  "order": [
+    {
+      "why": "the owner's first",
+      "list": "{\"rm\":\"f46c77fa658c2eaac21da453ceb22360\",\"v\":1,\"ke\":2,\"ka\":1700000100000,\"h\":\"lastDays\",\"hd\":30,\"n\":2,\"d\":\"841686933cbf135786c6f4d66eb3b90011bb92f00faff4d4d8becdae28fbeb67\",\"out\":[\"634ffad2253d580a08500e14fd18446d\"],\"a\":{\"52f50667e2ca598ce63152e112e1de9a\":\"80e7f606626ed350a905fb2a865f3b7a1b690918c840e836e455cd8b22f1138355b71c1ada62b2d3eceedef73ee26a064c5df443236e07451dab33c3f0e7a4ed\"},\"by\":\"bc609618bfe80ad8dfcc8e15df6c07c0\",\"k\":\"020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed\",\"s\":\"16ec9d123e4fe377f245b1a2326ec8e6979f65d90b93187cd9e9e617a67c2263434e81f78192635d20a5edebee74785394036a0ed95ed381626ba0995b9c6d30\"}",
+      "held": null,
+      "takes": true
+    },
+    {
+      "why": "an admin the list names",
+      "list": "{\"rm\":\"f46c77fa658c2eaac21da453ceb22360\",\"v\":2,\"ke\":2,\"ka\":1700000100000,\"h\":\"all\",\"n\":2,\"d\":\"841686933cbf135786c6f4d66eb3b90011bb92f00faff4d4d8becdae28fbeb67\",\"out\":[],\"a\":{\"52f50667e2ca598ce63152e112e1de9a\":\"80e7f606626ed350a905fb2a865f3b7a1b690918c840e836e455cd8b22f1138355b71c1ada62b2d3eceedef73ee26a064c5df443236e07451dab33c3f0e7a4ed\"},\"by\":\"52f50667e2ca598ce63152e112e1de9a\",\"k\":\"03d65a93977caa3d1b081852ff57a79e465f1660577304baead505dd3a48589cf3\",\"s\":\"c7d3dce2e33331306e9e9fc519dc88577976db3200fa6acfc897a2c2b7fb344e41fd45a8ca4829b46d3f1c6e063c5dbb9bc2a010c301f234cd773579f822ed8d\"}",
+      "held": "{\"rm\":\"f46c77fa658c2eaac21da453ceb22360\",\"v\":1,\"ke\":2,\"ka\":1700000100000,\"h\":\"lastDays\",\"hd\":30,\"n\":2,\"d\":\"841686933cbf135786c6f4d66eb3b90011bb92f00faff4d4d8becdae28fbeb67\",\"out\":[\"634ffad2253d580a08500e14fd18446d\"],\"a\":{\"52f50667e2ca598ce63152e112e1de9a\":\"80e7f606626ed350a905fb2a865f3b7a1b690918c840e836e455cd8b22f1138355b71c1ada62b2d3eceedef73ee26a064c5df443236e07451dab33c3f0e7a4ed\"},\"by\":\"bc609618bfe80ad8dfcc8e15df6c07c0\",\"k\":\"020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed\",\"s\":\"16ec9d123e4fe377f245b1a2326ec8e6979f65d90b93187cd9e9e617a67c2263434e81f78192635d20a5edebee74785394036a0ed95ed381626ba0995b9c6d30\"}",
+      "takes": true
+    },
+    {
+      "why": "never back",
+      "list": "{\"rm\":\"f46c77fa658c2eaac21da453ceb22360\",\"v\":1,\"ke\":2,\"ka\":1700000100000,\"h\":\"lastDays\",\"hd\":30,\"n\":2,\"d\":\"841686933cbf135786c6f4d66eb3b90011bb92f00faff4d4d8becdae28fbeb67\",\"out\":[\"634ffad2253d580a08500e14fd18446d\"],\"a\":{\"52f50667e2ca598ce63152e112e1de9a\":\"80e7f606626ed350a905fb2a865f3b7a1b690918c840e836e455cd8b22f1138355b71c1ada62b2d3eceedef73ee26a064c5df443236e07451dab33c3f0e7a4ed\"},\"by\":\"bc609618bfe80ad8dfcc8e15df6c07c0\",\"k\":\"020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed\",\"s\":\"16ec9d123e4fe377f245b1a2326ec8e6979f65d90b93187cd9e9e617a67c2263434e81f78192635d20a5edebee74785394036a0ed95ed381626ba0995b9c6d30\"}",
+      "held": "{\"rm\":\"f46c77fa658c2eaac21da453ceb22360\",\"v\":2,\"ke\":2,\"ka\":1700000100000,\"h\":\"all\",\"n\":2,\"d\":\"841686933cbf135786c6f4d66eb3b90011bb92f00faff4d4d8becdae28fbeb67\",\"out\":[],\"a\":{\"52f50667e2ca598ce63152e112e1de9a\":\"80e7f606626ed350a905fb2a865f3b7a1b690918c840e836e455cd8b22f1138355b71c1ada62b2d3eceedef73ee26a064c5df443236e07451dab33c3f0e7a4ed\"},\"by\":\"52f50667e2ca598ce63152e112e1de9a\",\"k\":\"03d65a93977caa3d1b081852ff57a79e465f1660577304baead505dd3a48589cf3\",\"s\":\"c7d3dce2e33331306e9e9fc519dc88577976db3200fa6acfc897a2c2b7fb344e41fd45a8ca4829b46d3f1c6e063c5dbb9bc2a010c301f234cd773579f822ed8d\"}",
+      "takes": false
+    },
+    {
+      "why": "an admin changes who may sign",
+      "list": "{\"rm\":\"f46c77fa658c2eaac21da453ceb22360\",\"v\":3,\"ke\":2,\"ka\":1700000100000,\"h\":\"all\",\"n\":2,\"d\":\"841686933cbf135786c6f4d66eb3b90011bb92f00faff4d4d8becdae28fbeb67\",\"out\":[],\"a\":{},\"by\":\"52f50667e2ca598ce63152e112e1de9a\",\"k\":\"03d65a93977caa3d1b081852ff57a79e465f1660577304baead505dd3a48589cf3\",\"s\":\"2ead04050b82c4e4f094955d71da158e8c805b7d29dab7afda90c6e2dee4d7dd39d351fae8181d64bfc3f1191be091b521dfb853695a4828aa9929c722d03f56\"}",
+      "held": "{\"rm\":\"f46c77fa658c2eaac21da453ceb22360\",\"v\":2,\"ke\":2,\"ka\":1700000100000,\"h\":\"all\",\"n\":2,\"d\":\"841686933cbf135786c6f4d66eb3b90011bb92f00faff4d4d8becdae28fbeb67\",\"out\":[],\"a\":{\"52f50667e2ca598ce63152e112e1de9a\":\"80e7f606626ed350a905fb2a865f3b7a1b690918c840e836e455cd8b22f1138355b71c1ada62b2d3eceedef73ee26a064c5df443236e07451dab33c3f0e7a4ed\"},\"by\":\"52f50667e2ca598ce63152e112e1de9a\",\"k\":\"03d65a93977caa3d1b081852ff57a79e465f1660577304baead505dd3a48589cf3\",\"s\":\"c7d3dce2e33331306e9e9fc519dc88577976db3200fa6acfc897a2c2b7fb344e41fd45a8ca4829b46d3f1c6e063c5dbb9bc2a010c301f234cd773579f822ed8d\"}",
+      "takes": false
+    },
+    {
+      "why": "the owner takes an admin away",
+      "list": "{\"rm\":\"f46c77fa658c2eaac21da453ceb22360\",\"v\":3,\"ke\":2,\"ka\":1700000100000,\"h\":\"all\",\"n\":2,\"d\":\"841686933cbf135786c6f4d66eb3b90011bb92f00faff4d4d8becdae28fbeb67\",\"out\":[],\"a\":{},\"by\":\"bc609618bfe80ad8dfcc8e15df6c07c0\",\"k\":\"020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed\",\"s\":\"860d2bef3c4cd639dc94550dc69322e173340a134f58641d3f53a4494ac8ceaf94ba9081d93082a68bbfa49b5266b40262673572d49bbe3086c076e655d26181\"}",
+      "held": "{\"rm\":\"f46c77fa658c2eaac21da453ceb22360\",\"v\":2,\"ke\":2,\"ka\":1700000100000,\"h\":\"all\",\"n\":2,\"d\":\"841686933cbf135786c6f4d66eb3b90011bb92f00faff4d4d8becdae28fbeb67\",\"out\":[],\"a\":{\"52f50667e2ca598ce63152e112e1de9a\":\"80e7f606626ed350a905fb2a865f3b7a1b690918c840e836e455cd8b22f1138355b71c1ada62b2d3eceedef73ee26a064c5df443236e07451dab33c3f0e7a4ed\"},\"by\":\"52f50667e2ca598ce63152e112e1de9a\",\"k\":\"03d65a93977caa3d1b081852ff57a79e465f1660577304baead505dd3a48589cf3\",\"s\":\"c7d3dce2e33331306e9e9fc519dc88577976db3200fa6acfc897a2c2b7fb344e41fd45a8ca4829b46d3f1c6e063c5dbb9bc2a010c301f234cd773579f822ed8d\"}",
+      "takes": true
+    },
+    {
+      "why": "the admin taken away signs on",
+      "list": "{\"rm\":\"f46c77fa658c2eaac21da453ceb22360\",\"v\":4,\"ke\":2,\"ka\":1700000100000,\"h\":\"all\",\"n\":2,\"d\":\"841686933cbf135786c6f4d66eb3b90011bb92f00faff4d4d8becdae28fbeb67\",\"out\":[],\"a\":{},\"by\":\"52f50667e2ca598ce63152e112e1de9a\",\"k\":\"03d65a93977caa3d1b081852ff57a79e465f1660577304baead505dd3a48589cf3\",\"s\":\"addf159696a0c2a9db361d3eef19c9904d40ae66c5f8f986f54c0775504748eecbedd6c6c279cdd637a52eb064ce764773c5c189b3e4949276f5509d30a0e0a2\"}",
+      "held": "{\"rm\":\"f46c77fa658c2eaac21da453ceb22360\",\"v\":3,\"ke\":2,\"ka\":1700000100000,\"h\":\"all\",\"n\":2,\"d\":\"841686933cbf135786c6f4d66eb3b90011bb92f00faff4d4d8becdae28fbeb67\",\"out\":[],\"a\":{},\"by\":\"bc609618bfe80ad8dfcc8e15df6c07c0\",\"k\":\"020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed\",\"s\":\"860d2bef3c4cd639dc94550dc69322e173340a134f58641d3f53a4494ac8ceaf94ba9081d93082a68bbfa49b5266b40262673572d49bbe3086c076e655d26181\"}",
+      "takes": false
+    },
+    {
+      "why": "a lower version",
+      "list": "{\"rm\":\"f46c77fa658c2eaac21da453ceb22360\",\"v\":2,\"ke\":2,\"ka\":1700000100000,\"h\":\"all\",\"n\":2,\"d\":\"841686933cbf135786c6f4d66eb3b90011bb92f00faff4d4d8becdae28fbeb67\",\"out\":[],\"a\":{},\"by\":\"bc609618bfe80ad8dfcc8e15df6c07c0\",\"k\":\"020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed\",\"s\":\"494f583f67b63202e1c90a1143a6bd0de82ee37f59eced0210ad3c8c48d7ec67d49c439174a530a97d933f6cfc34099582952bf21773f85c2d96b61872afe0ef\"}",
+      "held": "{\"rm\":\"f46c77fa658c2eaac21da453ceb22360\",\"v\":2,\"ke\":2,\"ka\":1700000100000,\"h\":\"all\",\"n\":2,\"d\":\"841686933cbf135786c6f4d66eb3b90011bb92f00faff4d4d8becdae28fbeb67\",\"out\":[],\"a\":{\"52f50667e2ca598ce63152e112e1de9a\":\"80e7f606626ed350a905fb2a865f3b7a1b690918c840e836e455cd8b22f1138355b71c1ada62b2d3eceedef73ee26a064c5df443236e07451dab33c3f0e7a4ed\"},\"by\":\"52f50667e2ca598ce63152e112e1de9a\",\"k\":\"03d65a93977caa3d1b081852ff57a79e465f1660577304baead505dd3a48589cf3\",\"s\":\"c7d3dce2e33331306e9e9fc519dc88577976db3200fa6acfc897a2c2b7fb344e41fd45a8ca4829b46d3f1c6e063c5dbb9bc2a010c301f234cd773579f822ed8d\"}",
+      "takes": false
+    },
+    {
+      "why": "an earlier epoch",
+      "list": "{\"rm\":\"f46c77fa658c2eaac21da453ceb22360\",\"v\":9,\"ke\":1,\"ka\":1700000100000,\"h\":\"all\",\"n\":2,\"d\":\"841686933cbf135786c6f4d66eb3b90011bb92f00faff4d4d8becdae28fbeb67\",\"out\":[],\"a\":{},\"by\":\"bc609618bfe80ad8dfcc8e15df6c07c0\",\"k\":\"020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed\",\"s\":\"683c71aa6067cae08d6b7fa12663674366efe7dd77baf2e1ca4eb7691f38fc2d4b8ed00354e2ac151e358ce626b5c30aa3e755b86113bddd321f8aa3e2f3ede9\"}",
+      "held": "{\"rm\":\"f46c77fa658c2eaac21da453ceb22360\",\"v\":2,\"ke\":2,\"ka\":1700000100000,\"h\":\"all\",\"n\":2,\"d\":\"841686933cbf135786c6f4d66eb3b90011bb92f00faff4d4d8becdae28fbeb67\",\"out\":[],\"a\":{\"52f50667e2ca598ce63152e112e1de9a\":\"80e7f606626ed350a905fb2a865f3b7a1b690918c840e836e455cd8b22f1138355b71c1ada62b2d3eceedef73ee26a064c5df443236e07451dab33c3f0e7a4ed\"},\"by\":\"52f50667e2ca598ce63152e112e1de9a\",\"k\":\"03d65a93977caa3d1b081852ff57a79e465f1660577304baead505dd3a48589cf3\",\"s\":\"c7d3dce2e33331306e9e9fc519dc88577976db3200fa6acfc897a2c2b7fb344e41fd45a8ca4829b46d3f1c6e063c5dbb9bc2a010c301f234cd773579f822ed8d\"}",
+      "takes": false
+    },
+    {
+      "why": "a stranger",
+      "list": "{\"rm\":\"f46c77fa658c2eaac21da453ceb22360\",\"v\":9,\"ke\":2,\"ka\":1700000100000,\"h\":\"all\",\"n\":2,\"d\":\"841686933cbf135786c6f4d66eb3b90011bb92f00faff4d4d8becdae28fbeb67\",\"out\":[],\"a\":{},\"by\":\"634ffad2253d580a08500e14fd18446d\",\"k\":\"025b36890dacbd7c9a96bb74a1ee28b3d2d75b72e09a20ef25cf8e6fd8a9f0350d\",\"s\":\"1d9e40591be259273800866b6c0ba9b3c01238a6aa2b37fbfc3003fba996273be494c9fcb572497296a9ea40c10d4cd95ed135632664376ca6b17531fa153dfc\"}",
+      "held": null,
+      "takes": false
+    },
+    {
+      "why": "another space's",
+      "list": "{\"rm\":\"f94a674dfc40c8d19f96d78976f4419a\",\"v\":1,\"ke\":2,\"ka\":1700000100000,\"h\":\"all\",\"n\":2,\"d\":\"841686933cbf135786c6f4d66eb3b90011bb92f00faff4d4d8becdae28fbeb67\",\"out\":[],\"a\":{\"52f50667e2ca598ce63152e112e1de9a\":\"80e7f606626ed350a905fb2a865f3b7a1b690918c840e836e455cd8b22f1138355b71c1ada62b2d3eceedef73ee26a064c5df443236e07451dab33c3f0e7a4ed\"},\"by\":\"bc609618bfe80ad8dfcc8e15df6c07c0\",\"k\":\"020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed\",\"s\":\"0248d5b9a68cef44651f8332ba9e37775402f46021a9bb53683441ecd6e27b90c2ca7a390332565220b1426009e9128b0e6615464594cb8216b2d6e6e33747d1\"}",
+      "held": null,
+      "takes": false
+    },
+    {
+      "why": "changed on the way",
+      "list": "{\"rm\":\"f46c77fa658c2eaac21da453ceb22360\",\"v\":2,\"ke\":2,\"ka\":1700000100000,\"h\":\"all\",\"n\":3,\"d\":\"841686933cbf135786c6f4d66eb3b90011bb92f00faff4d4d8becdae28fbeb67\",\"out\":[],\"a\":{\"52f50667e2ca598ce63152e112e1de9a\":\"80e7f606626ed350a905fb2a865f3b7a1b690918c840e836e455cd8b22f1138355b71c1ada62b2d3eceedef73ee26a064c5df443236e07451dab33c3f0e7a4ed\"},\"by\":\"52f50667e2ca598ce63152e112e1de9a\",\"k\":\"03d65a93977caa3d1b081852ff57a79e465f1660577304baead505dd3a48589cf3\",\"s\":\"c7d3dce2e33331306e9e9fc519dc88577976db3200fa6acfc897a2c2b7fb344e41fd45a8ca4829b46d3f1c6e063c5dbb9bc2a010c301f234cd773579f822ed8d\"}",
+      "held": "{\"rm\":\"f46c77fa658c2eaac21da453ceb22360\",\"v\":1,\"ke\":2,\"ka\":1700000100000,\"h\":\"lastDays\",\"hd\":30,\"n\":2,\"d\":\"841686933cbf135786c6f4d66eb3b90011bb92f00faff4d4d8becdae28fbeb67\",\"out\":[\"634ffad2253d580a08500e14fd18446d\"],\"a\":{\"52f50667e2ca598ce63152e112e1de9a\":\"80e7f606626ed350a905fb2a865f3b7a1b690918c840e836e455cd8b22f1138355b71c1ada62b2d3eceedef73ee26a064c5df443236e07451dab33c3f0e7a4ed\"},\"by\":\"bc609618bfe80ad8dfcc8e15df6c07c0\",\"k\":\"020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed\",\"s\":\"16ec9d123e4fe377f245b1a2326ec8e6979f65d90b93187cd9e9e617a67c2263434e81f78192635d20a5edebee74785394036a0ed95ed381626ba0995b9c6d30\"}",
+      "takes": false
+    },
+    {
+      "why": "an admin past 2^31 - 1",
+      "list": "{\"rm\":\"f46c77fa658c2eaac21da453ceb22360\",\"v\":2147483648,\"ke\":2,\"ka\":1700000100000,\"h\":\"all\",\"n\":2,\"d\":\"841686933cbf135786c6f4d66eb3b90011bb92f00faff4d4d8becdae28fbeb67\",\"out\":[],\"a\":{\"52f50667e2ca598ce63152e112e1de9a\":\"80e7f606626ed350a905fb2a865f3b7a1b690918c840e836e455cd8b22f1138355b71c1ada62b2d3eceedef73ee26a064c5df443236e07451dab33c3f0e7a4ed\"},\"by\":\"52f50667e2ca598ce63152e112e1de9a\",\"k\":\"03d65a93977caa3d1b081852ff57a79e465f1660577304baead505dd3a48589cf3\",\"s\":\"f4d36b48d0efe3d8ad06dc1b8660bd92fbf88e6ab7863506f3349860fdb62daba587c6defe8457e5b0ba7a616b11e37f9fb49311389ed86a6663ba9cb7cb74d6\"}",
+      "held": "{\"rm\":\"f46c77fa658c2eaac21da453ceb22360\",\"v\":2147483647,\"ke\":2,\"ka\":1700000100000,\"h\":\"all\",\"n\":2,\"d\":\"841686933cbf135786c6f4d66eb3b90011bb92f00faff4d4d8becdae28fbeb67\",\"out\":[],\"a\":{\"52f50667e2ca598ce63152e112e1de9a\":\"80e7f606626ed350a905fb2a865f3b7a1b690918c840e836e455cd8b22f1138355b71c1ada62b2d3eceedef73ee26a064c5df443236e07451dab33c3f0e7a4ed\"},\"by\":\"bc609618bfe80ad8dfcc8e15df6c07c0\",\"k\":\"020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed\",\"s\":\"342c4e121520ef0958899fb9f15d6d6d59969cb81ed3e08b1f5da2357622fa66a3d65d0a81fdec0c8939b69b60bae77b6b3647283ade049bf314d17e359ffcaa\"}",
+      "takes": false
+    },
+    {
+      "why": "the owner past 2^31 - 1",
+      "list": "{\"rm\":\"f46c77fa658c2eaac21da453ceb22360\",\"v\":2147483648,\"ke\":2,\"ka\":1700000100000,\"h\":\"all\",\"n\":2,\"d\":\"841686933cbf135786c6f4d66eb3b90011bb92f00faff4d4d8becdae28fbeb67\",\"out\":[],\"a\":{\"52f50667e2ca598ce63152e112e1de9a\":\"80e7f606626ed350a905fb2a865f3b7a1b690918c840e836e455cd8b22f1138355b71c1ada62b2d3eceedef73ee26a064c5df443236e07451dab33c3f0e7a4ed\"},\"by\":\"bc609618bfe80ad8dfcc8e15df6c07c0\",\"k\":\"020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed\",\"s\":\"1e4e4c757a8ff751e9cdb141202bdc5bfdbc85edde4f2f530a8f770306c2bca42266347110e56c3e019aaa4e7c281eaa3680d48a04fb673d88805e70cb882d4c\"}",
+      "held": "{\"rm\":\"f46c77fa658c2eaac21da453ceb22360\",\"v\":2147483647,\"ke\":2,\"ka\":1700000100000,\"h\":\"all\",\"n\":2,\"d\":\"841686933cbf135786c6f4d66eb3b90011bb92f00faff4d4d8becdae28fbeb67\",\"out\":[],\"a\":{\"52f50667e2ca598ce63152e112e1de9a\":\"80e7f606626ed350a905fb2a865f3b7a1b690918c840e836e455cd8b22f1138355b71c1ada62b2d3eceedef73ee26a064c5df443236e07451dab33c3f0e7a4ed\"},\"by\":\"bc609618bfe80ad8dfcc8e15df6c07c0\",\"k\":\"020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed\",\"s\":\"342c4e121520ef0958899fb9f15d6d6d59969cb81ed3e08b1f5da2357622fa66a3d65d0a81fdec0c8939b69b60bae77b6b3647283ade049bf314d17e359ffcaa\"}",
+      "takes": true
+    }
+  ],
+  "reads": [
+    {
+      "why": "whole",
+      "json": "{\"rm\":\"f46c77fa658c2eaac21da453ceb22360\",\"v\":1,\"ke\":2,\"ka\":1700000100000,\"h\":\"lastDays\",\"hd\":30,\"n\":2,\"d\":\"841686933cbf135786c6f4d66eb3b90011bb92f00faff4d4d8becdae28fbeb67\",\"out\":[\"634ffad2253d580a08500e14fd18446d\"],\"a\":{\"52f50667e2ca598ce63152e112e1de9a\":\"80e7f606626ed350a905fb2a865f3b7a1b690918c840e836e455cd8b22f1138355b71c1ada62b2d3eceedef73ee26a064c5df443236e07451dab33c3f0e7a4ed\"},\"by\":\"bc609618bfe80ad8dfcc8e15df6c07c0\",\"k\":\"020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed\",\"s\":\"16ec9d123e4fe377f245b1a2326ec8e6979f65d90b93187cd9e9e617a67c2263434e81f78192635d20a5edebee74785394036a0ed95ed381626ba0995b9c6d30\"}",
+      "read": true
+    },
+    {
+      "why": "a field no library knows",
+      "json": "{\"zz\":1,\"rm\":\"f46c77fa658c2eaac21da453ceb22360\",\"v\":1,\"ke\":2,\"ka\":1700000100000,\"h\":\"lastDays\",\"hd\":30,\"n\":2,\"d\":\"841686933cbf135786c6f4d66eb3b90011bb92f00faff4d4d8becdae28fbeb67\",\"out\":[\"634ffad2253d580a08500e14fd18446d\"],\"a\":{\"52f50667e2ca598ce63152e112e1de9a\":\"80e7f606626ed350a905fb2a865f3b7a1b690918c840e836e455cd8b22f1138355b71c1ada62b2d3eceedef73ee26a064c5df443236e07451dab33c3f0e7a4ed\"},\"by\":\"bc609618bfe80ad8dfcc8e15df6c07c0\",\"k\":\"020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed\",\"s\":\"16ec9d123e4fe377f245b1a2326ec8e6979f65d90b93187cd9e9e617a67c2263434e81f78192635d20a5edebee74785394036a0ed95ed381626ba0995b9c6d30\"}",
+      "read": false
+    },
+    {
+      "why": "a version written 1.0",
+      "json": "{\"rm\":\"f46c77fa658c2eaac21da453ceb22360\",\"v\":1.0,\"ke\":2,\"ka\":1700000100000,\"h\":\"lastDays\",\"hd\":30,\"n\":2,\"d\":\"841686933cbf135786c6f4d66eb3b90011bb92f00faff4d4d8becdae28fbeb67\",\"out\":[\"634ffad2253d580a08500e14fd18446d\"],\"a\":{\"52f50667e2ca598ce63152e112e1de9a\":\"80e7f606626ed350a905fb2a865f3b7a1b690918c840e836e455cd8b22f1138355b71c1ada62b2d3eceedef73ee26a064c5df443236e07451dab33c3f0e7a4ed\"},\"by\":\"bc609618bfe80ad8dfcc8e15df6c07c0\",\"k\":\"020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed\",\"s\":\"16ec9d123e4fe377f245b1a2326ec8e6979f65d90b93187cd9e9e617a67c2263434e81f78192635d20a5edebee74785394036a0ed95ed381626ba0995b9c6d30\"}",
+      "read": false
+    },
+    {
+      "why": "epoch 0",
+      "json": "{\"rm\":\"f46c77fa658c2eaac21da453ceb22360\",\"v\":1,\"ke\":0,\"ka\":1700000100000,\"h\":\"lastDays\",\"hd\":30,\"n\":2,\"d\":\"841686933cbf135786c6f4d66eb3b90011bb92f00faff4d4d8becdae28fbeb67\",\"out\":[\"634ffad2253d580a08500e14fd18446d\"],\"a\":{\"52f50667e2ca598ce63152e112e1de9a\":\"80e7f606626ed350a905fb2a865f3b7a1b690918c840e836e455cd8b22f1138355b71c1ada62b2d3eceedef73ee26a064c5df443236e07451dab33c3f0e7a4ed\"},\"by\":\"bc609618bfe80ad8dfcc8e15df6c07c0\",\"k\":\"020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed\",\"s\":\"16ec9d123e4fe377f245b1a2326ec8e6979f65d90b93187cd9e9e617a67c2263434e81f78192635d20a5edebee74785394036a0ed95ed381626ba0995b9c6d30\"}",
+      "read": false
+    },
+    {
+      "why": "lastDays with no days",
+      "json": "{\"rm\":\"f46c77fa658c2eaac21da453ceb22360\",\"v\":1,\"ke\":2,\"ka\":1700000100000,\"h\":\"lastDays\",\"n\":2,\"d\":\"841686933cbf135786c6f4d66eb3b90011bb92f00faff4d4d8becdae28fbeb67\",\"out\":[\"634ffad2253d580a08500e14fd18446d\"],\"a\":{\"52f50667e2ca598ce63152e112e1de9a\":\"80e7f606626ed350a905fb2a865f3b7a1b690918c840e836e455cd8b22f1138355b71c1ada62b2d3eceedef73ee26a064c5df443236e07451dab33c3f0e7a4ed\"},\"by\":\"bc609618bfe80ad8dfcc8e15df6c07c0\",\"k\":\"020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed\",\"s\":\"16ec9d123e4fe377f245b1a2326ec8e6979f65d90b93187cd9e9e617a67c2263434e81f78192635d20a5edebee74785394036a0ed95ed381626ba0995b9c6d30\"}",
+      "read": false
+    },
+    {
+      "why": "days with all",
+      "json": "{\"rm\":\"f46c77fa658c2eaac21da453ceb22360\",\"v\":2,\"ke\":2,\"ka\":1700000100000,\"h\":\"all\",\"hd\":3,\"n\":2,\"d\":\"841686933cbf135786c6f4d66eb3b90011bb92f00faff4d4d8becdae28fbeb67\",\"out\":[],\"a\":{\"52f50667e2ca598ce63152e112e1de9a\":\"80e7f606626ed350a905fb2a865f3b7a1b690918c840e836e455cd8b22f1138355b71c1ada62b2d3eceedef73ee26a064c5df443236e07451dab33c3f0e7a4ed\"},\"by\":\"52f50667e2ca598ce63152e112e1de9a\",\"k\":\"03d65a93977caa3d1b081852ff57a79e465f1660577304baead505dd3a48589cf3\",\"s\":\"c7d3dce2e33331306e9e9fc519dc88577976db3200fa6acfc897a2c2b7fb344e41fd45a8ca4829b46d3f1c6e063c5dbb9bc2a010c301f234cd773579f822ed8d\"}",
+      "read": false
+    },
+    {
+      "why": "another policy",
+      "json": "{\"rm\":\"f46c77fa658c2eaac21da453ceb22360\",\"v\":2,\"ke\":2,\"ka\":1700000100000,\"h\":\"some\",\"n\":2,\"d\":\"841686933cbf135786c6f4d66eb3b90011bb92f00faff4d4d8becdae28fbeb67\",\"out\":[],\"a\":{\"52f50667e2ca598ce63152e112e1de9a\":\"80e7f606626ed350a905fb2a865f3b7a1b690918c840e836e455cd8b22f1138355b71c1ada62b2d3eceedef73ee26a064c5df443236e07451dab33c3f0e7a4ed\"},\"by\":\"52f50667e2ca598ce63152e112e1de9a\",\"k\":\"03d65a93977caa3d1b081852ff57a79e465f1660577304baead505dd3a48589cf3\",\"s\":\"c7d3dce2e33331306e9e9fc519dc88577976db3200fa6acfc897a2c2b7fb344e41fd45a8ca4829b46d3f1c6e063c5dbb9bc2a010c301f234cd773579f822ed8d\"}",
+      "read": false
+    },
+    {
+      "why": "out not in order",
+      "json": "{\"rm\":\"f46c77fa658c2eaac21da453ceb22360\",\"v\":1,\"ke\":2,\"ka\":1700000100000,\"h\":\"lastDays\",\"hd\":30,\"n\":2,\"d\":\"841686933cbf135786c6f4d66eb3b90011bb92f00faff4d4d8becdae28fbeb67\",\"out\":[\"634ffad2253d580a08500e14fd18446d\",\"52f50667e2ca598ce63152e112e1de9a\"],\"a\":{\"52f50667e2ca598ce63152e112e1de9a\":\"80e7f606626ed350a905fb2a865f3b7a1b690918c840e836e455cd8b22f1138355b71c1ada62b2d3eceedef73ee26a064c5df443236e07451dab33c3f0e7a4ed\"},\"by\":\"bc609618bfe80ad8dfcc8e15df6c07c0\",\"k\":\"020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed\",\"s\":\"16ec9d123e4fe377f245b1a2326ec8e6979f65d90b93187cd9e9e617a67c2263434e81f78192635d20a5edebee74785394036a0ed95ed381626ba0995b9c6d30\"}",
+      "read": false
+    },
+    {
+      "why": "out in order",
+      "json": "{\"rm\":\"f46c77fa658c2eaac21da453ceb22360\",\"v\":1,\"ke\":2,\"ka\":1700000100000,\"h\":\"lastDays\",\"hd\":30,\"n\":2,\"d\":\"841686933cbf135786c6f4d66eb3b90011bb92f00faff4d4d8becdae28fbeb67\",\"out\":[\"52f50667e2ca598ce63152e112e1de9a\",\"634ffad2253d580a08500e14fd18446d\"],\"a\":{\"52f50667e2ca598ce63152e112e1de9a\":\"80e7f606626ed350a905fb2a865f3b7a1b690918c840e836e455cd8b22f1138355b71c1ada62b2d3eceedef73ee26a064c5df443236e07451dab33c3f0e7a4ed\"},\"by\":\"bc609618bfe80ad8dfcc8e15df6c07c0\",\"k\":\"020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed\",\"s\":\"16ec9d123e4fe377f245b1a2326ec8e6979f65d90b93187cd9e9e617a67c2263434e81f78192635d20a5edebee74785394036a0ed95ed381626ba0995b9c6d30\"}",
+      "read": true
+    },
+    {
+      "why": "an id in upper case",
+      "json": "{\"rm\":\"f46c77fa658c2eaac21da453ceb22360\",\"v\":1,\"ke\":2,\"ka\":1700000100000,\"h\":\"lastDays\",\"hd\":30,\"n\":2,\"d\":\"841686933cbf135786c6f4d66eb3b90011bb92f00faff4d4d8becdae28fbeb67\",\"out\":[\"634FFAD2253D580A08500E14FD18446D\"],\"a\":{\"52f50667e2ca598ce63152e112e1de9a\":\"80e7f606626ed350a905fb2a865f3b7a1b690918c840e836e455cd8b22f1138355b71c1ada62b2d3eceedef73ee26a064c5df443236e07451dab33c3f0e7a4ed\"},\"by\":\"bc609618bfe80ad8dfcc8e15df6c07c0\",\"k\":\"020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed\",\"s\":\"16ec9d123e4fe377f245b1a2326ec8e6979f65d90b93187cd9e9e617a67c2263434e81f78192635d20a5edebee74785394036a0ed95ed381626ba0995b9c6d30\"}",
+      "read": false
+    },
+    {
+      "why": "more members than a list holds",
+      "json": "{\"rm\":\"f46c77fa658c2eaac21da453ceb22360\",\"v\":1,\"ke\":2,\"ka\":1700000100000,\"h\":\"lastDays\",\"hd\":30,\"n\":20001,\"d\":\"841686933cbf135786c6f4d66eb3b90011bb92f00faff4d4d8becdae28fbeb67\",\"out\":[\"634ffad2253d580a08500e14fd18446d\"],\"a\":{\"52f50667e2ca598ce63152e112e1de9a\":\"80e7f606626ed350a905fb2a865f3b7a1b690918c840e836e455cd8b22f1138355b71c1ada62b2d3eceedef73ee26a064c5df443236e07451dab33c3f0e7a4ed\"},\"by\":\"bc609618bfe80ad8dfcc8e15df6c07c0\",\"k\":\"020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed\",\"s\":\"16ec9d123e4fe377f245b1a2326ec8e6979f65d90b93187cd9e9e617a67c2263434e81f78192635d20a5edebee74785394036a0ed95ed381626ba0995b9c6d30\"}",
+      "read": false
+    }
+  ]
+}

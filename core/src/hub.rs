@@ -379,6 +379,29 @@ impl Hub {
         token: &str,
         read_only: Option<Value>,
     ) -> Result<Vec<String>, Error> {
+        let mut fields = serde_json::Map::new();
+        if let Some(ro) = read_only {
+            fields.insert("ro".into(), ro);
+        }
+        let answer = self.join_with(room, token, fields).await?;
+        Ok(answer["members"]
+            .as_array()
+            .map(|m| {
+                m.iter()
+                    .filter_map(|x| x.as_str().map(String::from))
+                    .collect()
+            })
+            .unwrap_or_default())
+    }
+
+    /// Joins `room` with `token` and `fields` besides (`mo` for a members-only room, say), and answers the hub's whole
+    /// answer: `members`, and `mo: true` where the hub checks a members-only room's list.
+    pub async fn join_with(
+        &self,
+        room: &str,
+        token: &str,
+        fields: serde_json::Map<String, Value>,
+    ) -> Result<Value, Error> {
         let (tx, rx) = oneshot::channel();
         self.inner
             .joins
@@ -386,8 +409,8 @@ impl Hub {
             .unwrap()
             .insert(room.to_string(), tx);
         let mut j = json!({"join": room, "token": token});
-        if let Some(ro) = read_only {
-            j["ro"] = ro;
+        for (k, v) in fields {
+            j[k] = v;
         }
         self.text(j)?;
         let answer = tokio::time::timeout(Duration::from_secs(15), rx)
@@ -399,14 +422,7 @@ impl Hub {
                 answer["err"].as_str().unwrap_or("join").to_string(),
             ));
         }
-        Ok(answer["members"]
-            .as_array()
-            .map(|m| {
-                m.iter()
-                    .filter_map(|x| x.as_str().map(String::from))
-                    .collect()
-            })
-            .unwrap_or_default())
+        Ok(answer)
     }
 
     /// Leaves `room`.
