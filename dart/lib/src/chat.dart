@@ -23,6 +23,8 @@ import 'embed.dart';
 import 'hub.dart';
 import 'json.dart';
 import 'members.dart';
+import 'pins.dart' hide mayPin, mayTurnComments;
+import 'pins.dart' as rules show mayPin, mayTurnComments;
 import 'push.dart';
 import 'refused.dart';
 import 'roster.dart';
@@ -57,6 +59,11 @@ const _entryMost = 64000;
 
 /// The most messages waiting for the post, comment or reply they answer.
 const _waitingMost = 1000;
+
+/// The most comments kept aside while comments on their post are off; pin lists and comment switches handed on in one
+/// `marks`.
+const _asideMost = 1000;
+const _marksLot = 100;
 
 /// How deep comments nest: a post is 0, a comment on it 1, a reply to the comment 2, a reply to that 3. A message one
 /// deeper is refused at the writer and dropped by readers.
@@ -141,6 +148,7 @@ class Message {
     this.parent,
     this.depth = 0,
     this.embeds = const [],
+    this.noComments = false,
     Map<String, Object?>? raw,
     this.signed = false,
     this.packet,
@@ -186,6 +194,9 @@ class Message {
   /// Its cards ([Embed]): what an app built on Uplink put in it.
   final List<Embed> embeds;
 
+  /// A post sent with comments off (`nc`): comments under it aren't taken until its writer or a moderator turns them on.
+  final bool noComments;
+
   /// Everything it said, for what this library doesn't read yet (files, stickers, polls…).
   Map<String, Object?> raw;
 
@@ -215,6 +226,7 @@ class Message {
         if (replyTo != null) 'rp': {'id': replyTo},
         if (thread != null) 'th': thread,
         if (thread != null && parent != null && parent != thread) 'pa': parent,
+        if (thread == null && noComments) 'nc': true,
       };
 
   /// A message from what [from] said; null where it is not one.
@@ -249,6 +261,7 @@ class Message {
               ? 1
               : 2,
       embeds: embeds,
+      noComments: thread == null && j['nc'] == true,
       raw: plainJson(j) as Map<String, Object?>,
     );
   }
@@ -504,6 +517,19 @@ final class ReactionEvent extends ChatEvent {
   final bool on;
 }
 
+/// The pinned messages changed: their ids, pinned message #1 first ([SpaceChat.pins]).
+final class PinsEvent extends ChatEvent {
+  const PinsEvent(this.ids);
+  final List<String> ids;
+}
+
+/// Comments on post [id] were turned on or off ([SpaceChat.commentsOpen]).
+final class CommentsEvent extends ChatEvent {
+  const CommentsEvent(this.id, {required this.open});
+  final String id;
+  final bool open;
+}
+
 /// This install was put out of the space.
 final class RemovedEvent extends ChatEvent {
   const RemovedEvent({required this.banned});
@@ -568,6 +594,16 @@ class SpaceChat {
 
   /// The keys of [_reactions] by message.
   final _reactionsOf = <String, Set<String>>{};
+
+  /// Pin lists heard, each signer's newest ([PinBook]); the pins last told of, to tell only of a change.
+  final _pinBook = PinBook();
+  var _pinsSaid = const <String>[];
+
+  /// Comment switches heard, each post's and signer's newest.
+  final _switches = SwitchBook();
+
+  /// Comments not taken while comments on their post are off, by id, the one set aside longest ago first.
+  final _aside = <String, Message>{};
 
   /// When each asker's catching up was last answered, by [_clock].
   final _answered = <String, List<Duration>>{};
@@ -950,7 +986,11 @@ class SpaceChat {
     if (parent != null && ((parent.thread ?? parent.id) != thread || parent.depth >= threadDepthMost)) return;
     if (shown != null) {
       m.depth = shown.depth + 1;
-      if (_roster.can(m.from, Perm.comment)) _consider(m);
+      if (!_roster.can(m.from, Perm.comment)) return;
+      // Written while comments on its post were off: kept aside, and taken if they are turned on.
+      final post = _byId[thread];
+      if (post != null && !_openAt(post, m.at)) return _setAside(m);
+      _consider(m);
       return;
     }
     // What it answers isn't here yet, or the automod holds it: it waits. Where they are full, nothing is kept of it,
@@ -1019,8 +1059,9 @@ class SpaceChat {
   ///
   /// [thread] is what it answers: a post (a comment), a comment or a reply (a reply under it), down to
   /// [threadDepthMost]. [embeds] are cards under the words ([Embed]); with them [text] may be empty. A card a reader would leave off is
-  /// refused, as is a message too big for one of the hub's packets.
-  Future<Message> send(String text, {String? replyTo, String? thread, List<Embed> embeds = const []}) async {
+  /// refused, as is a message too big for one of the hub's packets. [comments] false sends a post with comments off; a
+  /// comment under a post whose comments are off is refused.
+  Future<Message> send(String text, {String? replyTo, String? thread, List<Embed> embeds = const [], bool comments = true}) async {
     final t = cutText(text, wordsMost);
     if (t.isEmpty && embeds.isEmpty) throw ArgumentError('nothing to send');
     if (embeds.length > Embed.most) throw ArgumentError('a message has ${Embed.most} embeds at most');
@@ -1052,6 +1093,7 @@ class SpaceChat {
     if (!_roster.can(_me, Perm.toWrite(inThread: thread != null))) {
       throw NotAllowed(_roster.can(_me, Perm.comment) ? "this space's roles let you comment, not post" : "this space's roles don't let you write");
     }
+    if (post != null && !commentsOpen(post)) throw const NotAllowed('comments are turned off on this post');
     // What the automod would block isn't sent at all; what it would hold goes, and waits for a moderator.
     final draft = Message(id: '', from: _me, name: _name, text: t, at: 0, embeds: read);
     final verdict = _exempt(_me) ? null : automodCheck(automodText(draft), automod);
@@ -1067,6 +1109,7 @@ class SpaceChat {
       parent: thread,
       depth: deep,
       embeds: read,
+      noComments: post == null && !comments,
       signed: true,
     );
     if (verdict != null && verdict.action == AutomodAction.hold) m.automod = verdict;
@@ -1219,6 +1262,129 @@ class SpaceChat {
     if ((had?.on ?? false) != r.on) _emit(ReactionEvent(r.id, r.by, r.emoji, r.on));
   }
 
+  // --- pinned messages and comments turned off (pins.dart) -----------------------------------------------------------
+
+  /// The ids of the pinned messages, pinned message #1 first: the newest list from someone who may pin.
+  List<String> get pins => [...?_pinBook.current(_roster)?.ids];
+
+  /// The pinned messages held here, in order: an id whose message isn't held (yet) is left out.
+  List<Message> get pinned => [
+        for (final id in pins)
+          if (_byId[id] case final m?) m
+      ];
+
+  /// Whether this install may pin: the owner, or someone who may manage messages.
+  bool get mayPin => rules.mayPin(_roster, _me);
+
+  /// Pins message [id] as pinned message #1; the rest move down, the last going past [pinsMost].
+  void pin(String id) {
+    if (!_byId.containsKey(id)) throw ArgumentError('no such message');
+    setPins([id, ...pins.where((x) => x != id)].take(pinsMost).toList());
+  }
+
+  /// Unpins message [id].
+  void unpin(String id) => setPins(pins.where((x) => x != id).toList());
+
+  /// Sets the whole list of pinned messages, #1 first, signed: [pinsMost] at most, each once.
+  void setPins(List<String> ids) {
+    if (!mayPin) throw const NotAllowed('only the owner and those who manage messages pin');
+    final list = pinIdsOf(ids);
+    if (list == null) throw ArgumentError('not a pin list: $pinsMost message ids at most, each once');
+    // Later than the list that counts, or no reader would take it in its place.
+    final held = _pinBook.current(_roster);
+    final now = _now(), after = held == null ? 0 : held.at + 1;
+    final at = now > after ? now : after;
+    final packet = _saySigned('pins', {'ids': list, 'at': at}, keep: true);
+    _takePins(PinList(_me, list, at, packet));
+  }
+
+  void _takePins(PinList l) {
+    if (_pinBook.take(l, _roster)) _pinsMayHaveChanged();
+  }
+
+  void _pinsMayHaveChanged() {
+    final now = pins;
+    final same = now.length == _pinsSaid.length && Iterable<int>.generate(now.length).every((i) => now[i] == _pinsSaid[i]);
+    if (same) return;
+    _pinsSaid = now;
+    _emit(PinsEvent(List.unmodifiable(now)));
+  }
+
+  /// Whether comments on post [id] are on, by the newest switch that counts. True for a post not held.
+  bool commentsOpen(String id) {
+    final post = _byId[id];
+    return post == null || _openAt(post, 9007199254740991);
+  }
+
+  /// Whether this install may turn comments on post [id] on or off: its writer, the owner, or a moderator above them.
+  bool mayTurnComments(String id) {
+    final post = _byId[id];
+    return post != null && post.thread == null && rules.mayTurnComments(_roster, _me, post.from);
+  }
+
+  /// Turns comments on post [id] on ([open]) or off, for everyone, signed.
+  void setComments(String id, {required bool open}) {
+    final post = _byId[id];
+    if (post == null || post.thread != null) throw ArgumentError('no such post');
+    if (!rules.mayTurnComments(_roster, _me, post.from)) {
+      throw const NotAllowed(
+          "only its writer and those above them who manage messages turn a post's comments on or off");
+    }
+    // Later than every switch on it, so this one is the newest.
+    var at = _now();
+    if (post.noComments && post.at + 1 > at) at = post.at + 1;
+    for (final s in _switches.of(id)) {
+      if (s.at + 1 > at) at = s.at + 1;
+    }
+    final packet = _saySigned('cmts', {'id': id, 'on': open, 'at': at}, keep: true);
+    _takeSwitch(CommentSwitch(id, _me, open, at, packet));
+  }
+
+  bool _openAt(Message post, int at) =>
+      commentsOpenAt(post.from, post.at, post.noComments, _switches.of(post.id), _roster, at);
+
+  void _takeSwitch(CommentSwitch s) {
+    final was = commentsOpen(s.id);
+    if (_switches.take(s)) _lookAgainUnder(s.id, was);
+  }
+
+  /// Keeps aside a comment written while comments on its post were off.
+  void _setAside(Message m) {
+    _aside
+      ..remove(m.id)
+      ..[m.id] = m;
+    while (_aside.length > _asideMost) {
+      _aside.remove(_aside.keys.first);
+    }
+  }
+
+  /// Looks again at what is under post [id] after its switches or the roster changed: what is now closed is taken out of
+  /// sight (deepest and latest first, so no placeholder is left), and what is now open is taken again. Tells of a change
+  /// from [was].
+  void _lookAgainUnder(String id, bool was) {
+    final post = _byId[id];
+    if (post == null) return;
+    final shut = [
+      for (final x in [..._messages, for (final h in _held.values) h.message])
+        if (x.thread == id && !_openAt(post, x.at)) x,
+    ]..sort((a, b) => a.depth != b.depth ? b.depth - a.depth : _order(b, a));
+    for (final x in shut) {
+      _drop(x.id);
+      x.automod = null;
+      _setAside(x);
+    }
+    final back = [
+      for (final x in _aside.values)
+        if (x.thread == id && _openAt(post, x.at)) x,
+    ]..sort((a, b) => a.depth != b.depth ? a.depth - b.depth : _order(a, b));
+    for (final x in back) {
+      _aside.remove(x.id);
+      _take(x);
+    }
+    final open = commentsOpen(id);
+    if (open != was) _emit(CommentsEvent(id, open: open));
+  }
+
   /// Edits one of this install's own messages.
   void edit(String id, String text) {
     final m = _byId[id];
@@ -1366,6 +1532,8 @@ class SpaceChat {
   }
 
   void _takeRoster(Roster r) {
+    // Who may turn comments off may have changed: as they stood before it, to tell of a change.
+    final switched = [for (final id in _switches.posts) (id, commentsOpen(id))];
     _roster = r;
     _emit(RosterEvent(r.clone()));
     // Deletions heard before it from who it lets delete, before anything held is let through.
@@ -1389,10 +1557,15 @@ class SpaceChat {
     }
     if (best != null && best.newerThan(_automod)) {
       _takeAutomod(best);
-      return;
+    } else {
+      if (gone) _emit(AutomodEvent(automod));
+      if (_held.isNotEmpty) _lookAgain(r.by ?? '');
     }
-    if (gone) _emit(AutomodEvent(automod));
-    if (_held.isNotEmpty) _lookAgain(r.by ?? '');
+    // Who may pin, and who may turn comments off, as this roster says.
+    _pinsMayHaveChanged();
+    for (final (id, was) in switched) {
+      _lookAgainUnder(id, was);
+    }
   }
 
   /// Whether this install answers [asker]'s catching up: the lowest name of those here besides them.
@@ -1612,6 +1785,32 @@ class SpaceChat {
         if (!signed || id is! String || id.isEmpty || id.runes.length > 64 || !isEmoji(e) || on is! bool) break;
         if (at == null || at > _now() + aheadMostMs) break;
         _takeReaction(_Reaction(id, writer, e as String, on, at, clear));
+      case 'pins':
+        // Signed only, as reactions: who pinned is never the relay's word.
+        final ids = pinIdsOf(m['ids']), at = timeOf(m['at']);
+        if (!signed || ids == null || at == null || at > _now() + aheadMostMs) break;
+        _takePins(PinList(writer, ids, at, clear));
+      case 'cmts':
+        final id = m['id'], on = m['on'], at = timeOf(m['at']);
+        if (!signed || !isMessageId(id) || on is! bool || at == null || at > _now() + aheadMostMs) break;
+        _takeSwitch(CommentSwitch(id as String, writer, on, at, clear));
+      case 'marks':
+        // Pin lists and comment switches handed on with a history: each read by its own signature, whoever passes it.
+        final list = m['p'];
+        for (final p in list is List ? list.take(_answerMost) : const []) {
+          if (p is! String) continue;
+          final Object? inner;
+          try {
+            inner = readJson(p);
+          } on FormatException {
+            continue;
+          }
+          if (inner is Map<String, Object?> &&
+              (inner['t'] == 'pins' || inner['t'] == 'cmts') &&
+              inner.containsKey('sg')) {
+            _readPacket(inner, p, sender);
+          }
+        }
       case 'reacts':
         // Reactions handed on with a history: each read by its own signature, whoever passes it.
         final list = m['r'];
@@ -1687,6 +1886,16 @@ class SpaceChat {
       for (var i = 0; i < reactions.length; i += _reactionsLot) {
         final end = i + _reactionsLot < reactions.length ? i + _reactionsLot : reactions.length;
         _say({'t': 'reacts', 'to': from, 'r': reactions.sublist(i, end)}, to: from);
+      }
+      // And the pin list that counts, and the comment switches on what was handed on: `marks`, passed over by older
+      // builds.
+      final marks = [
+        if (_pinBook.current(roster) case final l?) l.packet,
+        for (final id in ids) ...[for (final s in _switches.of(id)) s.packet],
+      ];
+      for (var i = 0; i < marks.length; i += _marksLot) {
+        final end = i + _marksLot < marks.length ? i + _marksLot : marks.length;
+        _say({'t': 'marks', 'to': from, 'p': marks.sublist(i, end)}, to: from);
       }
     }
     final am = _automod;

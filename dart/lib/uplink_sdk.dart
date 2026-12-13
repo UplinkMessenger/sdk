@@ -26,6 +26,7 @@ export 'src/embed.dart';
 export 'src/hub.dart';
 export 'src/json.dart';
 export 'src/members.dart';
+export 'src/pins.dart';
 export 'src/push.dart';
 export 'src/roster.dart';
 export 'src/space.dart';

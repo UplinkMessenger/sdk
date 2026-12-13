@@ -33,3 +33,8 @@ the Rust core: `cargo run -q --example push_vectors > vectors/push.json`.
 `threads.json` holds comments three levels deep and reactions ([PROTOCOL.md](../PROTOCOL.md), Threads and Reactions):
 signed packets a reader hears in order, and the tree, the counts and the reactions it must then hold, the same in
 every library. Written by `node vectors/threads.ts > vectors/threads.json` (every key fixed, so it comes out the same).
+
+`pins.json` holds pinned messages and comments turned off ([PROTOCOL.md](../PROTOCOL.md), Pinned messages and Comments
+turned off): signed packets a reader hears in order, with checks after some of them of the pins, the comments shown and
+hidden, and whether each post's comments are open, by the roster held then. Written by
+`node vectors/pins.ts > vectors/pins.json`.

@@ -155,6 +155,20 @@ chat.react(r.id, '👍'); chat.unreact(r.id, '👍'); chat.reactions(r.id);   //
 
 A reader that doesn't know replies yet (the app, until it does) shows them as comments on their post.
 
+## Pinned messages and comments turned off
+
+The owner, and anyone who may manage messages, pins up to 20 messages, in order; every reader holds the same list. A
+post's writer, or a moderator above them, turns its comments off (from the start, or later) and on again:
+
+```ts
+chat.pin(m.id);            // pinned message #1; chat.unpin(m.id); chat.setPins([a.id, b.id]) sets the whole list
+chat.pins; chat.pinned;    // the ids, and the messages held, #1 first; a 'pins' event when they change
+const post = await chat.send('No comments on this one', { comments: false });
+chat.setComments(post.id, true);   // or false; chat.commentsOpen(post.id), chat.mayTurnComments(post.id), a 'comments' event
+```
+
+A comment under a post whose comments are off is refused when sent, and not taken by readers.
+
 ## Members-only spaces
 
 A paid space: only those on its signed member list read it, and whoever is removed reads nothing said after. It has no
