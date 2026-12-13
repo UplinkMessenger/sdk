@@ -14,6 +14,7 @@ package uplink
 // signature; an unsigned one only as the answerer's own.
 
 import (
+	"container/list"
 	"context"
 	"encoding/hex"
 	"errors"
@@ -23,6 +24,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -42,8 +44,28 @@ const bothMost = 24_000
 // message full of quotes can grow past it, its packet being written as a string in the entry.
 const entryMost = 64_000
 
-// The most messages waiting for the post their thread hangs from.
+// The most messages waiting for what they answer (a post, comment or reply) to be shown.
 const waitingMost = 1000
+
+// ThreadDepthMost is how deep comments nest: a post is 0, a comment on it 1, a reply to the comment 2, a reply to that
+// 3. A message one deeper is refused at the writer and dropped by readers.
+const ThreadDepthMost = 3
+
+// The most deleted messages kept as a placeholder for the replies under them.
+const goneMost = Keep
+
+const (
+	// EmojiMost is the most characters (Unicode scalar values) in a reaction's emoji.
+	EmojiMost = 16
+	// ReactionsPerPerson is the most emoji one person has on one message.
+	ReactionsPerPerson = 20
+)
+
+// The most reactions kept, the oldest heard going first; the most handed on in one "reacts" packet.
+const (
+	reactionsMost = 50_000
+	reactionsLot  = 100
+)
 
 // PresentMost is the most people held as here.
 const PresentMost = 1000
@@ -123,8 +145,14 @@ type Message struct {
 	Edited uint64
 	// ReplyTo is the message it replies to; "" where none.
 	ReplyTo string
-	// Thread is the thread it is in, the id of the message the thread hangs from; "" where none.
+	// Thread is the thread it is in: the id of the post the thread hangs from, at every depth; "" where none.
 	Thread string
+	// Parent is what it answers in its thread: the post for a comment, the comment or reply for a reply ("pa" on the
+	// wire, where that isn't the post); "" for a post.
+	Parent string
+	// Depth is how deep it is: 0 a post, 1 a comment, 2 a reply, 3 a reply to a reply ([ThreadDepthMost]). Set by the
+	// chat that takes it; read alone, a reply is taken to be 2.
+	Depth int
 	// Embeds are its cards ([Embed]): what an app built on Uplink put in it.
 	Embeds []Embed
 	// Raw is everything it said, for what this library doesn't read yet (files, stickers, polls…).
@@ -204,6 +232,9 @@ func (m Message) JSON() Obj {
 	if m.Thread != "" {
 		j = append(j, Field{"th", m.Thread})
 	}
+	if m.Thread != "" && m.Parent != "" && m.Parent != m.Thread {
+		j = append(j, Field{"pa", m.Parent})
+	}
 	return j
 }
 
@@ -233,10 +264,27 @@ func MessageFromJSON(j Obj, from string) (Message, bool) {
 	if rp, ok := j.Get("rp").(Obj); ok {
 		m.ReplyTo, _ = rp.Str("id")
 	}
-	if th, ok := j.Str("th"); ok && th != "" && utf8.RuneCountInString(th) <= 64 && th != id {
-		m.Thread = th
+	m.Thread = threadIDOf(j, "th", id)
+	// "pa" is read as "th" is, and only beside one: anything else is no "pa", and a comment answers its post.
+	if m.Thread != "" {
+		m.Parent = threadIDOf(j, "pa", id)
+		if m.Parent == "" {
+			m.Parent = m.Thread
+		}
+		m.Depth = 2
+		if m.Parent == m.Thread {
+			m.Depth = 1
+		}
 	}
 	return m, true
+}
+
+// threadIDOf answers a thread's id under key in j ("th", "pa"): 1 to 64 characters, not the message's own; else "".
+func threadIDOf(j Obj, key, id string) string {
+	if v, ok := j.Str(key); ok && v != "" && utf8.RuneCountInString(v) <= 64 && v != id {
+		return v
+	}
+	return ""
 }
 
 // stored answers what a history says of it: a signed message by its packet (and its latest signed edit after it), with
@@ -330,6 +378,61 @@ func (m *Message) copy() Message {
 	return c
 }
 
+// ThreadNode is a post or a comment and the replies under it ([SpaceChat.Tree]), oldest first.
+type ThreadNode struct {
+	ID string
+	// Depth is 0 for a post, to [ThreadDepthMost].
+	Depth int
+	// Message is nil where it was deleted and replies stay under it: shown as a placeholder.
+	Message  *Message
+	Children []ThreadNode
+}
+
+// ReactionCount is the reactions with one emoji on a message ([SpaceChat.Reactions]).
+type ReactionCount struct {
+	Emoji string
+	Count int
+	// By is who reacted, first first.
+	By []string
+	// Mine is whether this install is among them.
+	Mine bool
+}
+
+// reaction is one person's latest reaction with one emoji on one message, as signed: on false where they took it back.
+type reaction struct {
+	id, by, emoji string
+	on            bool
+	at            uint64
+	packet        string
+}
+
+// reactionKey is a reaction's place: one for each message, writer and emoji.
+func reactionKey(id, by, emoji string) string { return id + "\n" + by + "\n" + emoji }
+
+// gone is a deleted message kept as a placeholder, for the replies under it.
+type gone struct {
+	id, thread, parent string
+	depth              int
+	at                 uint64
+}
+
+// IsEmoji says whether e is a reaction's emoji: 1 to [EmojiMost] characters, trimmed, with no white space, control or
+// format characters but those emoji are made of (U+200D, and the tags U+E0020–U+E007F of a flag).
+func IsEmoji(e string) bool {
+	if e == "" || !utf8.ValidString(e) || utf8.RuneCountInString(e) > EmojiMost {
+		return false
+	}
+	for _, r := range e {
+		if r == 0x200d || (r >= 0xe0020 && r <= 0xe007f) {
+			continue
+		}
+		if r < 0x20 || (r >= 0x7f && r < 0xa0) || IsFormat(r) || unicode.IsSpace(r) {
+			return false
+		}
+	}
+	return true
+}
+
 // Person is someone in a space's chat.
 type Person struct {
 	ID   string
@@ -372,6 +475,11 @@ type (
 	ReleasedEvent struct{ ID, By string }
 	// AutomodEvent is the space's automod rules changing.
 	AutomodEvent struct{ Rules AutomodRules }
+	// ReactionEvent is someone reacting to message ID with Emoji (On), or taking their reaction back.
+	ReactionEvent struct {
+		ID, From, Emoji string
+		On              bool
+	}
 )
 
 // HeldMessage is a message the automod held or blocked, and why.
@@ -402,6 +510,7 @@ func (RemovedEvent) chatEvent()  {}
 func (HeldEvent) chatEvent()     {}
 func (ReleasedEvent) chatEvent() {}
 func (AutomodEvent) chatEvent()  {}
+func (ReactionEvent) chatEvent() {}
 func (ClosedEvent) chatEvent()   {}
 
 func before(a, b *Message) bool {
@@ -456,9 +565,17 @@ type SpaceChat struct {
 	byID     map[string]*Message
 	present  map[string]Person
 	closed   bool
-	// Messages in a thread whose post isn't held yet, by that post's id.
+	// Messages in a thread whose parent (post, comment or reply) isn't shown yet, by that parent's id.
 	waiting      map[string][]*Message
 	waitingCount int
+	// Deleted messages with replies under them, kept as placeholders, by id, and the ids in the order kept.
+	gone      map[string]*gone
+	goneOrder []string
+	// Reactions by message, writer and emoji (reactionKey), in reactionList the one heard longest ago first; and the
+	// keys of each message's, in the order first heard.
+	reactions    map[string]*list.Element
+	reactionList *list.List
+	reactionsOf  map[string][]string
 	// When each asker's catching up was last answered.
 	answered map[string][]time.Time
 	// The space's automod rules as signed; nil: none yet, so the default's.
@@ -527,10 +644,15 @@ func newChat(space Space, room, me, name string, roster *Roster) *SpaceChat {
 		byID:    map[string]*Message{},
 		present: map[string]Person{},
 
-		waiting:   map[string][]*Message{},
-		answered:  map[string][]time.Time{},
-		held:      map[string]*Message{},
-		approvals: map[string][]*AutomodApproval{},
+		waiting:  map[string][]*Message{},
+		gone:     map[string]*gone{},
+		answered: map[string][]time.Time{},
+
+		held:         map[string]*Message{},
+		approvals:    map[string][]*AutomodApproval{},
+		reactions:    map[string]*list.Element{},
+		reactionList: list.New(),
+		reactionsOf:  map[string][]string{},
 	}
 }
 
@@ -735,20 +857,21 @@ func (c *SpaceChat) hold(m *Message, v *AutomodVerdict) []ChatEvent {
 	return []ChatEvent{HeldEvent{m.copy(), v.clone()}}
 }
 
-// show puts m in the timeline, and the comments that were waiting for it, each looked at in turn. Holds c.mu.
+// show puts m in the timeline, and what was waiting for it, each looked at in turn. Holds c.mu.
 func (c *SpaceChat) show(m *Message) []ChatEvent {
 	c.add(m)
-	out := []ChatEvent{MessageEvent{m.copy()}}
-	if m.Thread != "" {
-		return out
-	}
-	lot := c.waiting[m.ID]
-	delete(c.waiting, m.ID)
+	return append([]ChatEvent{MessageEvent{m.copy()}}, c.unwait(m.ID)...)
+}
+
+// unwait takes again what waited for id, now shown: each is looked at as if it came now. Holds c.mu.
+func (c *SpaceChat) unwait(id string) []ChatEvent {
+	lot := c.waiting[id]
+	delete(c.waiting, id)
 	c.waitingCount -= len(lot)
+	var out []ChatEvent
+	// Another's may have come under its id while it waited: take passes over it.
 	for _, w := range lot {
-		if !c.known(w.ID) && c.roster.Can(w.From, PermComment) {
-			out = append(out, c.consider(w)...)
-		}
+		out = append(out, c.take(w)...)
 	}
 	return out
 }
@@ -1002,42 +1125,75 @@ func (c *SpaceChat) hubSaid(e HubEvent) {
 	}
 }
 
-// take takes m, heard or handed on, where the roster lets its writer write it and its thread's post is held (kept for
-// later where the post isn't shown yet): shown, or held for review. Answers what that changed. One here already stays
-// as it is: only an edit changes a message. Holds c.mu.
+// take takes m, heard or handed on, where the roster lets its writer write it and what it answers is shown (kept for
+// later where that isn't shown yet): shown, or held for review. Answers what that changed. One here already stays as it
+// is: only an edit changes a message. Holds c.mu.
 func (c *SpaceChat) take(m *Message) []ChatEvent {
 	if c.known(m.ID) || m.At > nowMs()+aheadMost {
 		return nil
 	}
 	if m.Thread == "" {
+		m.Depth = 0
 		if !c.roster.Can(m.From, PermChat) {
 			return nil
 		}
 		return c.consider(m)
 	}
-	// A thread hangs from a post, not from a comment.
-	post, shown := c.byID[m.Thread]
-	if h := c.held[m.Thread]; (shown && post.Thread != "") || (h != nil && h.Thread != "") {
+	parentID := m.Parent
+	if parentID == "" {
+		parentID = m.Thread
+	}
+	post, depth, shown, here := c.place(parentID)
+	// Under a message of the same post, at most ThreadDepthMost deep: a comment under its post, a reply under a comment
+	// or reply of the post "th" names.
+	if here && (post != m.Thread || depth >= ThreadDepthMost) {
 		return nil
 	}
-	if !shown {
-		// Its post isn't here yet, or the automod holds it: the comment waits for it.
-		lot := c.waiting[m.Thread]
-		if c.waitingCount < waitingMost && !slices.ContainsFunc(lot, func(w *Message) bool { return w.ID == m.ID }) {
-			c.waiting[m.Thread] = append(lot, m)
-			c.waitingCount++
+	if shown {
+		m.Depth = depth + 1
+		if !c.roster.Can(m.From, PermComment) {
+			return nil
 		}
-		return nil
+		return c.consider(m)
 	}
-	if !c.roster.Can(m.From, PermComment) {
-		return nil
+	// What it answers isn't here yet, or the automod holds it: it waits.
+	lot := c.waiting[parentID]
+	if c.waitingCount < waitingMost && !slices.ContainsFunc(lot, func(w *Message) bool { return w.ID == m.ID }) {
+		c.waiting[parentID] = append(lot, m)
+		c.waitingCount++
 	}
-	return c.consider(m)
+	return nil
+}
+
+// place answers, of the message with id, the post its thread hangs from (its own id for a post) and its depth; shown
+// where it is shown or a placeholder, here where it is that or held by the automod. Holds c.mu.
+func (c *SpaceChat) place(id string) (post string, depth int, shown, here bool) {
+	postOf := func(thread string) string {
+		if thread == "" {
+			return id
+		}
+		return thread
+	}
+	if m, ok := c.byID[id]; ok {
+		return postOf(m.Thread), m.Depth, true, true
+	}
+	if g, ok := c.gone[id]; ok {
+		return postOf(g.thread), g.depth, true, true
+	}
+	if m, ok := c.held[id]; ok {
+		return postOf(m.Thread), m.Depth, false, true
+	}
+	return "", 0, false, false
 }
 
 // add puts m, new here, in its place. Holds c.mu.
 func (c *SpaceChat) add(m *Message) {
 	c.byID[m.ID] = m
+	// Shown again (let through after an edit held it, or said again after its deletion): no longer a placeholder.
+	if _, ok := c.gone[m.ID]; ok {
+		delete(c.gone, m.ID)
+		c.goneOrder = slices.DeleteFunc(c.goneOrder, func(id string) bool { return id == m.ID })
+	}
 	// Mostly at the end: find the place from the back.
 	i := len(c.messages)
 	for i > 0 && before(m, c.messages[i-1]) {
@@ -1064,7 +1220,29 @@ func (c *SpaceChat) drop(id string) bool {
 	if i := slices.Index(c.messages, m); i >= 0 {
 		c.messages = slices.Delete(c.messages, i, i+1)
 	}
+	// Replies under it stay, under a placeholder.
+	under := func(x *Message) bool { return x.Parent == id }
+	if slices.ContainsFunc(c.messages, under) || c.heldUnder(id) {
+		if _, ok := c.gone[id]; !ok {
+			c.goneOrder = append(c.goneOrder, id)
+		}
+		c.gone[id] = &gone{id: id, thread: m.Thread, parent: m.Parent, depth: m.Depth, at: m.At}
+		for len(c.gone) > goneMost {
+			delete(c.gone, c.goneOrder[0])
+			c.goneOrder = c.goneOrder[1:]
+		}
+	}
 	return true
+}
+
+// heldUnder says whether the automod holds a message right under id. Holds c.mu.
+func (c *SpaceChat) heldUnder(id string) bool {
+	for _, h := range c.held {
+		if h.Parent == id {
+			return true
+		}
+	}
+	return false
 }
 
 // say seals what and says it in the room: kept for later comers, or to one alone.
@@ -1133,7 +1311,8 @@ func (c *SpaceChat) askSync() {
 type SendOptions struct {
 	// ReplyTo is the id of the message it replies to.
 	ReplyTo string
-	// Thread is the id of the message whose thread it goes in.
+	// Thread is what it answers: a post (a comment), a comment or a reply (a reply under it), down to
+	// [ThreadDepthMost]. One not here is taken for a post.
 	Thread string
 	// Embeds are cards under the words ([Embed]); with them the words may be empty. A card a reader would leave off
 	// is refused, as is a message too big for one of the hub's packets.
@@ -1167,9 +1346,18 @@ func (c *SpaceChat) SendWith(text string, o SendOptions) (Message, error) {
 		}
 	}
 	c.mu.Lock()
-	if post, ok := c.byID[o.Thread]; ok && post.Thread != "" {
-		c.mu.Unlock()
-		return Message{}, errors.New("a thread hangs from a post, not from a comment")
+	thread, deep := "", 0
+	if o.Thread != "" {
+		post, depth, _, here := c.place(o.Thread)
+		if here && depth >= ThreadDepthMost {
+			c.mu.Unlock()
+			return Message{}, fmt.Errorf("too deep: replies nest %d levels at most", ThreadDepthMost)
+		}
+		// Not here: a comment on it, as ever.
+		thread, deep = o.Thread, 1
+		if here {
+			thread, deep = post, depth+1
+		}
 	}
 	may, comments, name := c.roster.Can(c.me, PermToWrite(o.Thread != "")), c.roster.Can(c.me, PermComment), c.name
 	exempt, rules := c.exempt(c.me), c.rules().clone()
@@ -1192,7 +1380,8 @@ func (c *SpaceChat) SendWith(text string, o SendOptions) (Message, error) {
 		}
 	}
 	m := &Message{ID: hex.EncodeToString(RandomBytes(8)), From: c.me, Name: name, Text: firstRunes(t, WordsMost),
-		At: nowMs(), ReplyTo: o.ReplyTo, Thread: o.Thread, Embeds: embeds, Signed: true, Automod: verdict}
+		At: nowMs(), ReplyTo: o.ReplyTo, Thread: thread, Parent: o.Thread, Depth: deep, Embeds: embeds, Signed: true,
+		Automod: verdict}
 	fields := m.JSON()
 	if len(JSON(fields)) > MessageMost {
 		return Message{}, fmt.Errorf("too big: a message is %d bytes at most", MessageMost)
@@ -1210,6 +1399,287 @@ func (c *SpaceChat) SendWith(text string, o SendOptions) (Message, error) {
 	out := m.copy()
 	c.mu.Unlock()
 	return out, nil
+}
+
+// --- threads -------------------------------------------------------------------------------------------------------
+
+// Tree answers the post id (or a comment or reply) and everything under it, oldest first at each level by when written
+// and then id, as in every library. A deleted message with replies under it is a node with no message; one with none
+// is left out. False where id isn't here.
+func (c *SpaceChat) Tree(id string) (ThreadNode, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.tree(id)
+}
+
+// treeEntry is a message or a placeholder, put under its parent in tree.
+type treeEntry struct {
+	id      string
+	at      uint64
+	message *Message
+	depth   int
+}
+
+// tree is Tree. Holds c.mu.
+func (c *SpaceChat) tree(id string) (ThreadNode, bool) {
+	under := map[string][]treeEntry{}
+	put := func(parent string, n treeEntry) {
+		if parent != "" {
+			under[parent] = append(under[parent], n)
+		}
+	}
+	for _, m := range c.messages {
+		put(m.Parent, treeEntry{m.ID, m.At, m, m.Depth})
+	}
+	for _, id := range c.goneOrder {
+		g := c.gone[id]
+		put(g.parent, treeEntry{g.id, g.at, nil, g.depth})
+	}
+	var node func(n treeEntry, seen int) (ThreadNode, bool)
+	node = func(n treeEntry, seen int) (ThreadNode, bool) {
+		lot := under[n.id]
+		slices.SortStableFunc(lot, func(a, b treeEntry) int {
+			if a.at != b.at {
+				if a.at < b.at {
+					return -1
+				}
+				return 1
+			}
+			return strings.Compare(a.id, b.id)
+		})
+		var children []ThreadNode
+		// No deeper than a thread goes, whatever was kept.
+		if seen < ThreadDepthMost {
+			for _, x := range lot {
+				if t, ok := node(x, seen+1); ok {
+					children = append(children, t)
+				}
+			}
+		}
+		if n.message == nil && len(children) == 0 {
+			return ThreadNode{}, false
+		}
+		t := ThreadNode{ID: n.id, Depth: n.depth, Children: children}
+		if n.message != nil {
+			m := n.message.copy()
+			t.Message = &m
+		}
+		return t, true
+	}
+	if m, ok := c.byID[id]; ok {
+		return node(treeEntry{id, m.At, m, m.Depth}, m.Depth)
+	}
+	if g, ok := c.gone[id]; ok {
+		return node(treeEntry{id, g.at, nil, g.depth}, g.depth)
+	}
+	return ThreadNode{}, false
+}
+
+// Children answers the messages shown right under id (a post, comment or reply), oldest first.
+func (c *SpaceChat) Children(id string) []Message {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var out []Message
+	for _, m := range c.messages {
+		if m.Parent == id {
+			out = append(out, m.copy())
+		}
+	}
+	return out
+}
+
+// ChildCount answers how many messages are shown right under id. Where id was deleted and this isn't 0, show a
+// placeholder.
+func (c *SpaceChat) ChildCount(id string) int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	n := 0
+	for _, m := range c.messages {
+		if m.Parent == id {
+			n++
+		}
+	}
+	return n
+}
+
+// ReplyCount answers how many messages are shown under id, at every depth.
+func (c *SpaceChat) ReplyCount(id string) int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	n := 0
+	var count func(t ThreadNode)
+	count = func(t ThreadNode) {
+		for _, x := range t.Children {
+			if x.Message != nil {
+				n++
+			}
+			count(x)
+		}
+	}
+	if t, ok := c.tree(id); ok {
+		count(t)
+	}
+	return n
+}
+
+// --- reactions -----------------------------------------------------------------------------------------------------
+
+// Reactions answers the reactions on message id: each emoji, most first, then the one first used first.
+func (c *SpaceChat) Reactions(id string) []ReactionCount {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	by := map[string][]*reaction{}
+	var emoji []string
+	for _, k := range c.reactionsOf[id] {
+		r := c.reactions[k].Value.(*reaction)
+		if !r.on || c.roster.Banned[r.by] {
+			continue
+		}
+		if _, ok := by[r.emoji]; !ok {
+			emoji = append(emoji, r.emoji)
+		}
+		by[r.emoji] = append(by[r.emoji], r)
+	}
+	for _, lot := range by {
+		slices.SortFunc(lot, func(a, b *reaction) int {
+			if a.at != b.at {
+				if a.at < b.at {
+					return -1
+				}
+				return 1
+			}
+			return strings.Compare(a.by, b.by)
+		})
+	}
+	// Of two emoji as many and first used at once, by their Unicode scalar values: Go compares valid UTF-8 so.
+	slices.SortFunc(emoji, func(a, b string) int {
+		x, y := by[a], by[b]
+		if len(x) != len(y) {
+			return len(y) - len(x)
+		}
+		if x[0].at != y[0].at {
+			if x[0].at < y[0].at {
+				return -1
+			}
+			return 1
+		}
+		return strings.Compare(a, b)
+	})
+	out := make([]ReactionCount, len(emoji))
+	for i, e := range emoji {
+		rc := ReactionCount{Emoji: e, Count: len(by[e])}
+		for _, r := range by[e] {
+			rc.By = append(rc.By, r.by)
+			rc.Mine = rc.Mine || r.by == c.me
+		}
+		out[i] = rc
+	}
+	return out
+}
+
+// React reacts to message id (a post, comment or reply) with emoji, signed; once a person an emoji.
+func (c *SpaceChat) React(id, emoji string) error { return c.react(id, emoji, true) }
+
+// Unreact takes back this install's reaction with emoji on message id.
+func (c *SpaceChat) Unreact(id, emoji string) error { return c.react(id, emoji, false) }
+
+func (c *SpaceChat) react(id, emoji string, on bool) error {
+	if !IsEmoji(emoji) {
+		return fmt.Errorf("not a reaction: an emoji is 1 to %d characters, with no spaces", EmojiMost)
+	}
+	c.mu.Lock()
+	if !c.known(id) {
+		c.mu.Unlock()
+		return ErrNoSuchMessage
+	}
+	if !c.roster.Can(c.me, PermComment) {
+		c.mu.Unlock()
+		return ErrNotAllowed("this space's roles don't let you react")
+	}
+	had := c.reactionAt(reactionKey(id, c.me, emoji))
+	if (had != nil && had.on) == on {
+		c.mu.Unlock()
+		return nil
+	}
+	if on && c.reactedWith(id, c.me) >= ReactionsPerPerson {
+		c.mu.Unlock()
+		return fmt.Errorf("too many: %d reactions on a message at most", ReactionsPerPerson)
+	}
+	// Later than the last, or no reader would take it. Said before c.mu is let go, so two are said in the order of
+	// their times.
+	at := nowMs()
+	if had != nil {
+		at = max(at, had.at+1)
+	}
+	packet, err := c.saySigned("react", Obj{{"id", id}, {"e", emoji}, {"on", on}, {"at", at}}, true)
+	if err != nil {
+		c.mu.Unlock()
+		return err
+	}
+	out := c.takeReaction(&reaction{id: id, by: c.me, emoji: emoji, on: on, at: at, packet: packet})
+	c.mu.Unlock()
+	c.emit(out)
+	return nil
+}
+
+// reactionAt answers the reaction held under key; nil where none. Holds c.mu.
+func (c *SpaceChat) reactionAt(key string) *reaction {
+	if e, ok := c.reactions[key]; ok {
+		return e.Value.(*reaction)
+	}
+	return nil
+}
+
+// reactedWith answers how many emoji by has on message id. Holds c.mu.
+func (c *SpaceChat) reactedWith(id, by string) int {
+	n := 0
+	for _, k := range c.reactionsOf[id] {
+		if r := c.reactions[k].Value.(*reaction); r.by == by && r.on {
+			n++
+		}
+	}
+	return n
+}
+
+// takeReaction keeps a signed reaction where it is the newest of its writer's with its emoji on its message (of two as
+// new, the packet that sorts last), and its writer may comment. It may come before its message, so it is kept for it.
+// Holds c.mu.
+func (c *SpaceChat) takeReaction(r *reaction) []ChatEvent {
+	if !c.roster.Can(r.by, PermComment) {
+		return nil
+	}
+	key := reactionKey(r.id, r.by, r.emoji)
+	had := c.reactionAt(key)
+	if had != nil && (had.at > r.at || (had.at == r.at && had.packet >= r.packet)) {
+		return nil
+	}
+	hadOn := had != nil && had.on
+	if r.on && !hadOn && c.reactedWith(r.id, r.by) >= ReactionsPerPerson {
+		return nil
+	}
+	if had != nil {
+		c.reactionList.Remove(c.reactions[key])
+	} else {
+		c.reactionsOf[r.id] = append(c.reactionsOf[r.id], key)
+	}
+	c.reactions[key] = c.reactionList.PushBack(r)
+	for len(c.reactions) > reactionsMost {
+		front := c.reactionList.Front()
+		old := front.Value.(*reaction)
+		c.reactionList.Remove(front)
+		k := reactionKey(old.id, old.by, old.emoji)
+		delete(c.reactions, k)
+		lot := slices.DeleteFunc(c.reactionsOf[old.id], func(x string) bool { return x == k })
+		if len(lot) == 0 {
+			delete(c.reactionsOf, old.id)
+		} else {
+			c.reactionsOf[old.id] = lot
+		}
+	}
+	if hadOn != r.on {
+		return []ChatEvent{ReactionEvent{r.id, r.by, r.emoji, r.on}}
+	}
+	return nil
 }
 
 // Edit edits one of this install's own messages. Words the automod would block are refused, as in sending
@@ -1649,6 +2119,38 @@ func (c *SpaceChat) read(m Obj, clear, sender string, out *heardOutcome) {
 		if a := AutomodApprovalFromJSON(m.Get("a")); a != nil && a.By == writer && c.wantsApproval(a) && a.SignedIn(c.room) {
 			out.events = append(out.events, c.takeApproval(a)...)
 		}
+	case "react":
+		// Signed only: who reacted is never the relay's word.
+		id, ok := m.Str("id")
+		e, _ := m.Str("e")
+		on, isBool := m.Get("on").(bool)
+		if !signed || !ok || id == "" || utf8.RuneCountInString(id) > 64 || !IsEmoji(e) || !isBool {
+			break
+		}
+		if at, ok := timeIn(m, "at"); ok && at <= nowMs()+aheadMost {
+			out.events = append(out.events, c.takeReaction(&reaction{id: id, by: writer, emoji: e, on: on, at: at, packet: packet})...)
+		}
+	case "reacts":
+		// Reactions handed on with a history: each read by its own signature, whoever passes it.
+		list, _ := m.Get("r").([]any)
+		if len(list) > answerMost {
+			list = list[:answerMost]
+		}
+		for _, x := range list {
+			p, ok := x.(string)
+			if !ok {
+				continue
+			}
+			v, err := ParseJSON([]byte(p))
+			if err != nil {
+				continue
+			}
+			if inner, ok := v.(Obj); ok && inner.Has("sg") {
+				if t, _ := inner.Str("t"); t == "react" {
+					c.read(inner, p, sender, out)
+				}
+			}
+		}
 	case "amoks":
 		// Approvals handed on with a history: each signed by its moderator, whoever passes it.
 		list, _ := m.Get("a").([]any)
@@ -1736,6 +2238,16 @@ func (c *SpaceChat) answerSync(asker string, m Obj, roster *Roster) []Obj {
 		}
 		for i := 0; i < len(approvals); i += approvalLot {
 			says = append(says, Obj{{"t", "amoks"}, {"to", asker}, {"a", approvals[i:min(i+approvalLot, len(approvals))]}})
+		}
+		// And their reactions, each its latest packet: an older build passes over "reacts" too.
+		var reactions []any
+		for _, x := range all {
+			for _, k := range c.reactionsOf[x.ID] {
+				reactions = append(reactions, c.reactions[k].Value.(*reaction).packet)
+			}
+		}
+		for i := 0; i < len(reactions); i += reactionsLot {
+			says = append(says, Obj{{"t", "reacts"}, {"to", asker}, {"r", reactions[i:min(i+reactionsLot, len(reactions))]}})
 		}
 	}
 	if am := c.automod; am != nil {
