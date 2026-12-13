@@ -329,7 +329,7 @@ func (p *tester) open(t *testing.T, space Space, st *MembersState) {
 
 func (p *tester) openInvite(t *testing.T) {
 	t.Helper()
-	eventually(t, func() bool { p.mu.Lock(); defer p.mu.Unlock(); return len(p.invites) > 0 })
+	eventuallyIn(t, func() bool { p.mu.Lock(); defer p.mu.Unlock(); return len(p.invites) > 0 })
 	p.mu.Lock()
 	i := p.invites[len(p.invites)-1]
 	p.mu.Unlock()
@@ -350,7 +350,7 @@ func (p *tester) removed() bool {
 	return slices.ContainsFunc(p.events, func(e ChatEvent) bool { _, ok := e.(RemovedEvent); return ok })
 }
 
-func eventually(t *testing.T, ok func() bool) {
+func eventuallyIn(t *testing.T, ok func() bool) {
 	t.Helper()
 	for i := 0; i < 200; i++ {
 		if ok() {
@@ -390,7 +390,7 @@ func TestARemovedMemberOpensNothingSaidAfter(t *testing.T) {
 	if _, err := owner.chat.Send("before"); err != nil {
 		t.Fatal(err)
 	}
-	eventually(t, func() bool { return slices.Contains(bob.texts(), "before") && slices.Contains(alice.texts(), "before") })
+	eventuallyIn(t, func() bool { return slices.Contains(bob.texts(), "before") && slices.Contains(alice.texts(), "before") })
 	bobState := MembersStateFromJSON(bob.chat.MembersState(), space.Owner, space.ChatRoom())
 	// What is on its way from before is let land first: Bob was a member when it was said.
 	settleGo()
@@ -399,14 +399,14 @@ func TestARemovedMemberOpensNothingSaidAfter(t *testing.T) {
 	if l.Epoch != 2 || !slices.Equal(l.Out, []string{bob.keys.ID()}) {
 		t.Fatalf("%+v", l)
 	}
-	eventually(t, bob.removed)
+	eventuallyIn(t, bob.removed)
 	if _, err := owner.chat.Send("after"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := alice.chat.Send("after too"); err != nil {
 		t.Fatal(err)
 	}
-	eventually(t, func() bool { return slices.Contains(alice.texts(), "after") })
+	eventuallyIn(t, func() bool { return slices.Contains(alice.texts(), "after") })
 	settleGo()
 	tried := [][]byte{space.Key()}
 	for _, k := range bobState.Keys {
@@ -469,7 +469,7 @@ func historyCase(t *testing.T, policy string) (*tester, *tester) {
 	carol.openInvite(t)
 	settleGo()
 	_, _ = owner.chat.Send("three")
-	eventually(t, func() bool { return slices.Contains(carol.texts(), "three") })
+	eventuallyIn(t, func() bool { return slices.Contains(carol.texts(), "three") })
 	settleGo()
 	return owner, carol
 }

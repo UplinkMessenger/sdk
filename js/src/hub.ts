@@ -57,6 +57,8 @@ export interface HubInfo {
   react: boolean;
   /** It takes a packet to one in a room (Kind.TO_ROOM_ONE). */
   roomOne: boolean;
+  /** It sends push notifications: it takes registrations and hints (`PROTOCOL.md`, "Push"). */
+  push: boolean;
   /** The sign-in bound to a host. */
   v2: boolean;
   /** Its clock and when it started, in milliseconds. */
@@ -258,6 +260,7 @@ export class Hub {
       hub = new Hub(ws, keys, device, {
         react: hello.react === true,
         roomOne: answer.one === true || hello.one === true,
+        push: hello.push === true || answer.push === true,
         v2,
         now: num(answer.now),
         since: num(answer.since),

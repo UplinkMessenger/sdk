@@ -101,6 +101,8 @@ type HubInfo struct {
 	React bool
 	// RoomOne: it takes a packet to one in a room (KindToRoomOne).
 	RoomOne bool
+	// Push: it sends push notifications, taking registrations and hints (PROTOCOL.md, "Push").
+	Push bool
 	// V2: the sign-in bound to a host.
 	V2 bool
 	// Now and Since are its clock and when it started, in milliseconds.
@@ -284,7 +286,8 @@ func ConnectWith(ctx context.Context, rawURL string, keys *Keys, device string, 
 		keys: keys, id: keys.ID(), device: device, conn: conn,
 		info: HubInfo{
 			React: hello.Get("react") == true, RoomOne: answer.Get("one") == true || hello.Get("one") == true, V2: v2,
-			Now: num(answer, "now"), Since: num(answer, "since"), Held: num(answer, "held"),
+			Push: hello.Get("push") == true || answer.Get("push") == true,
+			Now:  num(answer, "now"), Since: num(answer, "since"), Held: num(answer, "held"),
 		},
 		joins: map[string]chan Obj{}, wake: make(chan struct{}, 1), done: make(chan struct{}),
 	}

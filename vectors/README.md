@@ -24,3 +24,12 @@ owner, a member list's entries, digest, signed bytes and signature, a key box an
 invite's key, the epochs each history policy owes, which list takes another's place (`order`), and what is read as a
 list (`reads`). Written by the TypeScript library: `node scripts/members-vectors.ts > ../vectors/members.json` in `js/`.
 Every language's library has a test that reads it.
+
+`push.json` holds what every library's pushes must do (`PROTOCOL.md`, "Push"): the push keys and reply buckets made
+from a space's key, hints each library seals byte for byte (signatures are deterministic) and the frames that carry
+them, which hints open, which a device shows by the roster it holds, and the frames that register a device. Written by
+the Rust core: `cargo run -q --example push_vectors > vectors/push.json`.
+
+`threads.json` holds comments three levels deep and reactions ([PROTOCOL.md](../PROTOCOL.md), Threads and Reactions):
+signed packets a reader hears in order, and the tree, the counts and the reactions it must then hold, the same in
+every library. Written by `node vectors/threads.ts > vectors/threads.json` (every key fixed, so it comes out the same).

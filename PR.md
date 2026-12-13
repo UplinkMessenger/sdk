@@ -109,12 +109,14 @@ check: see who is on the list, and say packets nobody else takes.
 
 ## What passes
 
-- JavaScript: `tsc` clean, `npm test` 70 pass, 0 fail (22 live tests skipped without a relay); `members.json`
+Run after merging main (nested comments #1, push hints #2) into this branch:
+
+- JavaScript: `tsc` clean, `npm test` 89 pass, 0 fail (22 live tests skipped without a relay); `members.json`
   regenerates byte for byte.
 - Go: `gofmt`, `go vet` clean; `go test ./...` passes, and the members tests under `-race`.
-- Rust: `cargo fmt --check` clean; `cargo test --workspace` passes (7 new in `core/tests/members.rs`); `core.json`
-  regenerates byte for byte; no new clippy warnings (the two it gives are older, in `hub.rs` and `roster.rs`).
-- Dart: `dart analyze` clean; `dart test` 62 pass (26 live tests skipped).
+- Rust: `cargo fmt --check` clean; `cargo test --workspace` passes (7 new in `core/tests/members.rs`); `core.json` and
+  `push.json` regenerate byte for byte; no new clippy warnings (those it gives are older).
+- Dart: `dart analyze` clean; `dart test` 79 pass (26 live tests skipped).
 - `web/`: `npm run check`, `npm test` (14 pass) and `npm run build`.
 - The relay-run tests in Rust and Dart were run 15 and 6 times over without a failure.
 - Not run: the live tests against a real relay (no relay here), and the docs' example check (`uplink-docs`).
@@ -134,6 +136,9 @@ check: see who is on the list, and say packets nobody else takes.
 ## What remains
 
 - The relay's side, above.
+- Push hints (#2) in a members-only space are sealed with keys made from the space's seed key, which a removed member
+  keeps: they carry no words, but a removed member who still gets them could tell that a leader posted, or who was
+  answered. Making push keys follow the epochs is a follow-up.
 - The Uplink app reads none of this yet: a members-only space opens only in the SDK.
 - Lists over 20,000 members.
 
