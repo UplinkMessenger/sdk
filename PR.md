@@ -1,145 +1,111 @@
-# Members-only spaces: a signed member list, epoch keys, a history policy, and the relay's admission check
+# Push notifications that say nothing (Ask 3)
 
-HelloTrade's Ask 1: paid spaces where only the people the platform lets in can read, and where someone removed loses
-access to everything said after they leave. Today a space's key is made from its seed, so whoever once held the link can
-read the room forever. A members-only space keeps the seed for its room's name and the few packets about membership, and
-seals everything people say with an **epoch key** that is handed to each member alone, sealed to their public key.
-Removing anyone starts a new epoch.
+HelloTrade wants a phone to light up when a leader posts, and when someone replies to you, without the relay (or Apple,
+or Google) learning what was said or, as far as we can, who was replied to. This PR adds that to all four libraries,
+with shared vectors, and writes down what the relay must do. The relay itself is `UplinkMessenger/uplink-relay`, not
+this repository: its part is specified, not built.
 
-Spaces that aren't members-only, global chat among them, are unchanged byte for byte: nothing new is said in them and
-nothing they say is read differently. `chat.send` and its errors are unchanged ("blocked by the automod: …", and
-`m.automod.action === 'hold'`).
+> The brief pointed at `CLAUDE.md` for Ask 3's write-up; no such file is in the repository or its history, so this
+> follows the brief as given to this session.
 
-> The brief asked for `CLAUDE.md` to be read first. There is no `CLAUDE.md` in this repository (on any branch), so this
-> follows the task as it was handed over.
+## What a device does
 
-## What a members-only space is
+1. **Registers** for a space: `chat.registerPush({ platform: 'apns' | 'fcm', token, wants: ['leaderPost', 'replyToMe'] })`.
+   One JSON frame to the hub, over the signed-in connection, so the relay knows the install and device it belongs to.
+2. **Unregisters**: `chat.unregisterPush()` for one space; `unregisterAllPush(hub)` on sign-out (every space of this
+   device). The chat unregisters by itself when this install is put out of the space (`removed`).
+3. **Sends a hint** with each message, where the hub says it takes them (`hello.push`):
+   - `leaderPost` where the message is a post (no thread) and its writer is a **leader**: the owner, or someone who may
+     post and whose role outranks the one newcomers get. In a feed that is whoever posts; in an open chat, the
+     moderators and admins, so every member's every line doesn't buzz everyone's phone.
+   - `replyToMe` where it answers someone: the writer of its **parent** (the message it replies to, else the post whose
+     thread it is in). Ask 2's deeper threads only change what the parent is (`parentOf` in each library); the hint
+     goes to the parent's writer at any depth.
+   - Nothing while the automod holds the message: the others don't see it yet.
+4. **Opens a pushed hint** in the app: `openHint(pushKeys, h)` checks it was sealed for this space and signed by its
+   writer, and `hintShows(hint, { me, roster, wants })` says whether to show it (`'leaderPost'`, `'replyToMe'`, or
+   null), checking the writer against the roster the app holds. The hint carries the message's id (and thread and
+   parent), its writer and the writer's name: never its words.
 
-- `Space.createMembersOnly(name, owner)` makes one (Go `CreateMembersOnlySpace`, Rust `Space::create_members_only`,
-  Dart `Space.createMembersOnly`). It has **no link**: `space.link` throws in JavaScript and Dart (`StateError`) and is
-  empty in Go and Rust. Its chat room is bound to its owner as a read-only room is
-  (`sha256("ghost-members|" ‖ base ‖ owner)`), so nobody else can open it first on the hub.
-- People are let in **by public key**: `addMember(publicKey)` signs a new member list and sends the new member an
-  **invite** to their name on the hub (`Kind.TO_PEER`, held by the hub while they are away), sealed to their key: the
-  space (its seed), the member list and their epoch keys. Nothing anyone can forward opens the space.
+## What the relay sees
 
-## The signed member list
+| | Relay sees | Relay doesn't see |
+|---|---|---|
+| Registration | the install and device (as signed in), the scope, the APNs/FCM token, the kinds wanted, a **reply bucket** (0–255) | the space's name, seed or key |
+| Hint | the scope, the sender (as signed in), the kinds, the buckets of whoever is replied to, a sealed blob padded to 256 bytes | the words, the message id, who exactly is replied to |
 
-`{t: "members", l: {...}}`, said kept in the room (sealed with the seed's key, which every member and the relay's
-admission check can read: it holds no secret), and given to the hub. Signed by the owner, or by an admin the owner named
-**in the list** (`a`, each with the owner's form-2 grant), so the hub and every reader check it without the roster:
+**Scope.** Every push name comes from one key, `K` (the space's key today; see Ask 1): scope =
+`derive(K, 'push scope')[0..16]`, its token `derive(K, 'push token')`, the hint key `derive(K, 'push hint')`, and the reply
+key `derive(K, 'push reply')`. The relay holds the token's hash as it does a room's: only whoever holds the key can
+register or hint in a scope.
 
-| field | |
-|---|---|
-| `rm` | the chat room |
-| `v` | version, greater with every change |
-| `ke`, `ka` | the current key epoch and when it began (ms) |
-| `h`, `hd` | history policy: `all`, `fromJoin`, or `lastDays` with `hd` days |
-| `n`, `d` | how many members, and the SHA-256 of all of them (`[[publicKey, joinEpoch, joinedAt], …]`, sorted) |
-| `out` | who this update removed (1,000 at most), so a removed reader knows without the whole list |
-| `a` | admins who may sign the list: id → the owner's grant |
-| `by`, `k`, `s` | the signer, their key, their signature over `ghost-hangout members v1|` and the rest |
+**Who is replied to.** A reply hint carries buckets, not people: one byte of `HMAC(reply key, id)`. The relay wakes every
+device in those buckets that wants replies; each opens the hint and shows it only if it names them. In a space of
+thousands, a bucket is dozens of people. In a small one it is often one person, and the relay can tell who was replied
+to: said plainly in `PROTOCOL.md`. Pushes are data-only (FCM `data`, APNs background or a service extension's
+`mutable-content`), so a device that isn't named drops it unseen.
 
-The members themselves go in pages of 400 (`{t: "mpage"}`), checked against `d`; a list holds 20,000 members at most.
-A bulk add or remove is one signed update. An admin can't change `a` or go past version 2^31 − 1; the owner can.
+## Members-only spaces (Ask 1)
 
-## Epoch keys and the history policy
+The push names all come from `K`, which each chat gets from one place (`pushKey` in each library: the space's key now).
+Ask 1 points it at the key the members hold now. Removing someone then moves the scope: the removed device's
+registration sits in a scope nobody hints to any more, and can't open a new hint. Members re-register under the new
+scope when the key turns (Ask 1's event for it calls `registerPush` again). Until Ask 1 rotates a key, a removed member
+who doesn't unregister keeps getting hints they can open (ids and names, no words): the roster check in `hintShows`
+hides them in an honest app only.
 
-- Every packet in a members-only room is `epoch (4 bytes, big-endian) ‖ sealed`. Epoch 0 is the seed's key (the list,
-  its pages, key boxes, and asking for them); every other epoch has a random 32-byte key.
-- A **box** gives one member one epoch's key and start: AES-GCM under
-  `derive(conversationKey(issuer, member), "members key|<room>|<epoch>")`. Only the issuer and the member can make or
-  open it, so a box needs no signature; it counts where its issuer may sign the list.
-- **Removing** anyone starts a new epoch, and its key goes to everyone left. **Adding** starts one where the policy is
-  `fromJoin`, so a newcomer can't read what was said earlier in the epoch they join.
-- **History policy**, set by the owner or a list admin (`setHistoryPolicy`), decides which old epochs a newcomer is given:
-  `all` every one, `fromJoin` none before they joined, `lastDays: N` those that ended less than N days before they
-  joined. For `lastDays` the backend rotates on a schedule (`tick()`, daily) so the window is a day wide at most. Admins
-  hold every epoch, to hand them on. A changed policy holds for whoever joins next.
-- A member who missed a rotation asks (`mkeys?`); an admin who is there answers with the boxes they are owed.
+## Ask 2 (threads 3 deep)
 
-## The backend admin API (Node, no browser)
+`replyToMe` goes to the parent's writer, found by `parentOf(message)`: `replyTo`, else `thread`. Ask 2 makes the parent of
+a deep comment the comment it hangs from; it changes `parentOf` (or the field it reads) and nothing else here.
 
-`MembersAdmin` (JavaScript, runtime-neutral, in `js/src`): `addMember`, `addMembers`, `removeMember`, `removeMembers`,
-`members`, `setHistoryPolicy`, `rotate`, `tick`, and `state()` to persist the keyring and list between runs. The same
-methods are on `SpaceChat` in every library, for an admin's own device.
+## Changes
 
-## Two holes found while building it, closed in every library
+- `js/src/push.ts`, `dart/lib/src/push.dart`, `go/push.go`, `core/src/push.rs`: push keys, buckets, sealing and opening a
+  hint, whether it shows, the frames. `SpaceChat`: `registerPush`, `unregisterPush`, the hint on send, unregistering when
+  removed. `Hub`: `info.push`.
+- `vectors/push.json`, written by `cargo run --example push_vectors`: keys, buckets, sealed hints byte for byte, what
+  opens and what doesn't, what shows to whom, the frames. Each library's test reads it; CI checks the Rust output.
+- `PROTOCOL.md`: "Push" (the device's side, and the relay's: storing registrations, matching, data-only pushes,
+  limits, logs).
+- Examples: `js/examples/react-native-push.ts` (React Native: Firebase Messaging and Notifee as stand-ins passed in),
+  `dart/example/push.dart` (Flutter's `firebase_messaging` shape).
+- `chat.send` and its errors are as they were: "blocked by the automod: …", and a held message's `automod.action` is
+  `hold`. A hint that fails to go never fails the send.
 
-- **History answers bypassed the policy.** A member answering `sync?` handed on everything it held, so a `fromJoin`
-  newcomer got earlier messages as plaintext from a peer. Answers in a members-only space now start at the first epoch
-  the asker is owed, and a non-member gets none.
-- **A moment between a list and its key.** A member who had taken a list removing someone, but not yet the new epoch's
-  box, still sealed under the old key, which the removed member holds. Nothing is now said under an epoch older than
-  the list's (`not allowed: this install holds no key of the space's newest epoch yet`) until its key comes.
+## What the relay team builds (`uplink-relay`)
 
-## Removed clients
+All of it is in `PROTOCOL.md`, "Push" → "The relay". In short:
 
-A client emits `removed` (`{type: "removed", banned: false}`; `RemovedEvent` in Go and Dart, `ChatEvent::Removed` in
-Rust) and closes where a newer list it believes names it in `out`
-or leaves it out, or where the hub says it was put out of the room.
+1. Say `"push": true` in the hello. The libraries send no push frame to a relay that doesn't.
+2. `{"push":"reg"}`: the first frame in a scope sets its token (kept as a hash); store
+   `(scope, id, device) → platform, token, kinds, bucket, env, app, ios, when`; answer `{"push":"ok","about":"reg","s":…}`
+   or `{"push":"err",…}`.
+3. `{"push":"unreg"}`, with `s` or without (every scope of the device): drop, answer ok.
+4. `{"push":"hint"}`: check the token; wake each device in the scope but the sender's own where `lp` is hinted and
+   wanted, or `rm` is hinted and wanted and the device's bucket is in `rb`. Once a hint a device. No answer.
+5. Push data only: FCM `data: {u: "1", s, h}`; APNs `{"aps":{"content-available":1},"u":{s,h}}` (push type `background`),
+   or a placeholder alert with `mutable-content` where the registration says `"ios":"nse"`.
+6. Drop tokens APNs/FCM say are gone, and registrations not renewed in 30 days.
+7. Limits (proposed, the relay team's to tune): 30 hints/min a sender a scope, 20 pushes/min a device, 10
+   registrations/min a connection, 500 scopes a device, 100,000 registrations a scope, 8 buckets and 4,096 bytes of `h`
+   a hint.
+8. Logs: scope, counts and outcomes only. No tokens (a short hash at most), no `h`, no buckets, no tie between a
+   hint's sender and who was woken.
 
-## The relay's admission check (specified, not built here)
+## Status
 
-The relay is `UplinkMessenger/uplink-relay`, not this repository. `PROTOCOL.md` ("Members-only spaces: the hub") says
-what it must do; in short:
+- Rust, JS, Go and Dart each pass `vectors/push.json` (hints sealed byte for byte, what opens, what shows, the
+  frames) and a chat test against a stand-in hub: registering, a leader's post, a comment answering it, an answer to
+  that comment (the parent's writer, not the post's), nothing for a member's post, a reply to oneself or a held
+  message, unregistering, unregistering by itself when kicked, and nothing at all to a relay without pushes.
+- Every suite passes as before: `cargo test --workspace`, `npm test` and `tsc` (and the RN example type-checks),
+  `go vet` and `go test`, `dart analyze` and `dart test`, and `web/`'s check, tests and build. The live tests against a
+  relay weren't run here: they need `uplink-relay`, which doesn't send pushes yet, so no push frame is sent there.
+- CI: the push vectors are checked against the Rust output, and the RN example is type-checked.
 
-1. A join carrying `mo: {base, owner}` makes the room members-only where `room = sha256("ghost-members|" ‖ base ‖ owner)[0..16]`.
-2. It takes a list (`{"members": room, "l": …}`, then its pages) only by the rules every library holds to, and keeps the newest.
-3. It admits a join only from the owner or a member; answers `ok: false, err: "not a member"` otherwise.
-4. On taking a list, it puts out every connection in the room that isn't on it (`{"room": …, "out": "members"}`), and
-   takes no packet into the room from anyone not on it.
-5. It answers a members-only join with `mo: true`, so a client knows it is enforced (`chat.relayChecksMembers`).
+## Not done here
 
-The rules to check a list are pure functions in every library (`MemberList.fromJson`, `replaces`, `admits`,
-`membersRoom`), so the relay, which is written in Dart, can call the Dart package's.
-
-Until the relay does this, a members-only space still holds: a removed member keeps the room's name and its seed, and
-can still be handed packets, but can open nothing sealed after they were removed. What they could still do without the
-check: see who is on the list, and say packets nobody else takes.
-
-## Tests
-
-- `vectors/members.json`: the room, a list's signed bytes and signature, its digest, a box, a packet's frame, and which
-  epochs each policy owes a member; every library reproduces it.
-- In every library: a removed member given every raw packet said after their removal opens none of them with all they
-  hold; `fromJoin`, `all` and `lastDays` newcomers open exactly the epochs they are owed; lists are refused from a
-  removed admin, with a changed `a` from an admin, and out of order; a space that isn't members-only says the same bytes
-  as before.
-
-## What passes
-
-Run after merging main (nested comments #1, push hints #2) into this branch:
-
-- JavaScript: `tsc` clean, `npm test` 89 pass, 0 fail (22 live tests skipped without a relay); `members.json`
-  regenerates byte for byte.
-- Go: `gofmt`, `go vet` clean; `go test ./...` passes, and the members tests under `-race`.
-- Rust: `cargo fmt --check` clean; `cargo test --workspace` passes (7 new in `core/tests/members.rs`); `core.json` and
-  `push.json` regenerate byte for byte; no new clippy warnings (those it gives are older).
-- Dart: `dart analyze` clean; `dart test` 79 pass (26 live tests skipped).
-- `web/`: `npm run check`, `npm test` (14 pass) and `npm run build`.
-- The relay-run tests in Rust and Dart were run 15 and 6 times over without a failure.
-- Not run: the live tests against a real relay (no relay here), and the docs' example check (`uplink-docs`).
-
-## API changes to note
-
-- A new chat event for a changed list: `{type: 'members'}` in JS, `MembersEvent` in Go and Dart, `ChatEvent::Members`
-  in Rust. Code that matches every `ChatEvent` exhaustively (a Rust `match`, a Dart `switch` on the sealed class) needs a
-  case for it; the CLI's is added.
-- `Hub.joinRoom` (JS), `JoinWith` (Go), `join_with` (Rust), `joinWith` (Dart): join with extra fields and get the whole
-  answer. `join` is unchanged and sends the same bytes.
-- Rust's `Space` gains a public field, `members_only`, so a `Space { … }` literal needs it.
-- Opening a members-only space from kept state: `members:` (JS, Dart), `WithMembers` (Go), `SpaceChat::open_with`
-  (Rust). Invites: `SpaceChat.onInvite` / `readInvite` (JS), `OnInvite` / `ReadInvite` (Go), `SpaceChat::on_invite` /
-  `read_invite` (Rust), `invitesFrom` / `readInvite` (Dart).
-
-## What remains
-
-- The relay's side, above.
-- Push hints (#2) in a members-only space are sealed with keys made from the space's seed key, which a removed member
-  keeps: they carry no words, but a removed member who still gets them could tell that a leader posted, or who was
-  answered. Making push keys follow the epochs is a follow-up.
-- The Uplink app reads none of this yet: a members-only space opens only in the SDK.
-- Lists over 20,000 members.
-
-🤖 Generated with [Claude Code](https://claude.com/claude-code)
+- The relay (above).
+- Ask 1's key rotation and Ask 2's deeper parents: hooks only.
+- A live test of pushes: the relay in CI doesn't send them. The libraries' tests check frames against a stand-in hub.
