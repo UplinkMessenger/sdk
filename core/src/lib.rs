@@ -22,6 +22,7 @@ pub mod chat;
 pub mod crypto;
 pub mod embed;
 pub mod hub;
+pub mod members;
 mod refused;
 pub mod roster;
 pub mod space;
@@ -31,10 +32,11 @@ pub use automod::{
     automod_words, AutomodAction, AutomodAi, AutomodApproval, AutomodLevel, AutomodReason,
     AutomodRules, NameVerdict, SpaceAutomod, Verdict,
 };
-pub use chat::{ChatEvent, HeldMessage, Message, SpaceChat};
+pub use chat::{ChatEvent, HeldMessage, Invite, Message, SpaceChat};
 pub use crypto::Keys;
 pub use embed::{Embed, EmbedAction, EmbedField};
 pub use hub::{Hub, HubEvent};
+pub use members::{HistoryPolicy, Member, MemberList, MembersChange, MembersState, MembersUpdate};
 pub use roster::{Perm, Role, Roster};
 pub use space::{Space, SpaceKind};
 

@@ -56,9 +56,14 @@ func (m *chatMembers) seal(clear []byte, aboutMembers bool) ([]byte, error) {
 	m.mu.Lock()
 	e := m.st.NewestKey()
 	k := m.st.Keys[e]
+	behind := m.st.List != nil && e < m.st.List.Epoch
 	m.mu.Unlock()
 	if e == 0 {
 		return nil, ErrNotAllowed("this install holds no key of this members-only space yet")
+	}
+	if behind {
+		// A list naming a newer epoch has come, its key not yet: what is said now would be read by whoever it removed.
+		return nil, ErrNotAllowed("this install holds no key of the space's newest epoch yet")
 	}
 	return SealFrame(e, k.Key, clear, nil)
 }

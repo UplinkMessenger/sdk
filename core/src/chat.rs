@@ -33,6 +33,11 @@ use crate::space::Space;
 use crate::text::{self, time_of, AHEAD_MOST_MS, NAME_MOST, WORDS_MOST};
 use crate::Error;
 
+#[path = "chat_members.rs"]
+mod members_chat;
+use crate::members::{MemberList, MembersState};
+pub use members_chat::Invite;
+
 /// The most messages kept here and handed to someone catching up.
 pub const KEEP: usize = 5000;
 const ANSWER_MOST: usize = 1000;
@@ -324,6 +329,8 @@ pub enum ChatEvent {
     Released { id: String, by: String },
     /// The space's automod rules changed.
     Automod(AutomodRules),
+    /// A members-only space's member list changed ([SpaceChat::member_list]).
+    Members(MemberList),
     /// This install was put out of the space.
     Removed { banned: bool },
     /// The relay connection closed (`code` as [HubEvent::Closed] said it).
@@ -365,6 +372,8 @@ struct State {
     /// taken with it. Kept per signer, so one who may never set them can't, with a huge version, shut out one who
     /// soon may.
     rules_waiting: Vec<SpaceAutomod>,
+    /// A members-only space's list and keys (`chat_members.rs`); `None` in any other space.
+    mo: Option<members_chat::ChatMembers>,
 }
 
 impl State {
@@ -389,6 +398,7 @@ impl State {
             waiting: HashMap::new(),
             waiting_count: 0,
             answered: HashMap::new(),
+            mo: None,
         }
     }
 
@@ -760,6 +770,10 @@ pub struct SpaceChat {
     events: broadcast::Sender<ChatEvent>,
 }
 
+fn space_members_only(chat: &SpaceChat) -> bool {
+    chat.state.lock().unwrap().mo.is_some()
+}
+
 fn now_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -782,6 +796,18 @@ impl SpaceChat {
         name: &str,
         held: Option<Roster>,
     ) -> Result<SpaceChat, Error> {
+        Self::open_with(hub, space, name, held, None).await
+    }
+
+    /// [SpaceChat::open_with_roster], and for a members-only space, starting from what was kept of it
+    /// ([SpaceChat::members_state], or an [Invite]'s `members`).
+    pub async fn open_with(
+        hub: &Hub,
+        space: Space,
+        name: &str,
+        held: Option<Roster>,
+        members: Option<MembersState>,
+    ) -> Result<SpaceChat, Error> {
         let room = space.chat_room();
         let first = if space.owner.is_empty() {
             Roster::first("", space.kind)
@@ -792,7 +818,13 @@ impl SpaceChat {
             Some(r) if r.replaces(&first) && r.trusted_in(&space.owner, &room) => r,
             _ => first,
         };
-        let state = State::new(hub.id(), name, space.clone(), roster);
+        let mut state = State::new(hub.id(), name, space.clone(), roster);
+        if space.members_only {
+            let st = members
+                .filter(|m| m.room == room && m.owner == space.owner)
+                .unwrap_or_else(|| MembersState::new(&space.owner, &room));
+            state.mo = Some(members_chat::ChatMembers::new(st));
+        }
         let (events, _) = broadcast::channel(4096);
         let chat = SpaceChat {
             hub: hub.clone(),
@@ -835,14 +867,32 @@ impl SpaceChat {
                         let _ = chat.events.send(ChatEvent::Closed { code });
                         break;
                     }
+                    // The hub put this install out of a members-only room: it is no longer on the list.
+                    HubEvent::Text(v)
+                        if v["room"] == chat.room().as_str()
+                            && v["out"] == "members"
+                            && space_members_only(&chat) =>
+                    {
+                        chat.removed_from_list();
+                    }
                     _ => {}
                 }
             }
         });
 
-        hub.join(&room, &space.chat_token(), None).await?;
+        if let Some(mo) = space.members_join() {
+            let mut fields = Map::new();
+            fields.insert("mo".into(), mo);
+            let answer = hub.join_with(&room, &space.chat_token(), fields).await?;
+            if let Some(m) = chat.state.lock().unwrap().mo.as_mut() {
+                m.relay_checks = answer["mo"] == true;
+            }
+        } else {
+            hub.join(&room, &space.chat_token(), None).await?;
+        }
         chat.greet(None, true);
         chat.ask_sync();
+        chat.ask_members();
         Ok(chat)
     }
 
@@ -960,7 +1010,8 @@ impl SpaceChat {
     }
 
     fn say(&self, what: Value, keep: bool, to: Option<&str>) -> Result<(), Error> {
-        self.say_text(&what.to_string(), keep, to)
+        let about = members_chat::about_members(what["t"].as_str().unwrap_or(""));
+        self.say_text_about(&what.to_string(), keep, to, about)
     }
 
     /// Signs `fields` as a packet of `kind` and says it. Answers the packet's text, to hand on in a history.
@@ -978,11 +1029,27 @@ impl SpaceChat {
     }
 
     fn say_text(&self, text: &str, keep: bool, to: Option<&str>) -> Result<(), Error> {
-        let (room, key) = {
+        self.say_text_about(text, keep, to, false)
+    }
+
+    /// Says `text` sealed for the room: in a members-only space under the newest epoch's key, or, where `about` (the
+    /// list, its pages and keys), the seed's.
+    fn say_text_about(
+        &self,
+        text: &str,
+        keep: bool,
+        to: Option<&str>,
+        about: bool,
+    ) -> Result<(), Error> {
+        let (room, sealed) = {
             let s = self.state.lock().unwrap();
-            (s.room.clone(), s.space.key())
+            let key = s.space.key();
+            let sealed = match &s.mo {
+                Some(mo) => mo.seal(&key, text.as_bytes(), about)?,
+                None => crypto::seal(&key, text.as_bytes())?,
+            };
+            (s.room.clone(), sealed)
         };
-        let sealed = crypto::seal(&key, text.as_bytes())?;
         match to {
             Some(to) if !keep => self.hub.send_room_to(&room, to, &sealed),
             _ => self.hub.send_room(&room, &sealed, keep),
@@ -1281,8 +1348,12 @@ impl SpaceChat {
             r.drop_admin(&id2);
             r.banned.insert(id2);
         })?;
-        self.say_signed("kick", json!({"to": id}), false, None)
-            .map(|_| ())
+        self.say_signed("kick", json!({"to": id}), false, None)?;
+        // In a members-only space a ban takes their keys away too, where this install may change the list.
+        if self.may_remove(id) {
+            self.remove_member(id)?;
+        }
+        Ok(())
     }
 
     /// Lets `id` back in, as an admin only where the owner lifts a ban that left them one.
@@ -1385,11 +1456,22 @@ impl SpaceChat {
     }
 
     fn heard(&self, from: &str, payload: &[u8]) {
-        let (key, me, room) = {
-            let s = self.state.lock().unwrap();
-            (s.space.key(), s.me.clone(), s.room.clone())
+        let (me, room, members_only, epoch, clear, stalled) = {
+            let mut s = self.state.lock().unwrap();
+            let key = s.space.key();
+            let (me, room) = (s.me.clone(), s.room.clone());
+            match s.mo.as_mut() {
+                Some(mo) => {
+                    let (e, clear, stalled) = mo.open(&key, from, payload);
+                    (me, room, true, e, clear, stalled)
+                }
+                None => (me, room, false, -1, crypto::open(&key, payload), false),
+            }
         };
-        let Some(clear) = crypto::open(&key, payload) else {
+        if stalled {
+            self.ask_keys(false);
+        }
+        let Some(clear) = clear else {
             return;
         };
         let Ok(clear) = String::from_utf8(clear) else {
@@ -1400,6 +1482,20 @@ impl SpaceChat {
         };
         if let Some(to) = m["to"].as_str() {
             if to != me {
+                return;
+            }
+        }
+        if members_only {
+            // Under the seed's key, only what is about the list; under an epoch's, nothing about it, and nothing from
+            // anyone off it.
+            let about = members_chat::about_members(m["t"].as_str().unwrap_or(""));
+            if epoch == 0 {
+                if about {
+                    self.read_members(&m, from);
+                }
+                return;
+            }
+            if about || self.admits(from) == Some(false) {
                 return;
             }
         }
@@ -1600,6 +1696,8 @@ impl SpaceChat {
                                 .collect()
                         });
                     let from_at = time_of(m.get("from")).unwrap_or(0);
+                    // In a members-only space, only what was said in the epochs the asker is owed.
+                    let cutoff = self.history_from(&writer);
                     let (missed, approvals): (Vec<Value>, Vec<Value>) = {
                         let s = self.state.lock().unwrap();
                         // What the automod held is handed on with the rest: the asker's own automod decides.
@@ -1611,6 +1709,7 @@ impl SpaceChat {
                         known.sort_by(|a, b| (a.at, &a.id).cmp(&(b.at, &b.id)));
                         let all: Vec<&Message> = known
                             .into_iter()
+                            .filter(|x| x.at >= cutoff)
                             .filter(|x| match &have {
                                 None => x.at > since,
                                 Some(h) => {

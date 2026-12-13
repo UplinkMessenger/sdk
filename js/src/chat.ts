@@ -989,6 +989,8 @@ export class SpaceChat {
     const st = this.#members!;
     const e = st.newestKey;
     if (e === 0) throw new Error("not allowed: this install holds no key of this members-only space yet");
+    // A list naming a newer epoch has come, its key not yet: what is said now would be read by whoever it removed.
+    if (st.list && e < st.list.epoch) throw new Error("not allowed: this install holds no key of the space's newest epoch yet");
     return sealFrame(e, st.keys.get(e)!.key, clear);
   }
 

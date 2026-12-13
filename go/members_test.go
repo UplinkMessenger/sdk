@@ -392,6 +392,8 @@ func TestARemovedMemberOpensNothingSaidAfter(t *testing.T) {
 	}
 	eventually(t, func() bool { return slices.Contains(bob.texts(), "before") && slices.Contains(alice.texts(), "before") })
 	bobState := MembersStateFromJSON(bob.chat.MembersState(), space.Owner, space.ChatRoom())
+	// What is on its way from before is let land first: Bob was a member when it was said.
+	settleGo()
 	from := r.count()
 	l = must(owner.chat.RemoveMember(bob.keys.ID()))
 	if l.Epoch != 2 || !slices.Equal(l.Out, []string{bob.keys.ID()}) {

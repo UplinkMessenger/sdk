@@ -529,6 +529,9 @@ fn event_json(e: &ChatEvent) -> Option<serde_json::Value> {
         }
         ChatEvent::Removed { banned } => json!({"type": "removed", "banned": banned}),
         ChatEvent::Closed { code } => json!({"type": "closed", "code": code}),
+        ChatEvent::Members(l) => {
+            json!({"type": "members", "version": l.version, "epoch": l.epoch, "count": l.count})
+        }
         ChatEvent::Held { .. } | ChatEvent::Released { .. } | ChatEvent::Automod(_) => return None,
     })
 }

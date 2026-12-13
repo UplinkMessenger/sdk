@@ -61,6 +61,9 @@ pub struct Space {
     pub kind: SpaceKind,
     /// The relay it lives on, where its link names one (`…@relay.example.com`); `None` for Uplink's own.
     pub relay: Option<String>,
+    /// Whether only those on its signed member list may read it ([crate::members]): it has no link, people are let in
+    /// by their public key, and what is said is sealed with keys that change when anyone is removed.
+    pub members_only: bool,
 }
 
 impl Space {
@@ -73,7 +76,61 @@ impl Space {
             owner: owner.map(|k| k.public_hex()).unwrap_or_default(),
             kind: SpaceKind::Text,
             relay: None,
+            members_only: false,
         }
+    }
+
+    /// A new members-only texting space owned by `owner`: no link opens it; its owner (or an admin) lets people in by
+    /// their public key ([crate::SpaceChat::add_members]).
+    pub fn create_members_only(name: &str, owner: &Keys) -> Self {
+        Space {
+            members_only: true,
+            ..Space::create(name, Some(owner))
+        }
+    }
+
+    /// What an invite says of the space: `{s, n, o, kd, rl?, mo}`.
+    pub fn to_invite_json(&self) -> serde_json::Value {
+        let mut j = serde_json::Map::new();
+        j.insert("s".into(), self.seed.clone().into());
+        j.insert("n".into(), self.name.clone().into());
+        j.insert("o".into(), self.owner.clone().into());
+        j.insert("kd".into(), self.kind.wire().into());
+        if let Some(r) = &self.relay {
+            j.insert("rl".into(), r.clone().into());
+        }
+        j.insert("mo".into(), self.members_only.into());
+        serde_json::Value::Object(j)
+    }
+
+    /// The space an invite says; `None` where it isn't one.
+    pub fn from_invite_json(j: &serde_json::Value) -> Option<Self> {
+        let s = |k: &str| j.get(k).and_then(serde_json::Value::as_str);
+        let (seed, name, owner, kind) = (s("s")?, s("n")?, s("o")?, s("kd")?);
+        if j.get("rl").is_some_and(|r| !r.is_string()) || !crate::text::is_hex(seed, 64) {
+            return None;
+        }
+        let members_only = j.get("mo") == Some(&serde_json::Value::Bool(true));
+        let owner_ok =
+            crate::text::is_hex(owner, 66) && (owner.starts_with("02") || owner.starts_with("03"));
+        if members_only && !owner_ok {
+            return None;
+        }
+        Some(Space {
+            seed: seed.into(),
+            name: name.into(),
+            owner: owner.into(),
+            kind: SpaceKind::of(kind),
+            relay: s("rl").map(str::to_string),
+            members_only,
+        })
+    }
+
+    /// What a members-only room is made from, which the hub is told on joining it (`mo`); `None` in any other space.
+    pub fn members_join(&self) -> Option<serde_json::Value> {
+        self.members_only.then(|| {
+            serde_json::json!({"base": crate::members::members_base(&self.seed), "owner": self.owner})
+        })
     }
 
     /// The same space with another kind.
@@ -112,8 +169,15 @@ impl Space {
         crypto::derive(&self.seed_bytes(), "voice key")
     }
 
-    /// The space's chat room: a room of its own beside the call's, which anyone looking at the space is in.
+    /// The space's chat room: a room of its own beside the call's, which anyone looking at the space is in. In a
+    /// members-only space it is bound to the owner ([crate::members::members_room]), so nobody else can open it first.
     pub fn chat_room(&self) -> String {
+        if self.members_only {
+            return crate::members::members_room(
+                &crate::members::members_base(&self.seed),
+                &self.owner,
+            );
+        }
         self.hex_of("hangout room", Some(16))
     }
 
@@ -131,8 +195,11 @@ impl Space {
     }
 
     /// A link anyone can open to join: in a browser at satellite.im/join, or in the app. The seed is after the `#`,
-    /// which a browser never sends to a server.
+    /// which a browser never sends to a server. Empty for a members-only space: its owner lets people in by key.
     pub fn link(&self) -> String {
+        if self.members_only {
+            return String::new();
+        }
         let mut out = format!(
             "{SITE}/join/#{}.{}",
             self.seed,
@@ -183,6 +250,7 @@ impl Space {
                 .map(|k| SpaceKind::of(k.as_str()))
                 .unwrap_or_default(),
             relay,
+            members_only: false,
         };
         Ok(space)
     }
