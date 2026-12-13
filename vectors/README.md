@@ -18,3 +18,7 @@ wrong length. Every language's library has a test that reads it (`refuse` in eac
 Its `signed` part is signed packets to refuse, `role_reads` roles with whether they are read, and `roster_order` signed
 rosters with which takes another's place (an admin who was removed or banned and signs on doesn't come back, nor does
 another admin bring them back).
+
+`threads.json` holds comments three levels deep and reactions ([PROTOCOL.md](../PROTOCOL.md), Threads and Reactions):
+signed packets a reader hears in order, and the tree, the counts and the reactions it must then hold, the same in
+every library. Written by `node vectors/threads.ts > vectors/threads.json` (every key fixed, so it comes out the same).
