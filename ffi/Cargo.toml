@@ -1,0 +1,20 @@
+[package]
+name = "uplink-ffi"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "The C interface to Uplink for game engines (Unity, Unreal): ffi/include/uplink.h over uplink-core."
+repository = "https://github.com/UplinkMessenger/uplink-sdk"
+publish = false
+
+[lib]
+name = "uplink"
+# cdylib: uplink.dll / libuplink.so / libuplink.dylib. staticlib: libuplink.a for iOS (and Unreal's static linking).
+crate-type = ["cdylib", "staticlib"]
+
+[dependencies]
+uplink-core = { path = "../core" }
+tokio = { version = "1", features = ["rt-multi-thread", "sync", "time"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+hex = "0.4"
+

@@ -1361,6 +1361,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "uplink-ffi"
+version = "0.1.0"
+dependencies = [
+ "hex",
+ "serde_json",
+ "tokio",
+ "uplink-core",
+]
+
+[[package]]
 name = "url"
 version = "2.5.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
