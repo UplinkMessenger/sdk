@@ -15,7 +15,7 @@
 //! unfit are shown as a stand-in. The owner, and whoever may manage messages, are never looked at.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde_json::{json, Map, Value};
@@ -26,6 +26,10 @@ use crate::automod::{
 };
 use crate::crypto;
 use crate::embed::{self, Embed};
+use crate::groups::{
+    channel_json, channels_of, check_channels, newer_signed, profile_json, profile_of, version_of,
+    Channel, GroupList, GroupProfile, HeldProfile,
+};
 use crate::hub::{Hub, HubEvent};
 use crate::pins::{
     comments_open_at, is_message_id, may_pin, may_turn_comments, pin_ids_of, CommentSwitch,
@@ -453,6 +457,10 @@ pub enum ChatEvent {
     Pins(Vec<String>),
     /// Comments on post `id` were turned on or off ([SpaceChat::comments_open]).
     Comments { id: String, open: bool },
+    /// A group's channels changed ([SpaceChat::channels]).
+    Channels(Vec<Channel>),
+    /// A group's profile changed ([SpaceChat::profile]).
+    Profile(GroupProfile),
     /// A members-only space's member list changed ([SpaceChat::member_list]).
     Members(MemberList),
     /// This install was put out of the space.
@@ -519,7 +527,40 @@ struct State {
     /// This device's push registration and the scope it was made in, to make again when a members-only space's key
     /// turns.
     push_reg: Option<(PushRegistration, String)>,
+    /// In a channel, its group's chat, which holds the roster, the list of channels and the members.
+    group: Option<SpaceChat>,
+    /// In a channel, the channel as its group's list says it now: the group hands it on whenever the list changes,
+    /// so a channel never waits on its group's lock while holding its own.
+    channel: Option<Channel>,
+    /// In a channel, rosters heard here, to hand to the group once this chat's lock is let go.
+    roster_out: Vec<Roster>,
+    /// In a group, the chats of its channels open from it, to hand the roster, the list and the keys to.
+    channels: Vec<ChannelLink>,
+    /// In a group, the list of channels held, and its profile.
+    group_list: Option<GroupList>,
+    profile: Option<HeldProfile>,
 }
+
+/// A channel's chat as its group holds it: never keeping it open.
+#[derive(Clone)]
+struct ChannelLink {
+    hub: Hub,
+    state: Weak<Mutex<State>>,
+    events: broadcast::Sender<ChatEvent>,
+}
+
+impl ChannelLink {
+    fn chat(&self) -> Option<SpaceChat> {
+        Some(SpaceChat {
+            hub: self.hub.clone(),
+            state: self.state.upgrade()?,
+            events: self.events.clone(),
+        })
+    }
+}
+
+/// What `marks` hands on: pin lists, comment switches, a group's channels and its profile.
+const MARK_KINDS: [&str; 4] = ["pins", "cmts", "group", "gprof"];
 
 impl State {
     fn new(me: &str, name: &str, space: Space, roster: Roster) -> State {
@@ -555,7 +596,22 @@ impl State {
             answered: HashMap::new(),
             mo: None,
             push_reg: None,
+            group: None,
+            channel: None,
+            roster_out: vec![],
+            channels: vec![],
+            group_list: None,
+            profile: None,
         }
+    }
+
+    /// Whether `id` may post here: one who may chat, and in a channel for posts, one who leads the group.
+    fn may_post(&self, id: &str) -> bool {
+        self.roster.can(id, Perm::Chat)
+            && self
+                .channel
+                .as_ref()
+                .is_none_or(|c| c.kind == "chat" || push::is_leader(&self.roster, id))
     }
 
     fn add(&mut self, m: Message) -> bool {
@@ -587,12 +643,8 @@ impl State {
     /// In a members-only space, the newest epoch's key held: a removed member is never given the next, so the hints said
     /// after are named and sealed where they are not.
     fn push_key(&self) -> [u8; 32] {
-        if let Some(k) = self
-            .mo
-            .as_ref()
-            .and_then(|mo| mo.st.keys.get(&mo.st.newest_key()))
-        {
-            return k.key;
+        if let Some(k) = self.mo.as_ref().and_then(|mo| mo.key(mo.st.newest_key())) {
+            return k;
         }
         self.space.key()
     }
@@ -669,7 +721,7 @@ impl State {
         }
         let Some(post) = m.thread.clone() else {
             m.depth = 0;
-            if self.roster.can(&m.from, Perm::Chat) {
+            if self.may_post(&m.from) {
                 self.consider(m, ev);
             }
             return;
@@ -904,6 +956,16 @@ impl State {
         self.roster = r.clone();
         let by = r.by.clone().unwrap_or_default();
         let _ = ev.send(ChatEvent::Roster(r));
+        // A group hands its roster to its channels: a group locks a channel, never the other way round.
+        for link in self.channels.clone() {
+            let Some(state) = link.state.upgrade() else {
+                continue;
+            };
+            let mut c = state.lock().unwrap();
+            if self.roster.replaces(&c.roster) {
+                c.take_roster(self.roster.clone(), &link.events);
+            }
+        }
         // Deletions heard before it from who it lets delete, before anything held is let through.
         for (from, f) in self.refused.take() {
             let held = self.held.get(&f.id).map(|(_, h)| &h.message);
@@ -982,6 +1044,11 @@ impl State {
     }
 
     fn open_at(&self, post: &Message, at: u64) -> bool {
+        let off = self.channel.as_ref().is_some_and(|c| c.no_comments);
+        self.open_at_in(post, at, off)
+    }
+
+    fn open_at_in(&self, post: &Message, at: u64, channel_off: bool) -> bool {
         comments_open_at(
             &post.from,
             post.at,
@@ -989,6 +1056,7 @@ impl State {
             self.switches.of(&post.id),
             &self.roster,
             at,
+            channel_off,
         )
     }
 
@@ -1051,11 +1119,18 @@ impl State {
         }
     }
 
-    /// The pin list that counts, and the switches on the messages `ids`: to hand on with a history.
+    /// The pin list that counts, a group's channels and profile, and the switches on the messages `ids`: to hand on
+    /// with a history.
     fn mark_packets<'a>(&self, ids: impl IntoIterator<Item = &'a str>) -> Vec<Value> {
         let mut out: Vec<Value> = vec![];
         if let Some(l) = self.pin_book.current(&self.roster) {
             out.push(l.packet.clone().into());
+        }
+        if let Some(l) = &self.group_list {
+            out.push(l.packet.clone().into());
+        }
+        if let Some(p) = &self.profile {
+            out.push(p.packet.clone().into());
         }
         for id in ids {
             out.extend(
@@ -1066,6 +1141,60 @@ impl State {
             );
         }
         out
+    }
+
+    // --- groups and channels (groups.rs) --------------------------------------------------------------------------
+
+    fn take_group_list(&mut self, l: GroupList, ev: &broadcast::Sender<ChatEvent>) {
+        let held = self
+            .group_list
+            .as_ref()
+            .map(|h| (h.v, h.at, h.packet.as_str()));
+        if !newer_signed(l.v, l.at, &l.packet, held) {
+            return;
+        }
+        let channels = l.channels.clone();
+        self.group_list = Some(l);
+        let _ = ev.send(ChatEvent::Channels(channels.clone()));
+        // Each channel open from it is handed its entry; where its comments were turned off or on, every post in it is
+        // looked at again.
+        for link in self.channels.clone() {
+            let Some(state) = link.state.upgrade() else {
+                continue;
+            };
+            let mut c = state.lock().unwrap();
+            let Some(id) = c.space.channel_of.as_ref().map(|x| x.id.clone()) else {
+                continue;
+            };
+            let was = c.channel.as_ref().is_some_and(|x| x.no_comments);
+            c.channel = channels.iter().find(|x| x.id == id).cloned();
+            if c.channel.as_ref().is_some_and(|x| x.no_comments) == was {
+                continue;
+            }
+            let posts: Vec<Message> = c
+                .messages
+                .values()
+                .filter(|m| m.thread.is_none())
+                .cloned()
+                .collect();
+            for post in posts {
+                let open = c.open_at_in(&post, u64::MAX, was);
+                c.look_again_under(&post.id, open, &link.events);
+            }
+        }
+    }
+
+    fn take_profile(&mut self, p: HeldProfile, ev: &broadcast::Sender<ChatEvent>) {
+        let held = self
+            .profile
+            .as_ref()
+            .map(|h| (h.v, h.at, h.packet.as_str()));
+        if !newer_signed(p.v, p.at, &p.packet, held) {
+            return;
+        }
+        let profile = p.profile.clone();
+        self.profile = Some(p);
+        let _ = ev.send(ChatEvent::Profile(profile));
     }
 
     /// Takes a message away, held or shown.
@@ -1422,10 +1551,51 @@ impl State {
             }
             "roster" => {
                 if let Some(r) = Roster::from_json(&m["r"]) {
-                    if r.replaces(&self.roster) && r.trusted_in(&self.space.owner, &self.room) {
-                        self.take_roster(r, ev);
+                    if r.trusted_in(&self.space.owner, &self.space.roster_room()) {
+                        // In a channel, the group's: handed to the group once this chat's lock is let go.
+                        if self.group.is_some() {
+                            self.roster_out.push(r);
+                        } else if r.replaces(&self.roster) {
+                            self.take_roster(r, ev);
+                        }
                     }
                 }
+            }
+            "group" => {
+                // A group's channels: the owner's, signed, in the group's own room.
+                let (v, at) = version_of(m)?;
+                let channels = channels_of(&m["ch"])?;
+                if !signed
+                    || self.space.channel_of.is_some()
+                    || !self.roster.is_owner(&writer)
+                    || at > now_ms() + AHEAD_MOST_MS
+                {
+                    return None;
+                }
+                let l = GroupList {
+                    v,
+                    at,
+                    channels,
+                    packet: clear.into(),
+                };
+                self.take_group_list(l, ev);
+            }
+            "gprof" => {
+                let (v, at) = version_of(m)?;
+                if !signed
+                    || self.space.channel_of.is_some()
+                    || !self.roster.is_owner(&writer)
+                    || at > now_ms() + AHEAD_MOST_MS
+                {
+                    return None;
+                }
+                let p = HeldProfile {
+                    v,
+                    at,
+                    profile: profile_of(m),
+                    packet: clear.into(),
+                };
+                self.take_profile(p, ev);
             }
             "automod" => {
                 if let Some(a) = SpaceAutomod::from_json(&m["a"]) {
@@ -1508,7 +1678,7 @@ impl State {
                     let Some(inner) = text::read_json(p).filter(Value::is_object) else {
                         continue;
                     };
-                    if matches!(inner["t"].as_str(), Some("pins" | "cmts"))
+                    if MARK_KINDS.contains(&inner["t"].as_str().unwrap_or(""))
                         && inner.get("sg").is_some()
                     {
                         self.read(&inner, p, from, sender, ev);
@@ -1664,22 +1834,49 @@ impl SpaceChat {
         held: Option<Roster>,
         members: Option<MembersState>,
     ) -> Result<SpaceChat, Error> {
+        if space.channel_of.is_some() {
+            return Err(Error::Other(
+                "a channel is opened from its group's chat: open_channel(id)".into(),
+            ));
+        }
+        Self::start(hub, space, name, held, members, None).await
+    }
+
+    /// Opens a chat: of a space, or of a channel of `group`'s (its chat, and the channel as its list says it).
+    async fn start(
+        hub: &Hub,
+        space: Space,
+        name: &str,
+        held: Option<Roster>,
+        members: Option<MembersState>,
+        group: Option<(SpaceChat, Channel)>,
+    ) -> Result<SpaceChat, Error> {
         let room = space.chat_room();
+        let roster_room = space.roster_room();
         let first = if space.owner.is_empty() {
             Roster::first("", space.kind)
         } else {
-            Roster::first_in(&space.owner, space.kind, &room)
+            Roster::first_in(&space.owner, space.kind, &roster_room)
         };
         let roster = match held {
-            Some(r) if r.replaces(&first) && r.trusted_in(&space.owner, &room) => r,
+            Some(r) if r.replaces(&first) && r.trusted_in(&space.owner, &roster_room) => r,
             _ => first,
         };
         let mut state = State::new(hub.id(), name, space.clone(), roster);
         if space.members_only {
+            // A channel holds a copy of its group's list and keys, its own keys made from them.
+            let (st_room, channel) = match &space.channel_of {
+                Some(c) => (c.group.clone(), Some(c.id.clone())),
+                None => (room.clone(), None),
+            };
             let st = members
-                .filter(|m| m.room == room && m.owner == space.owner)
-                .unwrap_or_else(|| MembersState::new(&space.owner, &room));
-            state.mo = Some(members_chat::ChatMembers::new(st));
+                .filter(|m| m.room == st_room && m.owner == space.owner)
+                .unwrap_or_else(|| MembersState::new(&space.owner, &st_room));
+            state.mo = Some(members_chat::ChatMembers::new(st, channel));
+        }
+        if let Some((g, entry)) = &group {
+            state.group = Some(g.clone());
+            state.channel = Some(entry.clone());
         }
         let (events, _) = broadcast::channel(4096);
         let chat = SpaceChat {
@@ -1687,6 +1884,13 @@ impl SpaceChat {
             state: Arc::new(Mutex::new(state)),
             events,
         };
+        if let Some((g, _)) = &group {
+            g.state.lock().unwrap().channels.push(ChannelLink {
+                hub: hub.clone(),
+                state: Arc::downgrade(&chat.state),
+                events: chat.events.clone(),
+            });
+        }
 
         // Listen before joining: the room's kept packets come right after the join's answer.
         let mut rx = hub.events();
@@ -1736,15 +1940,30 @@ impl SpaceChat {
             }
         });
 
-        if let Some(mo) = space.members_join() {
-            let mut fields = Map::new();
-            fields.insert("mo".into(), mo);
-            let answer = hub.join_with(&room, &space.chat_token(), fields).await?;
-            if let Some(m) = chat.state.lock().unwrap().mo.as_mut() {
-                m.relay_checks = answer["mo"] == true;
+        let joined = match space.members_join() {
+            Some(mo) => {
+                let mut fields = Map::new();
+                fields.insert("mo".into(), mo);
+                hub.join_with(&room, &space.chat_token(), fields)
+                    .await
+                    .map(|answer| {
+                        if let Some(m) = chat.state.lock().unwrap().mo.as_mut() {
+                            m.relay_checks = answer["mo"] == true;
+                        }
+                    })
             }
-        } else {
-            hub.join(&room, &space.chat_token(), None).await?;
+            None => hub.join(&room, &space.chat_token(), None).await.map(|_| ()),
+        };
+        if let Err(e) = joined {
+            if let Some((g, _)) = &group {
+                let me = Arc::as_ptr(&chat.state);
+                g.state
+                    .lock()
+                    .unwrap()
+                    .channels
+                    .retain(|l| !std::ptr::eq(l.state.as_ptr(), me));
+            }
+            return Err(e);
         }
         chat.greet(None, true);
         chat.ask_sync();
@@ -2023,6 +2242,10 @@ impl SpaceChat {
                 if !s.comments_open(p) {
                     return Err(Error::NotAllowed("comments are turned off on this post"));
                 }
+            } else if s.roster.can(&s.me, Perm::Chat) && !s.may_post(&s.me) {
+                return Err(Error::NotAllowed(
+                    "only those who lead the group post in this channel",
+                ));
             }
             (
                 s.me.clone(),
@@ -2251,6 +2474,10 @@ impl SpaceChat {
     /// Signs and says a new roster, made by `change` from the one held. Only the owner and admins can; the owner's
     /// always replaces whatever an admin signed before it (it starts a new epoch: [Roster::next_by]).
     pub fn update_roster(&self, change: impl FnOnce(&mut Roster)) -> Result<Roster, Error> {
+        // A channel's roster is its group's: changed there, and handed to every channel open from it.
+        if let Some(g) = self.group() {
+            return g.update_roster(change);
+        }
         let keys = self.hub.keys().clone();
         let (next, owner, room, held) = {
             let s = self.state.lock().unwrap();
@@ -2266,7 +2493,7 @@ impl SpaceChat {
             (
                 n.signed_by(&keys),
                 s.space.owner.clone(),
-                s.room.clone(),
+                s.space.roster_room(),
                 s.roster.clone(),
             )
         };
@@ -2335,6 +2562,9 @@ impl SpaceChat {
     /// later. The hub keeps only so many (300 by default); in a busy space a keeper says it again now and then. It is
     /// the same signed roster, so nobody holding it changes anything. Does nothing where no one has signed one yet.
     pub fn announce_roster(&self) -> Result<(), Error> {
+        if let Some(g) = self.group() {
+            return g.announce_roster();
+        }
         let r = self.roster();
         if r.sig.is_none() {
             return Ok(());
@@ -2579,8 +2809,22 @@ impl SpaceChat {
         Ok(())
     }
 
-    /// Leaves the chat's room.
+    /// Leaves the chat's room; a group's closes its channels open from it too.
     pub fn close(&self) {
+        let (group, links) = {
+            let mut s = self.state.lock().unwrap();
+            (s.group.clone(), std::mem::take(&mut s.channels))
+        };
+        for c in links.iter().filter_map(ChannelLink::chat) {
+            c.close();
+        }
+        if let Some(g) = group {
+            g.state
+                .lock()
+                .unwrap()
+                .channels
+                .retain(|l| !std::ptr::eq(l.state.as_ptr(), Arc::as_ptr(&self.state)));
+        }
         let _ = self.hub.leave(&self.room());
     }
 
@@ -2590,6 +2834,200 @@ impl SpaceChat {
 
     fn take_roster(&self, r: Roster) {
         self.state.lock().unwrap().take_roster(r, &self.events);
+    }
+
+    /// Takes a roster believed in this space (checked as it came) where it replaces the one held.
+    fn offer_roster(&self, r: Roster) {
+        let mut s = self.state.lock().unwrap();
+        if r.replaces(&s.roster) {
+            s.take_roster(r, &self.events);
+        }
+    }
+
+    // --- groups and channels (groups.rs) --------------------------------------------------------------------------
+
+    /// A group's channels, by place and then id: as its owner listed them. Empty in a space that lists none.
+    pub fn channels(&self) -> Vec<Channel> {
+        let s = self.state.lock().unwrap();
+        s.group_list
+            .as_ref()
+            .filter(|_| s.group.is_none())
+            .map(|l| l.channels.clone())
+            .unwrap_or_default()
+    }
+
+    /// In a channel, its group's chat; `None` in any other.
+    pub fn group(&self) -> Option<SpaceChat> {
+        self.state.lock().unwrap().group.clone()
+    }
+
+    /// In a channel, the channel as its group's list says it now (`None` where the list no longer names it); `None` in
+    /// any other.
+    pub fn channel(&self) -> Option<Channel> {
+        self.state.lock().unwrap().channel.clone()
+    }
+
+    /// Sets the group's whole list of channels, signed: only its owner can. A channel's room is made from its id, so
+    /// an id names the same channel for good; its name, kind, place and the rest can change.
+    pub fn set_channels(&self, channels: &[Channel]) -> Result<Vec<Channel>, Error> {
+        let (v, at) = {
+            let s = self.state.lock().unwrap();
+            if s.space.channel_of.is_some() {
+                return Err(Error::Other(
+                    "a channel has no channels: set them on its group".into(),
+                ));
+            }
+            if !s.roster.is_owner(&s.me) {
+                return Err(Error::NotAllowed("only the owner sets a group's channels"));
+            }
+            let held = s.group_list.as_ref();
+            (
+                held.map_or(0, |l| l.v) + 1,
+                now_ms().max(held.map_or(0, |l| l.at + 1)),
+            )
+        };
+        check_channels(channels)?;
+        let ch: Vec<Value> = channels.iter().map(channel_json).collect();
+        let packet = self.say_signed("group", json!({"v": v, "ch": ch, "at": at}), true, None)?;
+        let read = text::read_json(&packet).unwrap_or_default();
+        let l = GroupList {
+            v,
+            at,
+            channels: channels_of(&read["ch"]).unwrap_or_default(),
+            packet,
+        };
+        self.state.lock().unwrap().take_group_list(l, &self.events);
+        Ok(self.channels())
+    }
+
+    /// Opens channel `id` of this group, as this install (and under its name): it shares the group's roster and, in a
+    /// members-only group, its member list and keys. Closed with the group, or on its own.
+    pub async fn open_channel(&self, id: &str) -> Result<SpaceChat, Error> {
+        let (space, name, entry, roster, members) = {
+            let s = self.state.lock().unwrap();
+            if s.space.channel_of.is_some() {
+                return Err(Error::Other(
+                    "a channel has no channels: open them from its group".into(),
+                ));
+            }
+            let Some(c) = s
+                .group_list
+                .as_ref()
+                .and_then(|l| l.channels.iter().find(|c| c.id == id))
+            else {
+                return Err(Error::Other(format!("no such channel: {id}")));
+            };
+            (
+                Space::channel(&s.space, id, &c.name)?,
+                s.name.clone(),
+                c.clone(),
+                s.roster.clone(),
+                s.mo.as_ref().map(|mo| mo.st.clone()),
+            )
+        };
+        Self::start(
+            &self.hub,
+            space,
+            &name,
+            Some(roster),
+            members,
+            Some((self.clone(), entry)),
+        )
+        .await
+    }
+
+    /// A group's profile: what is shown of it to anyone. `None` where its owner has set none.
+    pub fn profile(&self) -> Option<GroupProfile> {
+        self.state
+            .lock()
+            .unwrap()
+            .profile
+            .as_ref()
+            .map(|p| p.profile.clone())
+    }
+
+    /// The signed packet of the group's profile, to hand to anyone who isn't a member (a directory, a page to join
+    /// from): [crate::groups::open_group_profile] checks it with the group's chat room and its owner's key.
+    pub fn profile_packet(&self) -> Option<String> {
+        self.state
+            .lock()
+            .unwrap()
+            .profile
+            .as_ref()
+            .map(|p| p.packet.clone())
+    }
+
+    /// Sets the group's profile, signed, in place of the last: only its owner can. Fields left out are none.
+    pub fn set_profile(&self, p: &GroupProfile) -> Result<GroupProfile, Error> {
+        let (v, at) = {
+            let s = self.state.lock().unwrap();
+            if s.space.channel_of.is_some() {
+                return Err(Error::Other("a channel's profile is its group's".into()));
+            }
+            if !s.roster.is_owner(&s.me) {
+                return Err(Error::NotAllowed("only the owner sets a group's profile"));
+            }
+            let held = s.profile.as_ref();
+            (
+                held.map_or(0, |h| h.v) + 1,
+                now_ms().max(held.map_or(0, |h| h.at + 1)),
+            )
+        };
+        let mut fields = Map::new();
+        fields.insert("v".into(), v.into());
+        fields.extend(profile_json(p)?);
+        fields.insert("at".into(), at.into());
+        let fields = Value::Object(fields);
+        let packet = self.say_signed("gprof", fields.clone(), true, None)?;
+        let held = HeldProfile {
+            v,
+            at,
+            profile: profile_of(&fields),
+            packet,
+        };
+        let out = held.profile.clone();
+        self.state.lock().unwrap().take_profile(held, &self.events);
+        Ok(out)
+    }
+
+    /// Hands a members-only group's list and keys to its channels open from it (each holds a copy, so it never waits on
+    /// the group's lock), and reads what waited there for new keys.
+    pub(crate) fn share_members(&self) {
+        let (st, links) = {
+            let s = self.state.lock().unwrap();
+            let Some(mo) = &s.mo else { return };
+            if s.channels.is_empty() {
+                return;
+            }
+            (mo.st.clone(), s.channels.clone())
+        };
+        for c in links.iter().filter_map(ChannelLink::chat) {
+            let (lot, first, turned) = {
+                let mut cs = c.state.lock().unwrap();
+                let Some(mo) = cs.mo.as_mut() else { continue };
+                let was = mo.st.newest_key();
+                let took = st.keys.len() != mo.st.keys.len() || st.newest_key() != was;
+                mo.st = st.clone();
+                let lot: Vec<(String, Vec<u8>)> = if took { mo.take_stalled() } else { vec![] };
+                (lot, took && was == 0, took)
+            };
+            if turned {
+                c.follow_push_key();
+            }
+            for (from, payload) in lot {
+                c.heard(&from, &payload);
+            }
+            if first {
+                c.greet(None, true);
+                c.ask_sync();
+            }
+        }
+    }
+
+    /// A group's channels open from it, put out with it.
+    pub(crate) fn channel_chats(&self) -> Vec<SpaceChat> {
+        let s = self.state.lock().unwrap();
+        s.channels.iter().filter_map(ChannelLink::chat).collect()
     }
 
     /// Whether this install answers `asker`'s catching up: the lowest name of those here besides them.
@@ -2654,11 +3092,17 @@ impl SpaceChat {
     /// changes only the chat's state is read there ([State::read]); what is answered on the hub, here.
     fn read(&self, m: &Value, clear: &str, from: &str, me: &str, sender: &str) {
         let kind = m["t"].as_str().unwrap_or("");
-        let read = self
-            .state
-            .lock()
-            .unwrap()
-            .read(m, clear, from, sender, &self.events);
+        let (read, rosters, group) = {
+            let mut s = self.state.lock().unwrap();
+            let read = s.read(m, clear, from, sender, &self.events);
+            (read, std::mem::take(&mut s.roster_out), s.group.clone())
+        };
+        // A roster heard in a channel is the group's: the group takes it and hands it to its channels.
+        if let Some(g) = group {
+            for r in rosters {
+                g.offer_roster(r);
+            }
+        }
         let Some((fields, writer, _)) = read else {
             return;
         };

@@ -40,6 +40,7 @@ fn main() {
         kind: SpaceKind::Text,
         relay: None,
         members_only: false,
+        channel_of: None,
     };
     let other = Space {
         seed: "4d".repeat(32),

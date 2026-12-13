@@ -64,9 +64,48 @@ pub struct Space {
     /// Whether only those on its signed member list may read it ([crate::members]): it has no link, people are let in
     /// by their public key, and what is said is sealed with keys that change when anyone is removed.
     pub members_only: bool,
+    /// Where this space is a channel of a group ([Space::channel]); `None` for any other space.
+    pub channel_of: Option<ChannelOf>,
+}
+
+/// What makes a channel's room: its group's chat room, the base of a members-only group's room, and its id.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ChannelOf {
+    pub group: String,
+    pub base: Option<String>,
+    pub id: String,
 }
 
 impl Space {
+    /// Channel `id` of `group` (`PROTOCOL.md`, "Groups and channels"), called `name`: its seed is made from the
+    /// group's, its room from the group's chat room, and its roster is the group's. A channel of a members-only group
+    /// is members-only, with the group's list.
+    pub fn channel(group: &Space, id: &str, name: &str) -> Result<Space, Error> {
+        if !crate::groups::is_channel_id(id) {
+            return Err(Error::Other(
+                "not a channel id: 1 to 32 of a-z, 0-9, _ and -".into(),
+            ));
+        }
+        if group.channel_of.is_some() {
+            return Err(Error::Other("a channel has no channels".into()));
+        }
+        Ok(Space {
+            seed: crate::groups::channel_seed(&group.seed, id),
+            name: name.into(),
+            owner: group.owner.clone(),
+            kind: SpaceKind::Text,
+            relay: group.relay.clone(),
+            members_only: group.members_only,
+            channel_of: Some(ChannelOf {
+                group: group.chat_room(),
+                base: group
+                    .members_only
+                    .then(|| crate::members::members_base(&group.seed)),
+                id: id.into(),
+            }),
+        })
+    }
+
     /// A new space called `name`, owned by `owner` where one is given (a platform's key, say: its owner decides who
     /// may write, moderate and ban).
     pub fn create(name: &str, owner: Option<&Keys>) -> Self {
@@ -77,6 +116,7 @@ impl Space {
             kind: SpaceKind::Text,
             relay: None,
             members_only: false,
+            channel_of: None,
         }
     }
 
@@ -123,14 +163,32 @@ impl Space {
             kind: SpaceKind::of(kind),
             relay: s("rl").map(str::to_string),
             members_only,
+            channel_of: None,
         })
     }
 
     /// What a members-only room is made from, which the hub is told on joining it (`mo`); `None` in any other space.
     pub fn members_join(&self) -> Option<serde_json::Value> {
-        self.members_only.then(|| {
-            serde_json::json!({"base": crate::members::members_base(&self.seed), "owner": self.owner})
+        if !self.members_only {
+            return None;
+        }
+        Some(match &self.channel_of {
+            Some(c) => {
+                serde_json::json!({"base": c.base.clone().unwrap_or_default(), "owner": self.owner,
+                "g": c.group, "c": c.id})
+            }
+            None => {
+                serde_json::json!({"base": crate::members::members_base(&self.seed), "owner": self.owner})
+            }
         })
+    }
+
+    /// The chat room the space's roster is bound to: a channel's group's, any other space's own.
+    pub fn roster_room(&self) -> String {
+        match &self.channel_of {
+            Some(c) => c.group.clone(),
+            None => self.chat_room(),
+        }
     }
 
     /// The same space with another kind.
@@ -172,6 +230,9 @@ impl Space {
     /// The space's chat room: a room of its own beside the call's, which anyone looking at the space is in. In a
     /// members-only space it is bound to the owner ([crate::members::members_room]), so nobody else can open it first.
     pub fn chat_room(&self) -> String {
+        if let Some(c) = &self.channel_of {
+            return crate::groups::channel_room(&c.group, &c.id);
+        }
         if self.members_only {
             return crate::members::members_room(
                 &crate::members::members_base(&self.seed),
@@ -197,7 +258,8 @@ impl Space {
     /// A link anyone can open to join: in a browser at satellite.im/join, or in the app. The seed is after the `#`,
     /// which a browser never sends to a server. Empty for a members-only space: its owner lets people in by key.
     pub fn link(&self) -> String {
-        if self.members_only {
+        // A channel has none of its own: share its group.
+        if self.members_only || self.channel_of.is_some() {
             return String::new();
         }
         let mut out = format!(
@@ -251,6 +313,7 @@ impl Space {
                 .unwrap_or_default(),
             relay,
             members_only: false,
+            channel_of: None,
         };
         Ok(space)
     }

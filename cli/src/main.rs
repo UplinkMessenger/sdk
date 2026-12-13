@@ -540,6 +540,9 @@ fn event_json(e: &ChatEvent) -> Option<serde_json::Value> {
         } => json!({"type": "reaction", "id": id, "from": from, "emoji": emoji, "on": on}),
         ChatEvent::Pins(ids) => json!({"type": "pins", "ids": ids}),
         ChatEvent::Comments { id, open } => json!({"type": "comments", "id": id, "open": open}),
+        ChatEvent::Channels(cs) => json!({"type": "channels",
+            "channels": cs.iter().map(uplink_core::Channel::to_value).collect::<Vec<_>>()}),
+        ChatEvent::Profile(p) => json!({"type": "profile", "profile": p.to_value()}),
         ChatEvent::Held { .. } | ChatEvent::Released { .. } | ChatEvent::Automod(_) => return None,
     })
 }
