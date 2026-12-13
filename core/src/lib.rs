@@ -32,7 +32,10 @@ pub use automod::{
     automod_words, AutomodAction, AutomodAi, AutomodApproval, AutomodLevel, AutomodReason,
     AutomodRules, NameVerdict, SpaceAutomod, Verdict,
 };
-pub use chat::{ChatEvent, HeldMessage, Message, SpaceChat};
+pub use chat::{
+    is_emoji, ChatEvent, HeldMessage, Message, ReactionCount, SpaceChat, ThreadNode, EMOJI_MOST,
+    REACTIONS_PER_PERSON, THREAD_DEPTH_MOST,
+};
 pub use crypto::Keys;
 pub use embed::{Embed, EmbedAction, EmbedField};
 pub use hub::{Hub, HubEvent};

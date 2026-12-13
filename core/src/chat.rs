@@ -14,7 +14,7 @@
 //! out of the timeline, in [SpaceChat::held], until a moderator lets it through ([SpaceChat::approve]); names it finds
 //! unfit are shown as a stand-in. The owner, and whoever may manage messages, are never looked at.
 
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -53,6 +53,19 @@ const BOTH_MOST: usize = 24_000;
 const ENTRY_MOST: usize = 64_000;
 /// The most messages waiting for the post their thread hangs from.
 const WAITING_MOST: usize = 1000;
+/// How deep comments nest: a post is 0, a comment on it 1, a reply to the comment 2, a reply to that 3. A message one
+/// deeper is refused at the writer and dropped by readers.
+pub const THREAD_DEPTH_MOST: usize = 3;
+/// The most deleted messages kept as a placeholder for the replies under them.
+const GONE_MOST: usize = KEEP;
+/// The most characters (Unicode scalar values) in a reaction's emoji.
+pub const EMOJI_MOST: usize = 16;
+/// The most emoji one person has on one message.
+pub const REACTIONS_PER_PERSON: usize = 20;
+/// The most reactions kept, the oldest heard going first.
+const REACTIONS_MOST: usize = 50_000;
+/// Reactions handed on in one `reacts`.
+const REACTS_LOT: usize = 100;
 /// The most people held as here.
 pub const PRESENT_MOST: usize = 1000;
 /// How often one asker's catching up is answered: this many times in this long (a device coming back after a dropped
@@ -116,8 +129,14 @@ pub struct Message {
     pub edited: Option<u64>,
     /// The message it replies to.
     pub reply_to: Option<String>,
-    /// The thread it is in: the id of the message the thread hangs from.
+    /// The thread it is in: the id of the post the thread hangs from, at every depth.
     pub thread: Option<String>,
+    /// What it answers in its thread: the post for a comment, the comment or reply for a reply (`pa` on the wire, where
+    /// that isn't the post). `None` for a post.
+    pub parent: Option<String>,
+    /// How deep it is: 0 a post, 1 a comment, 2 a reply, 3 a reply to a reply ([THREAD_DEPTH_MOST]). Set by the chat
+    /// that takes it; read alone, a reply is taken to be 2.
+    pub depth: usize,
     /// Its cards ([crate::embed]): what an app built on Uplink put in it.
     pub embeds: Vec<Embed>,
     /// Everything it said, for what this crate doesn't read yet (files, stickers, polls…).
@@ -167,6 +186,74 @@ pub fn automod_text(m: &Message) -> String {
     parts.join("\n")
 }
 
+/// A thread's id (`th`, `pa`): 1 to 64 characters, not the message's own; else `None`.
+fn thread_id_of(v: &Value, id: &str) -> Option<String> {
+    v.as_str()
+        .filter(|t| !t.is_empty() && t.chars().count() <= 64 && *t != id)
+        .map(String::from)
+}
+
+/// A post or a comment and the replies under it ([SpaceChat::tree]), oldest first.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ThreadNode {
+    pub id: String,
+    /// 0 a post, to [THREAD_DEPTH_MOST].
+    pub depth: usize,
+    /// `None` where it was deleted and replies stay under it: shown as a placeholder.
+    pub message: Option<Message>,
+    pub children: Vec<ThreadNode>,
+}
+
+/// The reactions with one emoji on a message ([SpaceChat::reactions]).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ReactionCount {
+    pub emoji: String,
+    pub count: usize,
+    /// Who reacted, first first.
+    pub by: Vec<String>,
+    /// Whether this install is among them.
+    pub mine: bool,
+}
+
+/// One person's latest reaction with one emoji on one message, as signed: `on` false where they took it back.
+#[derive(Clone, Debug)]
+struct Reaction {
+    id: String,
+    by: String,
+    emoji: String,
+    on: bool,
+    at: u64,
+    packet: String,
+}
+
+/// A reaction's place: one for each message, writer and emoji.
+type ReactionKey = (String, String, String);
+
+/// A deleted message kept as a placeholder, for the replies under it.
+#[derive(Clone, Debug)]
+struct Gone {
+    thread: Option<String>,
+    parent: Option<String>,
+    depth: usize,
+    at: u64,
+}
+
+/// Whether `e` is a reaction's emoji: 1 to [EMOJI_MOST] characters, trimmed, with no white space, control or format
+/// characters but those emoji are made of (U+200D, and the tags U+E0020–U+E007F of a flag).
+pub fn is_emoji(e: &str) -> bool {
+    !e.is_empty()
+        && e.chars().count() <= EMOJI_MOST
+        && e.chars().all(|c| {
+            let n = c as u32;
+            if n == 0x200d || (0xe0020..=0xe007f).contains(&n) {
+                return true;
+            }
+            let mut b = [0; 4];
+            let s: &str = c.encode_utf8(&mut b);
+            n >= 0x20 && !(0x7f..0xa0).contains(&n) && !text::is_format(c) && text::trim(s) == s
+        })
+}
+
 /// A message the automod held or blocked, and why: for a moderator to let through or take away.
 #[derive(Clone, Debug, PartialEq)]
 pub struct HeldMessage {
@@ -198,6 +285,9 @@ impl Message {
         }
         if let Some(t) = &self.thread {
             m["th"] = t.clone().into();
+            if let Some(p) = self.parent.as_ref().filter(|p| *p != t) {
+                m["pa"] = p.clone().into();
+            }
         }
         m
     }
@@ -225,10 +315,16 @@ impl Message {
             return None;
         }
         let text: String = text.chars().take(WORDS_MOST).collect();
-        let thread = j["th"]
-            .as_str()
-            .filter(|t| !t.is_empty() && t.chars().count() <= 64 && *t != id)
-            .map(String::from);
+        let thread = thread_id_of(&j["th"], id);
+        // `pa` is read as `th` is, and only beside one: anything else is no `pa`, and a comment answers its post.
+        let parent = thread
+            .as_ref()
+            .map(|t| thread_id_of(&j["pa"], id).unwrap_or_else(|| t.clone()));
+        let depth = match (&thread, &parent) {
+            (None, _) => 0,
+            (Some(t), Some(p)) if t == p => 1,
+            _ => 2,
+        };
         Some(Message {
             id: id.into(),
             from: from.into(),
@@ -238,6 +334,8 @@ impl Message {
             edited: time_of(j.get("ed")),
             reply_to: j["rp"]["id"].as_str().map(String::from),
             thread,
+            parent,
+            depth,
             embeds,
             raw: j.clone(),
             signed: false,
@@ -318,6 +416,13 @@ pub enum ChatEvent {
     Typing { id: String, on: bool },
     /// A newer roster was taken.
     Roster(Roster),
+    /// Someone reacted to a message with `emoji` (`on`), or took their reaction back.
+    Reaction {
+        id: String,
+        from: String,
+        emoji: String,
+        on: bool,
+    },
     /// The automod held or blocked a message ([SpaceChat::held]); a moderator may let it through.
     Held { message: Message, verdict: Verdict },
     /// A moderator let a held message through: a [ChatEvent::Message] follows. For one's own, held as it went, the
@@ -340,9 +445,19 @@ struct State {
     messages: BTreeMap<(u64, String), Message>,
     by_id: HashMap<String, (u64, String)>,
     present: HashMap<String, Person>,
-    /// Messages in a thread whose post isn't held yet, by that post's id.
+    /// Messages in a thread whose parent (post, comment or reply) isn't shown yet, by that parent's id.
     waiting: HashMap<String, Vec<Message>>,
     waiting_count: usize,
+    /// Deleted messages with replies under them, kept as placeholders, by id (with the order they were kept in).
+    gone: HashMap<String, (u64, Gone)>,
+    gone_count: u64,
+    /// Reactions by message, writer and emoji (with the order they were heard in), and those keys by that order, the
+    /// one heard longest ago first.
+    reactions: HashMap<ReactionKey, (u64, Reaction)>,
+    reaction_order: BTreeMap<u64, ReactionKey>,
+    reaction_count: u64,
+    /// The writers and emoji of [State::reactions] by message.
+    reactions_of: HashMap<String, BTreeSet<(String, String)>>,
     /// When each asker's catching up was last answered.
     answered: HashMap<String, Vec<Instant>>,
     /// The space's automod rules as signed; `None`: none yet, so the default's.
@@ -389,6 +504,12 @@ impl State {
             rules_waiting: Vec::new(),
             waiting: HashMap::new(),
             waiting_count: 0,
+            gone: HashMap::new(),
+            gone_count: 0,
+            reactions: HashMap::new(),
+            reaction_order: BTreeMap::new(),
+            reaction_count: 0,
+            reactions_of: HashMap::new(),
             answered: HashMap::new(),
         }
     }
@@ -399,6 +520,8 @@ impl State {
         }
         let key = (m.at, m.id.clone());
         self.by_id.insert(m.id.clone(), key.clone());
+        // Shown again (let through after an edit held it, or said again after its deletion): no longer a placeholder.
+        self.gone.remove(&m.id);
         self.messages.insert(key, m);
         while self.messages.len() > KEEP {
             if let Some((k, m)) = self.messages.pop_first() {
@@ -481,48 +604,70 @@ impl State {
         }
     }
 
-    /// Takes `m`, heard or handed on, where the roster lets its writer write it and its thread's post is held (kept for
-    /// later where the post isn't shown yet): shown, or held for review.
-    fn take(&mut self, m: Message, ev: &broadcast::Sender<ChatEvent>) {
+    /// Takes `m`, heard or handed on, where the roster lets its writer write it and what it answers is shown (kept for
+    /// later where that isn't shown yet): shown, or held for review.
+    fn take(&mut self, mut m: Message, ev: &broadcast::Sender<ChatEvent>) {
         if self.by_id.contains_key(&m.id)
             || self.held.contains_key(&m.id)
             || m.at > now_ms() + AHEAD_MOST_MS
         {
             return;
         }
-        let Some(post) = &m.thread else {
+        let Some(post) = m.thread.clone() else {
+            m.depth = 0;
             if self.roster.can(&m.from, Perm::Chat) {
                 self.consider(m, ev);
             }
             return;
         };
-        let held = self.held.get(post).map(|(_, h)| &h.message);
-        let on_comment = self.get(post).or(held).map(|p| p.thread.is_some());
-        match on_comment {
-            // A thread hangs from a post, not from a comment.
-            Some(true) => {}
-            Some(false) if self.by_id.contains_key(post) => {
-                if self.roster.can(&m.from, Perm::Comment) {
-                    self.consider(m, ev);
-                }
+        let parent_id = m.parent.clone().unwrap_or_else(|| post.clone());
+        // What it answers, shown (or kept as a placeholder), else held: the post it hangs from, and its depth.
+        let place = |thread: &Option<String>, depth: usize| {
+            (thread.clone().unwrap_or_else(|| parent_id.clone()), depth)
+        };
+        let shown = self
+            .get(&parent_id)
+            .map(|p| place(&p.thread, p.depth))
+            .or_else(|| {
+                self.gone
+                    .get(&parent_id)
+                    .map(|(_, g)| place(&g.thread, g.depth))
+            });
+        let parent = shown.clone().or_else(|| {
+            self.held
+                .get(&parent_id)
+                .map(|(_, h)| place(&h.message.thread, h.message.depth))
+        });
+        // Under a message of the same post, at most THREAD_DEPTH_MOST deep: a comment under its post, a reply under a
+        // comment or reply of the post `th` names.
+        if parent.is_some_and(|(p, d)| p != post || d >= THREAD_DEPTH_MOST) {
+            return;
+        }
+        if let Some((_, d)) = shown {
+            m.depth = d + 1;
+            if self.roster.can(&m.from, Perm::Comment) {
+                self.consider(m, ev);
             }
-            // Its post isn't here yet, or the automod holds it: the comment waits for it.
-            _ => {
-                if self.waiting_count < WAITING_MOST {
-                    let lot = self.waiting.entry(post.clone()).or_default();
-                    if lot.iter().all(|w| w.id != m.id) {
-                        self.waiting_count += 1;
-                        lot.push(m);
-                    }
-                }
+            return;
+        }
+        // What it answers isn't here yet, or the automod holds it: it waits.
+        if self.waiting_count < WAITING_MOST {
+            let lot = self.waiting.entry(parent_id).or_default();
+            if lot.iter().all(|w| w.id != m.id) {
+                self.waiting_count += 1;
+                lot.push(m);
             }
         }
     }
 
-    fn unwait(&mut self, post: &str) -> Vec<Message> {
-        let lot = self.waiting.remove(post).unwrap_or_default();
+    /// Takes again what waited for `id`, now shown: each is looked at as if it came now.
+    fn unwait(&mut self, id: &str, ev: &broadcast::Sender<ChatEvent>) {
+        let lot = self.waiting.remove(id).unwrap_or_default();
         self.waiting_count -= lot.len();
-        lot
+        // Another's may have come under its id while it waited: take passes over it.
+        for c in lot {
+            self.take(c, ev);
+        }
     }
 
     /// Shows `m`, or holds it for review where the automod says so.
@@ -540,22 +685,14 @@ impl State {
         self.show(m, ev);
     }
 
-    /// Puts `m` in the timeline, and the comments that were waiting for it, each looked at in turn.
+    /// Puts `m` in the timeline, and what was waiting for it, each looked at in turn.
     fn show(&mut self, m: Message, ev: &broadcast::Sender<ChatEvent>) {
         if !self.add(m.clone()) {
             return;
         }
-        let (id, is_post) = (m.id.clone(), m.thread.is_none());
+        let id = m.id.clone();
         let _ = ev.send(ChatEvent::Message(m));
-        if is_post {
-            for c in self.unwait(&id) {
-                // Another's may have come under its id while it waited.
-                let here = self.by_id.contains_key(&c.id) || self.held.contains_key(&c.id);
-                if !here && self.roster.can(&c.from, Perm::Comment) {
-                    self.consider(c, ev);
-                }
-            }
-        }
+        self.unwait(&id, ev);
     }
 
     fn release(&mut self, id: &str, by: &str, ev: &broadcast::Sender<ChatEvent>) {
@@ -749,12 +886,489 @@ impl State {
     fn drop_id(&mut self, id: &str, ev: &broadcast::Sender<ChatEvent>) {
         let gone = match self.held.remove(id) {
             Some((_, h)) => Some(h.message),
-            None => self.by_id.remove(id).and_then(|k| self.messages.remove(&k)),
+            None => {
+                let m = self.by_id.remove(id).and_then(|k| self.messages.remove(&k));
+                // Replies under it stay, under a placeholder.
+                if let Some(m) = &m {
+                    let under = |x: &Message| x.parent.as_deref() == Some(id);
+                    if self.messages.values().any(under)
+                        || self.held.values().any(|(_, h)| under(&h.message))
+                    {
+                        let g = Gone {
+                            thread: m.thread.clone(),
+                            parent: m.parent.clone(),
+                            depth: m.depth,
+                            at: m.at,
+                        };
+                        self.gone_count += 1;
+                        let n = self.gone.get(id).map_or(self.gone_count, |(n, _)| *n);
+                        self.gone.insert(id.to_string(), (n, g));
+                        while self.gone.len() > GONE_MOST {
+                            let oldest = self
+                                .gone
+                                .iter()
+                                .min_by_key(|(_, (n, _))| *n)
+                                .map(|(id, _)| id.clone());
+                            let Some(oldest) = oldest else { break };
+                            self.gone.remove(&oldest);
+                        }
+                    }
+                }
+                m
+            }
         };
         if let Some(m) = gone {
             let _ = ev.send(ChatEvent::Deleted {
                 id: id.into(),
                 from: m.from,
+            });
+        }
+    }
+
+    // --- threads ------------------------------------------------------------------------------------------------
+
+    /// Where a message sent in `thread` goes: the post it hangs from and its depth. `thread` may be a post, a comment
+    /// or a reply here, down to [THREAD_DEPTH_MOST]; one not here is taken to be a post, as ever.
+    fn thread_for(&self, thread: Option<&str>) -> Result<(Option<String>, usize), Error> {
+        let Some(t) = thread else {
+            return Ok((None, 0));
+        };
+        let under = self
+            .get(t)
+            .or_else(|| self.held.get(t).map(|(_, h)| &h.message))
+            .map(|m| (m.thread.clone(), m.depth))
+            .or_else(|| self.gone.get(t).map(|(_, g)| (g.thread.clone(), g.depth)));
+        match under {
+            Some((_, d)) if d >= THREAD_DEPTH_MOST => Err(Error::Other(format!(
+                "too deep: replies nest {THREAD_DEPTH_MOST} levels at most"
+            ))),
+            Some((post, d)) => Ok((Some(post.unwrap_or_else(|| t.to_string())), d + 1)),
+            // Not here: a comment on it, as ever.
+            None => Ok((Some(t.to_string()), 1)),
+        }
+    }
+
+    /// The post `id` (or a comment or reply) and everything under it, oldest first at each level by when written and
+    /// then id. A deleted message with replies under it is a node with no message; one with none is left out.
+    fn tree(&self, id: &str) -> Option<ThreadNode> {
+        type Under<'a> = HashMap<&'a str, Vec<(u64, &'a str, Option<&'a Message>, usize)>>;
+        let mut under: Under = HashMap::new();
+        for m in self.messages.values() {
+            if let Some(p) = &m.parent {
+                under
+                    .entry(p)
+                    .or_default()
+                    .push((m.at, &m.id, Some(m), m.depth));
+            }
+        }
+        for (gid, (_, g)) in &self.gone {
+            if let Some(p) = &g.parent {
+                under.entry(p).or_default().push((g.at, gid, None, g.depth));
+            }
+        }
+        for lot in under.values_mut() {
+            lot.sort_by(|a, b| (a.0, a.1).cmp(&(b.0, b.1)));
+        }
+        fn node(
+            under: &Under,
+            id: &str,
+            message: Option<&Message>,
+            depth: usize,
+            seen: usize,
+        ) -> Option<ThreadNode> {
+            // No deeper than a thread goes, whatever was kept.
+            let children: Vec<ThreadNode> = if seen >= THREAD_DEPTH_MOST {
+                vec![]
+            } else {
+                under
+                    .get(id)
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|(_, c, m, d)| node(under, c, *m, *d, seen + 1))
+                    .collect()
+            };
+            (message.is_some() || !children.is_empty()).then(|| ThreadNode {
+                id: id.to_string(),
+                depth,
+                message: message.cloned(),
+                children,
+            })
+        }
+        if let Some(m) = self.get(id) {
+            return node(&under, id, Some(m), m.depth, m.depth);
+        }
+        let (_, g) = self.gone.get(id)?;
+        node(&under, id, None, g.depth, g.depth)
+    }
+
+    /// The messages shown right under `id` (a post, comment or reply), oldest first.
+    fn children(&self, id: &str) -> Vec<Message> {
+        self.messages
+            .values()
+            .filter(|m| m.parent.as_deref() == Some(id))
+            .cloned()
+            .collect()
+    }
+
+    /// How many messages are shown right under `id`.
+    fn child_count(&self, id: &str) -> usize {
+        self.messages
+            .values()
+            .filter(|m| m.parent.as_deref() == Some(id))
+            .count()
+    }
+
+    /// How many messages are shown under `id`, at every depth.
+    fn reply_count(&self, id: &str) -> usize {
+        fn count(t: &ThreadNode) -> usize {
+            t.children
+                .iter()
+                .map(|c| usize::from(c.message.is_some()) + count(c))
+                .sum()
+        }
+        self.tree(id).map_or(0, |t| count(&t))
+    }
+
+    // --- reactions ----------------------------------------------------------------------------------------------
+
+    /// The reactions on message `id`: each emoji, most first, then the one first used first.
+    fn reactions(&self, id: &str) -> Vec<ReactionCount> {
+        let mut by: BTreeMap<&str, Vec<&Reaction>> = BTreeMap::new();
+        for (who, emoji) in self.reactions_of.get(id).into_iter().flatten() {
+            let key = (id.to_string(), who.clone(), emoji.clone());
+            let Some((_, r)) = self.reactions.get(&key) else {
+                continue;
+            };
+            if !r.on || self.roster.banned.contains(&r.by) {
+                continue;
+            }
+            by.entry(emoji).or_default().push(r);
+        }
+        let mut all: Vec<(&str, Vec<&Reaction>)> = by
+            .into_iter()
+            .map(|(e, mut lot)| {
+                lot.sort_by(|a, b| (a.at, &a.by).cmp(&(b.at, &b.by)));
+                (e, lot)
+            })
+            .collect();
+        // Emoji by their Unicode scalar values, as `str` compares them.
+        all.sort_by(|(ea, a), (eb, b)| {
+            b.len()
+                .cmp(&a.len())
+                .then(a[0].at.cmp(&b[0].at))
+                .then(ea.cmp(eb))
+        });
+        all.into_iter()
+            .map(|(emoji, lot)| ReactionCount {
+                emoji: emoji.to_string(),
+                count: lot.len(),
+                by: lot.iter().map(|r| r.by.clone()).collect(),
+                mine: lot.iter().any(|r| r.by == self.me),
+            })
+            .collect()
+    }
+
+    /// `by`'s reaction with `emoji` on message `id`, as last heard.
+    fn reaction(&self, id: &str, by: &str, emoji: &str) -> Option<&Reaction> {
+        let key = (id.to_string(), by.to_string(), emoji.to_string());
+        self.reactions.get(&key).map(|(_, r)| r)
+    }
+
+    /// How many emoji `by` has on message `id`.
+    fn reacted_with(&self, id: &str, by: &str) -> usize {
+        self.reactions_of
+            .get(id)
+            .into_iter()
+            .flatten()
+            .filter(|(who, e)| who == by && self.reaction(id, who, e).is_some_and(|r| r.on))
+            .count()
+    }
+
+    /// Keeps a signed reaction where it is the newest of its writer's with its emoji on its message (of two as new, the
+    /// packet that sorts last), and its writer may comment. It may come before its message, so it is kept for it.
+    fn take_reaction(&mut self, r: Reaction, ev: &broadcast::Sender<ChatEvent>) {
+        if !self.roster.can(&r.by, Perm::Comment) {
+            return;
+        }
+        let key = (r.id.clone(), r.by.clone(), r.emoji.clone());
+        let had = self.reactions.get(&key).map(|(n, h)| (*n, h.on, h.at));
+        if let Some((_, _, at)) = had {
+            let h = &self.reactions[&key].1;
+            if at > r.at || (at == r.at && h.packet >= r.packet) {
+                return;
+            }
+        }
+        let was_on = had.is_some_and(|(_, on, _)| on);
+        if r.on && !was_on && self.reacted_with(&r.id, &r.by) >= REACTIONS_PER_PERSON {
+            return;
+        }
+        // At the back: the one heard longest ago goes first.
+        if let Some((n, _, _)) = had {
+            self.reaction_order.remove(&n);
+        }
+        self.reaction_count += 1;
+        self.reaction_order.insert(self.reaction_count, key.clone());
+        let event = (was_on != r.on).then(|| ChatEvent::Reaction {
+            id: r.id.clone(),
+            from: r.by.clone(),
+            emoji: r.emoji.clone(),
+            on: r.on,
+        });
+        self.reactions_of
+            .entry(r.id.clone())
+            .or_default()
+            .insert((r.by.clone(), r.emoji.clone()));
+        self.reactions.insert(key, (self.reaction_count, r));
+        while self.reactions.len() > REACTIONS_MOST {
+            let Some((_, k)) = self.reaction_order.pop_first() else {
+                break;
+            };
+            self.reactions.remove(&k);
+            if let Some(lot) = self.reactions_of.get_mut(&k.0) {
+                lot.remove(&(k.1.clone(), k.2.clone()));
+                if lot.is_empty() {
+                    self.reactions_of.remove(&k.0);
+                }
+            }
+        }
+        if let Some(e) = event {
+            let _ = ev.send(e);
+        }
+    }
+
+    /// The latest packet of each reaction on the messages `ids`, to hand on with a history.
+    fn reaction_packets<'a>(&self, ids: impl IntoIterator<Item = &'a str>) -> Vec<Value> {
+        let mut out = vec![];
+        for id in ids {
+            for (who, e) in self.reactions_of.get(id).into_iter().flatten() {
+                if let Some(r) = self.reaction(id, who, e) {
+                    out.push(r.packet.clone().into());
+                }
+            }
+        }
+        out
+    }
+
+    // --- reading ------------------------------------------------------------------------------------------------
+
+    /// Opens one packet (`m`, whose text is `clear`) that `from` sent: where it is signed, its writer is who signed it
+    /// and its fields are the signed ones; where not, its writer is `from`. `None` where its signature doesn't check
+    /// out, or its signer is banned.
+    fn open(&self, m: &Value, clear: &str, from: &str) -> Option<(Value, String, bool)> {
+        let kind = m["t"].as_str().unwrap_or("");
+        let (fields, writer, signed) = if m.get("sg").is_some() {
+            let (f, id) = open_signed(clear, kind, &self.room)?;
+            (f, id, true)
+        } else {
+            (m.clone(), from.to_string(), false)
+        };
+        // Banned, whoever hands on what they signed.
+        if signed && self.roster.banned.contains(&writer) {
+            return None;
+        }
+        Some((fields, writer, signed))
+    }
+
+    /// Reads one packet (`m`, whose text is `clear`) that `from` sent ([State::open]), of the kinds that change only
+    /// what is held here: messages, edits, deletions, rosters, the automod and reactions. Answers the others (their
+    /// fields, writer and whether signed), for [SpaceChat] to answer on the hub. `sender` is who the hub says sent it.
+    fn read(
+        &mut self,
+        m: &Value,
+        clear: &str,
+        from: &str,
+        sender: &str,
+        ev: &broadcast::Sender<ChatEvent>,
+    ) -> Option<(Value, String, bool)> {
+        let kind = m["t"].as_str().unwrap_or("").to_string();
+        let (fields, writer, signed) = self.open(m, clear, from)?;
+        let m = &fields;
+        match kind.as_str() {
+            "msg" => {
+                if let Some(mut msg) = Message::from_json(m, &writer) {
+                    msg.signed = signed;
+                    msg.packet = signed.then(|| clear.to_string());
+                    self.take(msg, ev);
+                }
+            }
+            "hist" => {
+                for j in m["m"].as_array().into_iter().flatten() {
+                    if let Some(p) = j["p"].as_str() {
+                        // Signed: read as it would be said live, by its own signature.
+                        let Some(inner) = text::read_json(p) else {
+                            continue;
+                        };
+                        if inner.get("sg").is_some()
+                            && matches!(inner["t"].as_str(), Some("msg" | "edit"))
+                        {
+                            self.read(&inner, p, from, sender, ev);
+                        }
+                        continue;
+                    }
+                    // Unsigned: only the answerer's own, as if they said it now. Whoever else it names (the owner)
+                    // would be theirs to make up, an admin's too.
+                    if j["f"] != sender {
+                        continue;
+                    }
+                    if let Some(msg) = Message::from_json(j, sender) {
+                        self.take(msg, ev);
+                    }
+                }
+            }
+            "edit" => self.read_edit(m, clear, &writer, signed, ev),
+            "del" => {
+                let id = m["id"].as_str()?;
+                let held = self.held.get(id).map(|(_, h)| &h.message);
+                let msg = self.get(id).or(held)?;
+                let may = may_delete(&self.roster, &writer, signed, msg);
+                let later = writer != msg.from && !above(&self.roster, &writer, &msg.from);
+                if may {
+                    self.drop_id(id, ev);
+                } else if later {
+                    // Perhaps a moderator's, heard before the roster that says so.
+                    let f = Refusal {
+                        by: writer,
+                        id: id.into(),
+                        signed,
+                    };
+                    self.refused.add(sender, f);
+                }
+            }
+            "roster" => {
+                if let Some(r) = Roster::from_json(&m["r"]) {
+                    if r.replaces(&self.roster) && r.trusted_in(&self.space.owner, &self.room) {
+                        self.take_roster(r, ev);
+                    }
+                }
+            }
+            "automod" => {
+                if let Some(a) = SpaceAutomod::from_json(&m["a"]) {
+                    self.heard_automod(a, ev);
+                }
+            }
+            "amok" => {
+                if let Some(a) = AutomodApproval::from_json(&m["a"]) {
+                    if a.by == writer && a.signed_in(&self.room) {
+                        self.take_approval(a, ev);
+                    }
+                }
+            }
+            "amoks" => {
+                // Approvals handed on with a history: each signed by its moderator, whoever passes it.
+                for j in m["a"].as_array().into_iter().flatten().take(ANSWER_MOST) {
+                    if let Some(a) = AutomodApproval::from_json(j) {
+                        if a.signed_in(&self.room) {
+                            self.take_approval(a, ev);
+                        }
+                    }
+                }
+            }
+            "react" => {
+                // Signed only: who reacted is never the relay's word.
+                let id = m["id"]
+                    .as_str()
+                    .filter(|id| !id.is_empty() && id.chars().count() <= 64)?;
+                let emoji = m["e"].as_str().filter(|e| is_emoji(e))?;
+                let on = m["on"].as_bool()?;
+                let at = time_of(m.get("at"))?;
+                if !signed || at > now_ms() + AHEAD_MOST_MS {
+                    return None;
+                }
+                let r = Reaction {
+                    id: id.into(),
+                    by: writer,
+                    emoji: emoji.into(),
+                    on,
+                    at,
+                    packet: clear.into(),
+                };
+                self.take_reaction(r, ev);
+            }
+            "reacts" => {
+                // Reactions handed on with a history: each read by its own signature, whoever passes it.
+                for p in m["r"].as_array().into_iter().flatten().take(ANSWER_MOST) {
+                    let Some(p) = p.as_str() else { continue };
+                    let Some(inner) = text::read_json(p).filter(Value::is_object) else {
+                        continue;
+                    };
+                    if inner["t"] == "react" && inner.get("sg").is_some() {
+                        self.read(&inner, p, from, sender, ev);
+                    }
+                }
+            }
+            _ => return Some((fields, writer, signed)),
+        }
+        None
+    }
+
+    /// An edit: only a later one by its writer, of words, and only a signed one of a signed message.
+    fn read_edit(
+        &mut self,
+        m: &Value,
+        clear: &str,
+        writer: &str,
+        signed: bool,
+        ev: &broadcast::Sender<ChatEvent>,
+    ) {
+        let (Some(id), Some(x), Some(at)) =
+            (m["id"].as_str(), m["x"].as_str(), time_of(m.get("ed")))
+        else {
+            return;
+        };
+        if at > now_ms() + AHEAD_MOST_MS {
+            return;
+        }
+        let text = text::cut(x, WORDS_MOST);
+        let change = |msg: &mut Message| {
+            let ok = msg.from == writer
+                && msg.editable()
+                && (signed || !msg.signed)
+                && at > msg.edited.unwrap_or(0);
+            if ok {
+                msg.text = text.clone();
+                msg.edited = Some(at);
+                msg.edit_packet = signed.then(|| clear.to_string());
+            }
+            ok
+        };
+        if let Some((_, h)) = self.held.get_mut(id) {
+            if !change(&mut h.message) {
+                return;
+            }
+            // Held, and changed: let through where it is fine now.
+            let msg = h.message.clone();
+            match self.verdict(&msg) {
+                None => self.release(id, writer, ev),
+                Some(v) => {
+                    let h = &mut self.held.get_mut(id).unwrap().1;
+                    h.message.automod = Some(v.clone());
+                    h.verdict = v;
+                }
+            }
+            return;
+        }
+        let Some(k) = self.by_id.get(id).cloned() else {
+            return;
+        };
+        let msg = self.messages.get_mut(&k).unwrap();
+        if !change(msg) {
+            return;
+        }
+        let mut msg = msg.clone();
+        if let Some(v) = self.verdict(&msg) {
+            // Changed into what the automod holds: taken out of sight until a moderator lets it through.
+            self.drop_id(id, ev);
+            msg.automod = Some(v.clone());
+            self.hold(msg.clone(), v.clone());
+            let _ = ev.send(ChatEvent::Held {
+                message: msg,
+                verdict: v,
+            });
+        } else {
+            let _ = ev.send(ChatEvent::Edited {
+                id: id.into(),
+                from: msg.from,
+                text,
             });
         }
     }
@@ -1046,7 +1660,8 @@ impl SpaceChat {
         self.send_full(text, embeds, None, None).await
     }
 
-    /// Writes `text` as a reply to `reply_to`, or in the thread hanging from `thread`.
+    /// Writes `text` as a reply to `reply_to`, or in a thread: `thread` is what it answers, a post (a comment), a
+    /// comment or a reply (a reply under it), down to [THREAD_DEPTH_MOST]. Under a message that deep it is refused.
     pub async fn send_with(
         &self,
         text: &str,
@@ -1082,15 +1697,9 @@ impl SpaceChat {
             .iter()
             .filter_map(|e| Embed::from_json(&e.to_json()))
             .collect();
-        let (me, name, may, comments, exempt, rules) = {
+        let (me, name, may, comments, exempt, rules, (post, deep)) = {
             let s = self.state.lock().unwrap();
-            if let Some(post) = thread.and_then(|t| s.get(t)) {
-                if post.thread.is_some() {
-                    return Err(Error::Other(
-                        "a thread hangs from a post, not from a comment".into(),
-                    ));
-                }
-            }
+            let place = s.thread_for(thread)?;
             (
                 s.me.clone(),
                 s.name.clone(),
@@ -1098,6 +1707,7 @@ impl SpaceChat {
                 s.roster.can(&s.me, Perm::Comment),
                 s.exempt(&s.me),
                 s.rules().clone(),
+                place,
             )
         };
         if !may {
@@ -1120,6 +1730,8 @@ impl SpaceChat {
                 edited: None,
                 reply_to: None,
                 thread: None,
+                parent: None,
+                depth: 0,
                 embeds: embeds.clone(),
                 raw: Value::Null,
                 signed: true,
@@ -1144,7 +1756,9 @@ impl SpaceChat {
             at: now_ms(),
             edited: None,
             reply_to: reply_to.map(String::from),
-            thread: thread.map(String::from),
+            thread: post,
+            parent: thread.map(String::from),
+            depth: deep,
             embeds,
             raw: Value::Null,
             signed: true,
@@ -1413,6 +2027,91 @@ impl SpaceChat {
             .map(|_| ())
     }
 
+    // --- threads ------------------------------------------------------------------------------------------------
+
+    /// The post `id` (or a comment or reply) and everything under it, oldest first at each level by when written and
+    /// then id, as in every library. A deleted message with replies under it is a node with no message; one with none
+    /// is left out. `None` where `id` isn't here.
+    pub fn tree(&self, id: &str) -> Option<ThreadNode> {
+        self.state.lock().unwrap().tree(id)
+    }
+
+    /// The messages shown right under `id` (a post, comment or reply), oldest first.
+    pub fn children(&self, id: &str) -> Vec<Message> {
+        self.state.lock().unwrap().children(id)
+    }
+
+    /// How many messages are shown right under `id`. Where `id` was deleted and this isn't 0, show a placeholder.
+    pub fn child_count(&self, id: &str) -> usize {
+        self.state.lock().unwrap().child_count(id)
+    }
+
+    /// How many messages are shown under `id`, at every depth.
+    pub fn reply_count(&self, id: &str) -> usize {
+        self.state.lock().unwrap().reply_count(id)
+    }
+
+    // --- reactions ----------------------------------------------------------------------------------------------
+
+    /// The reactions on message `id`: each emoji, most first, then the one first used first.
+    pub fn reactions(&self, id: &str) -> Vec<ReactionCount> {
+        self.state.lock().unwrap().reactions(id)
+    }
+
+    /// Reacts to message `id` (a post, comment or reply) with `emoji`, signed; once a person an emoji.
+    pub fn react(&self, id: &str, emoji: &str) -> Result<(), Error> {
+        self.say_reaction(id, emoji, true)
+    }
+
+    /// Takes back this install's reaction with `emoji` on message `id`.
+    pub fn unreact(&self, id: &str, emoji: &str) -> Result<(), Error> {
+        self.say_reaction(id, emoji, false)
+    }
+
+    fn say_reaction(&self, id: &str, emoji: &str, on: bool) -> Result<(), Error> {
+        if !is_emoji(emoji) {
+            return Err(Error::Other(format!(
+                "not a reaction: an emoji is 1 to {EMOJI_MOST} characters, with no spaces"
+            )));
+        }
+        let (me, at) = {
+            let s = self.state.lock().unwrap();
+            if !s.by_id.contains_key(id) && !s.held.contains_key(id) {
+                return Err(Error::Other("no such message".into()));
+            }
+            if !s.roster.can(&s.me, Perm::Comment) {
+                return Err(Error::NotAllowed("this space's roles don't let you react"));
+            }
+            let had = s.reaction(id, &s.me, emoji);
+            if had.is_some_and(|r| r.on) == on {
+                return Ok(());
+            }
+            if on && s.reacted_with(id, &s.me) >= REACTIONS_PER_PERSON {
+                return Err(Error::Other(format!(
+                    "too many: {REACTIONS_PER_PERSON} reactions on a message at most"
+                )));
+            }
+            // Later than the last, or no reader would take it.
+            (s.me.clone(), now_ms().max(had.map_or(0, |r| r.at + 1)))
+        };
+        let packet = self.say_signed(
+            "react",
+            json!({"id": id, "e": emoji, "on": on, "at": at}),
+            true,
+            None,
+        )?;
+        let r = Reaction {
+            id: id.into(),
+            by: me,
+            emoji: emoji.into(),
+            on,
+            at,
+            packet,
+        };
+        self.state.lock().unwrap().take_reaction(r, &self.events);
+        Ok(())
+    }
+
     /// Leaves the chat's room.
     pub fn close(&self) {
         let _ = self.hub.leave(&self.room());
@@ -1434,9 +2133,9 @@ impl SpaceChat {
     }
 
     fn heard(&self, from: &str, payload: &[u8]) {
-        let (key, me, room) = {
+        let (key, me) = {
             let s = self.state.lock().unwrap();
-            (s.space.key(), s.me.clone(), s.room.clone())
+            (s.space.key(), s.me.clone())
         };
         let Some(clear) = crypto::open(&key, payload) else {
             return;
@@ -1455,27 +2154,24 @@ impl SpaceChat {
         if self.roster().banned.contains(from) {
             return;
         }
-        self.read(&m, &clear, from, &me, &room, from);
+        self.read(&m, &clear, from, &me, from);
     }
 
     /// Reads one packet (`m`, whose text is `clear`) that `from` sent: where it is signed, its writer is who signed it
-    /// and its fields are the signed ones; where not, its writer is `from` (or, in a history, who it names).
-    fn read(&self, m: &Value, clear: &str, from: &str, me: &str, room: &str, sender: &str) {
+    /// and its fields are the signed ones; where not, its writer is `from` (or, in a history, who it names). What
+    /// changes only the chat's state is read there ([State::read]); what is answered on the hub, here.
+    fn read(&self, m: &Value, clear: &str, from: &str, me: &str, sender: &str) {
         let kind = m["t"].as_str().unwrap_or("");
-        let (fields, writer, signed) = if m.get("sg").is_some() {
-            match open_signed(clear, kind, room) {
-                Some((f, id)) => (f, id, true),
-                None => return,
-            }
-        } else {
-            (m.clone(), from.to_string(), false)
+        let read = self
+            .state
+            .lock()
+            .unwrap()
+            .read(m, clear, from, sender, &self.events);
+        let Some((fields, writer, _)) = read else {
+            return;
         };
         let m = &fields;
         let roster = self.roster();
-        // Banned, whoever hands on what they signed.
-        if signed && roster.banned.contains(&writer) {
-            return;
-        }
         match kind {
             "typing" if writer != me => {
                 let _ = self.events.send(ChatEvent::Typing {
@@ -1501,129 +2197,6 @@ impl SpaceChat {
                 let _ = self.events.send(ChatEvent::Hello(p));
                 if m["q"] == true {
                     self.greet(Some(&writer), false);
-                }
-            }
-            "msg" => {
-                if let Some(mut msg) = Message::from_json(m, &writer) {
-                    msg.signed = signed;
-                    msg.packet = signed.then(|| clear.to_string());
-                    self.state.lock().unwrap().take(msg, &self.events);
-                }
-            }
-            "hist" => {
-                for j in m["m"].as_array().into_iter().flatten() {
-                    if let Some(p) = j["p"].as_str() {
-                        // Signed: read as it would be said live, by its own signature.
-                        let Some(inner) = text::read_json(p) else {
-                            continue;
-                        };
-                        if inner.get("sg").is_some()
-                            && matches!(inner["t"].as_str(), Some("msg" | "edit"))
-                        {
-                            self.read(&inner, p, from, me, room, sender);
-                        }
-                        continue;
-                    }
-                    // Unsigned: only the answerer's own, as if they said it now. Whoever else it names (the owner)
-                    // would be theirs to make up, an admin's too.
-                    if j["f"] != sender {
-                        continue;
-                    }
-                    if let Some(msg) = Message::from_json(j, sender) {
-                        self.state.lock().unwrap().take(msg, &self.events);
-                    }
-                }
-            }
-            "edit" => {
-                let (Some(id), Some(x), Some(at)) =
-                    (m["id"].as_str(), m["x"].as_str(), time_of(m.get("ed")))
-                else {
-                    return;
-                };
-                if at > now_ms() + AHEAD_MOST_MS {
-                    return;
-                }
-                let text = text::cut(x, WORDS_MOST);
-                let mut s = self.state.lock().unwrap();
-                // Only a later edit by its writer, of words, and only a signed one of a signed message.
-                let change = |msg: &mut Message| {
-                    let ok = msg.from == writer
-                        && msg.editable()
-                        && (signed || !msg.signed)
-                        && at > msg.edited.unwrap_or(0);
-                    if ok {
-                        msg.text = text.clone();
-                        msg.edited = Some(at);
-                        msg.edit_packet = signed.then(|| clear.to_string());
-                    }
-                    ok
-                };
-                if let Some((_, h)) = s.held.get_mut(id) {
-                    if !change(&mut h.message) {
-                        return;
-                    }
-                    // Held, and changed: let through where it is fine now.
-                    let msg = h.message.clone();
-                    match s.verdict(&msg) {
-                        None => s.release(id, &writer, &self.events),
-                        Some(v) => {
-                            let h = &mut s.held.get_mut(id).unwrap().1;
-                            h.message.automod = Some(v.clone());
-                            h.verdict = v;
-                        }
-                    }
-                    return;
-                }
-                let Some(k) = s.by_id.get(id).cloned() else {
-                    return;
-                };
-                let msg = s.messages.get_mut(&k).unwrap();
-                if !change(msg) {
-                    return;
-                }
-                let mut msg = msg.clone();
-                if let Some(v) = s.verdict(&msg) {
-                    // Changed into what the automod holds: taken out of sight until a moderator lets it through.
-                    s.drop_id(id, &self.events);
-                    msg.automod = Some(v.clone());
-                    s.hold(msg.clone(), v.clone());
-                    let _ = self.events.send(ChatEvent::Held {
-                        message: msg,
-                        verdict: v,
-                    });
-                } else {
-                    let _ = self.events.send(ChatEvent::Edited {
-                        id: id.into(),
-                        from: msg.from,
-                        text,
-                    });
-                }
-            }
-            "del" => {
-                let Some(id) = m["id"].as_str() else { return };
-                let mut s = self.state.lock().unwrap();
-                let held = s.held.get(id).map(|(_, h)| &h.message);
-                let Some(msg) = s.get(id).or(held) else {
-                    return;
-                };
-                if may_delete(&roster, &writer, signed, msg) {
-                    s.drop_id(id, &self.events);
-                } else if writer != msg.from && !above(&roster, &writer, &msg.from) {
-                    // Perhaps a moderator's, heard before the roster that says so.
-                    let f = Refusal {
-                        by: writer,
-                        id: id.into(),
-                        signed,
-                    };
-                    s.refused.add(sender, f);
-                }
-            }
-            "roster" => {
-                let owner = self.state.lock().unwrap().space.owner.clone();
-                if let Some(r) = Roster::from_json(&m["r"]) {
-                    if r.replaces(&roster) && r.trusted_in(&owner, room) {
-                        self.take_roster(r);
-                    }
                 }
             }
             // Only from whoever signed it, as the hub says: nobody hands a kick on, so one that comes from anyone else is
@@ -1655,7 +2228,7 @@ impl SpaceChat {
                                 .collect()
                         });
                     let from_at = time_of(m.get("from")).unwrap_or(0);
-                    let (missed, approvals): (Vec<Value>, Vec<Value>) = {
+                    let (missed, approvals, reactions): (Vec<Value>, Vec<Value>, Vec<Value>) = {
                         let s = self.state.lock().unwrap();
                         // What the automod held is handed on with the rest: the asker's own automod decides.
                         let mut known: Vec<&Message> = s
@@ -1686,7 +2259,12 @@ impl SpaceChat {
                             .flatten()
                             .map(AutomodApproval::to_json)
                             .collect();
-                        (missed.iter().flat_map(|x| x.stored()).collect(), approvals)
+                        let reactions = s.reaction_packets(missed.iter().map(|x| x.id.as_str()));
+                        (
+                            missed.iter().flat_map(|x| x.stored()).collect(),
+                            approvals,
+                            reactions,
+                        )
                     };
                     // In lots that fit one packet of the relay's 64 KB.
                     let mut lot: Vec<Value> = vec![];
@@ -1720,6 +2298,14 @@ impl SpaceChat {
                             Some(&writer),
                         );
                     }
+                    // And their reactions, each its latest packet: an older build passes over `reacts` too.
+                    for chunk in reactions.chunks(REACTS_LOT) {
+                        let _ = self.say(
+                            json!({"t": "reacts", "to": writer, "r": chunk}),
+                            false,
+                            Some(&writer),
+                        );
+                    }
                 }
                 let am = self.state.lock().unwrap().automod.clone();
                 if let Some(am) = am {
@@ -1742,30 +2328,6 @@ impl SpaceChat {
                         false,
                         Some(&writer),
                     );
-                }
-            }
-            "automod" => {
-                if let Some(a) = SpaceAutomod::from_json(&m["a"]) {
-                    self.state.lock().unwrap().heard_automod(a, &self.events);
-                }
-            }
-            "amok" => {
-                let room = self.room();
-                if let Some(a) = AutomodApproval::from_json(&m["a"]) {
-                    if a.by == writer && a.signed_in(&room) {
-                        self.state.lock().unwrap().take_approval(a, &self.events);
-                    }
-                }
-            }
-            "amoks" => {
-                // Approvals handed on with a history: each signed by its moderator, whoever passes it.
-                let room = self.room();
-                for j in m["a"].as_array().into_iter().flatten().take(ANSWER_MOST) {
-                    if let Some(a) = AutomodApproval::from_json(j) {
-                        if a.signed_in(&room) {
-                            self.state.lock().unwrap().take_approval(a, &self.events);
-                        }
-                    }
                 }
             }
             _ => {}
@@ -2346,5 +2908,408 @@ mod automod_tests {
         assert_eq!((after.epoch, after.version), (1000, 3));
         s.heard_automod(after, &ev);
         assert!(level(&s) == AutomodLevel::Off && s.automod_gone.is_none());
+    }
+}
+
+#[cfg(test)]
+mod thread_tests {
+    use super::*;
+    use crate::crypto::Keys;
+    use crate::roster::Role;
+
+    #[test]
+    fn a_reply_under_a_comment_wakes_the_comments_writer_not_the_posts() {
+        let m = |extra: Value| {
+            let mut j = json!({"id": "m", "x": "x", "at": 1});
+            j.as_object_mut()
+                .unwrap()
+                .extend(extra.as_object().unwrap().clone());
+            Message::from_json(&j, "w").unwrap()
+        };
+        assert_eq!(
+            crate::push::parent_of(&m(json!({"th": "p", "pa": "c1"}))),
+            Some("c1")
+        );
+        assert_eq!(crate::push::parent_of(&m(json!({"th": "p"}))), Some("p"));
+        assert_eq!(
+            crate::push::parent_of(&m(json!({"th": "p", "pa": "c1", "rp": {"id": "q"}}))),
+            Some("q")
+        );
+        assert_eq!(crate::push::parent_of(&m(json!({}))), None);
+    }
+
+    /// A tree as the vectors write it.
+    fn shape(n: &ThreadNode) -> Value {
+        json!({
+            "id": n.id,
+            "depth": n.depth,
+            "deleted": n.message.is_none(),
+            "children": n.children.iter().map(shape).collect::<Vec<_>>(),
+        })
+    }
+
+    /// Hears `clear` from `from` as [SpaceChat::heard] does once it is opened, and reads it as [SpaceChat::read] does.
+    fn hear(s: &mut State, from: &str, clear: &str, ev: &broadcast::Sender<ChatEvent>) {
+        let m = text::read_json(clear).expect("JSON");
+        if m["to"].as_str().is_some_and(|to| to != s.me) || s.roster.banned.contains(from) {
+            return;
+        }
+        s.read(&m, clear, from, from, ev);
+    }
+
+    #[test]
+    fn the_vectors_a_tree_three_deep_in_the_same_order_in_every_library_and_what_is_dropped() {
+        let v: Value = serde_json::from_str(include_str!("../../vectors/threads.json")).unwrap();
+        let space = Space::from_link(v["link"].as_str().unwrap()).unwrap();
+        let room = space.chat_room();
+        // As SpaceChat::open starts.
+        let roster = Roster::first_in(&space.owner, space.kind, &room);
+        let mut s = State::new(&Keys::generate().id(), "Reader", space, roster);
+        let ev = broadcast::channel(4096).0;
+        for p in v["packets"].as_array().unwrap() {
+            hear(
+                &mut s,
+                p["from"].as_str().unwrap(),
+                p["text"].as_str().unwrap(),
+                &ev,
+            );
+        }
+        assert_eq!(
+            s.roster
+                .role_of(v["keys"]["commenter"].as_str().unwrap())
+                .id,
+            "commenter"
+        );
+        assert_eq!(shape(&s.tree("p").expect("the post")), v["tree"]);
+        for d in v["dropped"].as_array().unwrap() {
+            let d = d.as_str().unwrap();
+            assert!(
+                s.get(d).is_none() && !s.held.contains_key(d),
+                "{d} is not shown"
+            );
+        }
+        for (id, n) in v["children"].as_object().unwrap() {
+            assert_eq!(
+                s.child_count(id) as u64,
+                n.as_u64().unwrap(),
+                "children of {id}"
+            );
+        }
+        for (id, n) in v["replies"].as_object().unwrap() {
+            assert_eq!(
+                s.reply_count(id) as u64,
+                n.as_u64().unwrap(),
+                "replies under {id}"
+            );
+        }
+        for (id, want) in v["reactions"].as_object().unwrap() {
+            let got: Vec<Value> = s
+                .reactions(id)
+                .iter()
+                .map(|r| json!({"emoji": r.emoji, "by": r.by}))
+                .collect();
+            assert_eq!(&Value::Array(got), want, "reactions on {id}");
+        }
+        assert_eq!(THREAD_DEPTH_MOST, 3);
+    }
+
+    #[test]
+    fn an_emoji_is_a_reactions_short_trimmed_no_white_space_or_controls_joiners_and_tags_allowed() {
+        for e in ["👍", "❤️", "👨‍👩‍👧", "🏴󠁧󠁢󠁳󠁣󠁴󠁿", "x", &"x".repeat(16)]
+        {
+            assert!(is_emoji(e), "{e}");
+        }
+        for e in [
+            "",
+            " ",
+            "a b",
+            " x",
+            "x\n",
+            "\u{200b}",
+            &"x".repeat(17),
+            "\u{7}",
+        ] {
+            assert!(!is_emoji(e), "{e:?}");
+        }
+    }
+
+    /// A feed as `me` sees it: the owner posts; newcomers only comment.
+    fn feed(owner: &Keys, me: &str) -> (State, broadcast::Sender<ChatEvent>) {
+        let space = Space::create("Feed", Some(owner));
+        let mut roster = Roster::first(&space.owner, space.kind);
+        roster.roles.push(Role::new(
+            "commenter",
+            "Commenter",
+            5,
+            [Perm::Invite, Perm::Comment],
+        ));
+        roster.newcomer = "commenter".into();
+        (
+            State::new(me, "Reader", space, roster),
+            broadcast::channel(256).0,
+        )
+    }
+
+    /// A message `from` wrote at `at`, in the thread of `th` answering `pa`.
+    fn said(
+        id: &str,
+        from: &str,
+        text: &str,
+        at: u64,
+        th: Option<&str>,
+        pa: Option<&str>,
+    ) -> Message {
+        let mut j = json!({"id": id, "x": text, "at": at, "n": "Writer"});
+        if let Some(th) = th {
+            j["th"] = th.into();
+        }
+        if let Some(pa) = pa {
+            j["pa"] = pa.into();
+        }
+        Message::from_json(&j, from).unwrap()
+    }
+
+    fn ids(ms: &[Message]) -> Vec<&str> {
+        ms.iter().map(|m| m.id.as_str()).collect()
+    }
+
+    #[test]
+    fn one_who_may_only_comment_replies_at_every_depth_and_no_deeper() {
+        let owner = Keys::generate();
+        let c = Keys::generate().id();
+        let (mut s, ev) = feed(&owner, &Keys::generate().id());
+        assert_eq!(s.roster.role_of(&c).id, "commenter");
+        s.take(said("x", &c, "a post of my own", 1, None, None), &ev);
+        assert!(
+            s.get("x").is_none(),
+            "a comment-only member's post is refused"
+        );
+        s.take(said("p", &owner.id(), "The post", 1, None, None), &ev);
+        s.take(said("c1", &c, "a comment", 2, Some("p"), None), &ev);
+        s.take(said("r2", &c, "a reply", 3, Some("p"), Some("c1")), &ev);
+        s.take(
+            said("r3", &c, "a reply to the reply", 4, Some("p"), Some("r2")),
+            &ev,
+        );
+        let depths: Vec<usize> = ["p", "c1", "r2", "r3"]
+            .iter()
+            .map(|id| s.get(id).unwrap().depth)
+            .collect();
+        assert_eq!(depths, vec![0, 1, 2, 3]);
+        assert!(["c1", "r2", "r3"]
+            .iter()
+            .all(|id| s.get(id).unwrap().thread.as_deref() == Some("p")));
+        // A comment is the bytes it was; a reply names what it answers.
+        assert_eq!(s.get("c1").unwrap().to_json().get("pa"), None);
+        assert_eq!(s.get("r3").unwrap().to_json()["pa"], "r2");
+        // Depth 4, from the commenter or the owner: dropped.
+        s.take(
+            said("d4", &c, "a fourth level", 5, Some("p"), Some("r3")),
+            &ev,
+        );
+        s.take(
+            said(
+                "d4b",
+                &owner.id(),
+                "a fourth level",
+                5,
+                Some("p"),
+                Some("r3"),
+            ),
+            &ev,
+        );
+        assert!(s.get("d4").is_none() && s.get("d4b").is_none());
+        assert_eq!(s.waiting_count, 0, "nor do they wait");
+        let t = s.tree("p").unwrap();
+        assert_eq!(t.children[0].children[0].children[0].id, "r3");
+        assert!(t.children[0].children[0].children[0].children.is_empty());
+        assert_eq!(ids(&s.children("r2")), vec!["r3"]);
+        assert_eq!((s.child_count("p"), s.reply_count("p")), (1, 3));
+    }
+
+    #[test]
+    fn a_message_sent_in_a_thread_goes_one_deeper_down_to_three() {
+        let owner = Keys::generate();
+        let c = Keys::generate().id();
+        let (mut s, ev) = feed(&owner, &c);
+        s.take(said("p", &owner.id(), "The post", 1, None, None), &ev);
+        s.take(said("c1", &c, "a comment", 2, Some("p"), None), &ev);
+        s.take(said("r2", &c, "a reply", 3, Some("p"), Some("c1")), &ev);
+        s.take(said("r3", &c, "a reply", 4, Some("p"), Some("r2")), &ev);
+        let at = |t: &str| s.thread_for(Some(t)).map_err(|e| e.to_string());
+        assert_eq!(s.thread_for(None).unwrap(), (None, 0));
+        assert_eq!(at("p"), Ok((Some("p".into()), 1)));
+        assert_eq!(at("c1"), Ok((Some("p".into()), 2)));
+        assert_eq!(at("r2"), Ok((Some("p".into()), 3)));
+        assert_eq!(
+            at("r3"),
+            Err("too deep: replies nest 3 levels at most".into())
+        );
+        // Not here: a comment on it, as ever.
+        assert_eq!(at("elsewhere"), Ok((Some("elsewhere".into()), 1)));
+    }
+
+    #[test]
+    fn the_automod_holds_a_reply_three_deep_and_a_moderator_lets_it_through() {
+        let owner = Keys::generate();
+        let c = Keys::generate().id();
+        let (mut s, ev) = feed(&owner, &Keys::generate().id());
+        let room = s.room.clone();
+        s.take(said("p", &owner.id(), "The post", 1, None, None), &ev);
+        s.take(said("c1", &c, "a comment", 2, Some("p"), None), &ev);
+        s.take(said("r2", &c, "a reply", 3, Some("p"), Some("c1")), &ev);
+        let bad = "you are a stupid bitch";
+        s.take(said("r3", &c, bad, 4, Some("p"), Some("r2")), &ev);
+        assert!(s.children("r2").is_empty(), "out of sight");
+        assert_eq!(s.held["r3"].1.message.depth, 3);
+        assert!(
+            s.thread_for(Some("r3")).is_err(),
+            "held, it is still three deep"
+        );
+        s.take_approval(AutomodApproval::sign(&room, "r3", 0, bad, &owner), &ev);
+        assert!(s.held.is_empty());
+        assert_eq!(s.get("r3").unwrap().depth, 3);
+        assert_eq!(ids(&s.children("r2")), vec!["r3"]);
+    }
+
+    #[test]
+    fn a_reply_held_a_level_up_keeps_its_own_replies_waiting_and_they_come_with_it() {
+        let owner = Keys::generate();
+        let c = Keys::generate().id();
+        let (mut s, ev) = feed(&owner, &Keys::generate().id());
+        let room = s.room.clone();
+        let bad = "you are a stupid bitch";
+        s.take(said("p", &owner.id(), "The post", 1, None, None), &ev);
+        s.take(said("c1", &c, bad, 2, Some("p"), None), &ev);
+        s.take(said("r2", &c, "and a reply", 3, Some("p"), Some("c1")), &ev);
+        s.take(
+            said("r3", &c, "and one more", 4, Some("p"), Some("r2")),
+            &ev,
+        );
+        assert!(s.held.contains_key("c1"));
+        assert_eq!((s.child_count("c1"), s.waiting_count), (0, 2));
+        s.take_approval(AutomodApproval::sign(&room, "c1", 0, bad, &owner), &ev);
+        assert_eq!(ids(&s.children("c1")), vec!["r2"]);
+        assert_eq!(ids(&s.children("r2")), vec!["r3"]);
+        assert_eq!((s.reply_count("p"), s.waiting_count), (3, 0));
+    }
+
+    #[test]
+    fn deleting_a_comment_leaves_its_replies_under_a_placeholder() {
+        let owner = Keys::generate();
+        let c = Keys::generate().id();
+        let (mut s, ev) = feed(&owner, &Keys::generate().id());
+        s.take(said("p", &owner.id(), "The post", 1, None, None), &ev);
+        s.take(said("c1", &c, "a comment", 2, Some("p"), None), &ev);
+        s.take(said("lone", &c, "a lone comment", 2, Some("p"), None), &ev);
+        s.take(
+            said("r2", &owner.id(), "a reply", 3, Some("p"), Some("c1")),
+            &ev,
+        );
+        s.drop_id("c1", &ev);
+        s.drop_id("lone", &ev);
+        let t = s.tree("p").unwrap();
+        let top: Vec<(&str, bool)> = t
+            .children
+            .iter()
+            .map(|n| (n.id.as_str(), n.message.is_none()))
+            .collect();
+        assert_eq!(top, vec![("c1", true)]);
+        assert_eq!(t.children[0].depth, 1);
+        assert_eq!(t.children[0].children[0].id, "r2");
+        assert_eq!((s.child_count("c1"), s.reply_count("p")), (1, 1));
+        // A placeholder may still be answered, and a reply that comes late for it is taken.
+        assert_eq!(s.thread_for(Some("c1")).unwrap(), (Some("p".into()), 2));
+        s.take(said("r2b", &c, "still here", 5, Some("p"), Some("c1")), &ev);
+        assert_eq!(s.get("r2b").unwrap().depth, 2);
+        assert_eq!(ids(&s.children("c1")), vec!["r2", "r2b"]);
+        // The tree from the placeholder itself.
+        let g = s.tree("c1").unwrap();
+        assert!(g.message.is_none() && g.children.len() == 2);
+    }
+
+    #[test]
+    fn a_comment_with_replies_edited_into_what_the_automod_holds_then_let_through_is_in_the_tree_once(
+    ) {
+        let owner = Keys::generate();
+        let c = Keys::generate().id();
+        let (mut s, ev) = feed(&owner, &Keys::generate().id());
+        let room = s.room.clone();
+        s.take(said("p", &owner.id(), "The post", 1, None, None), &ev);
+        s.take(said("c1", &c, "a comment", 2, Some("p"), None), &ev);
+        s.take(
+            said("r2", &owner.id(), "a reply", 3, Some("p"), Some("c1")),
+            &ev,
+        );
+        let bad = "you are a stupid bitch";
+        s.read_edit(&json!({"id": "c1", "x": bad, "ed": 10}), "", &c, false, &ev);
+        assert!(s.held.contains_key("c1"));
+        let t = s.tree("p").unwrap();
+        assert!(
+            t.children[0].message.is_none(),
+            "held: its reply stays, under a placeholder"
+        );
+        s.take_approval(AutomodApproval::sign(&room, "c1", 10, bad, &owner), &ev);
+        let t = s.tree("p").unwrap();
+        let top: Vec<(&str, Option<&str>)> = t
+            .children
+            .iter()
+            .map(|n| (n.id.as_str(), n.message.as_ref().map(|m| m.text.as_str())))
+            .collect();
+        assert_eq!(top, vec![("c1", Some(bad))]);
+        assert_eq!(t.children[0].children.len(), 1);
+        assert!(!s.gone.contains_key("c1"));
+    }
+
+    #[test]
+    fn reactions_once_a_person_an_emoji_taken_back_and_kept_for_a_message_not_here_yet() {
+        let owner = Keys::generate();
+        let (c, r) = (Keys::generate().id(), Keys::generate().id());
+        let (mut s, ev) = feed(&owner, &r);
+        let mut rx = ev.subscribe();
+        let react = |id: &str, by: &str, emoji: &str, on: bool, at: u64| Reaction {
+            id: id.into(),
+            by: by.into(),
+            emoji: emoji.into(),
+            on,
+            at,
+            packet: format!("{at}"),
+        };
+        s.take_reaction(react("p", &r, "👍", true, 1), &ev);
+        assert!(matches!(
+            rx.try_recv(),
+            Ok(ChatEvent::Reaction { on: true, .. })
+        ));
+        s.take_reaction(react("p", &r, "👍", true, 2), &ev);
+        assert!(rx.try_recv().is_err(), "said again: no news");
+        s.take_reaction(react("p", &c, "👍", true, 3), &ev);
+        s.take_reaction(react("p", &owner.id(), "🎉", true, 0), &ev);
+        let got: Vec<(String, usize, bool)> = s
+            .reactions("p")
+            .into_iter()
+            .map(|x| (x.emoji, x.count, x.mine))
+            .collect();
+        assert_eq!(got, vec![("👍".into(), 2, true), ("🎉".into(), 1, false)]);
+        s.take_reaction(react("p", &r, "👍", false, 4), &ev);
+        s.take_reaction(react("p", &r, "👍", true, 3), &ev);
+        // One each now: the emoji first used goes first.
+        let got: Vec<(String, Vec<String>)> = s
+            .reactions("p")
+            .into_iter()
+            .map(|x| (x.emoji, x.by))
+            .collect();
+        assert_eq!(
+            got,
+            vec![
+                ("🎉".into(), vec![owner.id()]),
+                ("👍".into(), vec![c.clone()])
+            ]
+        );
+        for i in 0..=REACTIONS_PER_PERSON {
+            s.take_reaction(react("q", &r, &format!("e{i}"), true, 10 + i as u64), &ev);
+        }
+        assert_eq!(s.reactions("q").len(), REACTIONS_PER_PERSON);
+        assert_eq!(s.reacted_with("q", &r), REACTIONS_PER_PERSON);
+        assert_eq!(s.reaction_packets(["p"]).len(), 3);
     }
 }

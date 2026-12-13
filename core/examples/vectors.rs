@@ -118,6 +118,8 @@ fn main() {
         edited: None,
         reply_to: None,
         thread: None,
+        parent: None,
+        depth: 0,
         embeds: vec![card.clone()],
         raw: serde_json::Value::Null,
         signed: false,

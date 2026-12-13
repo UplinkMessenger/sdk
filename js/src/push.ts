@@ -172,9 +172,12 @@ export function isLeader(roster: Roster, id: string): boolean {
   return roster.can(id, 'chat') && roster.roleOf(id).rank > roster.roleOf('').rank;
 }
 
-/** The message a message answers, whose writer a reply wakes: the one it replies to, else the post whose thread it is in. */
-export function parentOf(m: { replyTo: string | null; thread: string | null }): string | null {
-  return m.replyTo ?? m.thread;
+/**
+ * The message a message answers, whose writer a reply wakes: the one it replies to, else the comment or reply it is
+ * under (`parent`), else the post whose thread it is in.
+ */
+export function parentOf(m: { replyTo: string | null; thread: string | null; parent?: string | null }): string | null {
+  return m.replyTo ?? m.parent ?? m.thread;
 }
 
 /**

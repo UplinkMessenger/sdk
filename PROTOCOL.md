@@ -1,7 +1,7 @@
 # What every library holds to
 
 The rules a space's chat is read by, written for the audit of 2026-12-11 and held in every library (Rust, TypeScript,
-Go, Dart) by `vectors/core.json` and `vectors/refuse.json`. Where the Uplink app reads the same packets it has to
+Go, Dart) by `vectors/core.json` and `vectors/refuse.json` (threads and reactions by `vectors/threads.json`). Where the Uplink app reads the same packets it has to
 follow them too; until it does, what it writes is read as below under "unsigned".
 
 ## Plain text
@@ -160,17 +160,45 @@ fills the 1,000 places keeps later early comments out until then.
 
 ## Threads
 
-A message's `th` is 1 to 64 characters, not its own id; anything else is no thread. A message in a thread is held only
-once the message it names is held and is itself not in a thread. Until
-then it waits (the most 1,000 waiting); the post arriving lets it in, its writer held to the roster then.
+A message's `th` is 1 to 64 characters, not its own id; anything else is no thread. `th` names the **post**, at every
+depth. A reply under a comment or a reply also has `pa`, what it answers, read as `th` is (anything else is no `pa`;
+one beside no `th` is passed over, and one equal to `th` is the same as none). A message's parent is its `pa`, else its
+`th`.
+
+- Depth: a post is 0, a comment 1, a reply 2, a reply to that 3, and no deeper (`THREAD_DEPTH_MOST`). A library refuses
+  to write deeper, and a reader drops a message whose parent is at 3, whose parent hangs from another post than its
+  `th`, or whose `pa` names a post.
+- A message in a thread is held only once its parent is shown. Until then it waits under its parent's id (the most
+  1,000 waiting, at every depth); its parent being shown lets it in, looked at as if it came then, its writer held to
+  the roster then.
+- A post needs `chat`; a comment or reply at any depth needs `comment` (which `chat` covers).
+- A shown message deleted while replies are shown or held under it stays as a placeholder (no words, no writer), its
+  replies under it, and a reply that comes later for it is taken; one with nothing under it goes. At most 5,000
+  placeholders are kept.
+- A reader that doesn't know `pa` shows a reply as a comment on its post.
+
+## Reactions
+
+`react` is a signed packet, kept: `{"t":"react","sg":…,"id":<message id>,"e":<emoji>,"on":true|false,"at":<ms>,"k":…}`.
+
+- Only a signed one is read, from a writer not banned who may `comment`. `id` is 1 to 64 characters; `at` is a time as
+  above, and one more than 5 minutes ahead is dropped; `on` is `true` or `false`.
+- `e` is 1 to 16 characters, trimmed, with no white space, control or format character but U+200D and U+E0020–U+E007F
+  (the joiners and the tags emoji are made of).
+- One for each message, writer and emoji: the one with the greatest `at`, and of two as late the one whose packet's
+  text sorts last. `on: false` takes the reaction back, and is kept, so an older one said again doesn't bring it back.
+- One person has at most 20 emoji on one message: a writer refuses more, a reader drops them. At most 50,000 are kept,
+  the oldest heard going first. A reaction may come before its message, so it is kept for it.
+- With a history, after `amoks`, the answerer hands on `reacts`: `{"t":"reacts","r":[<packet text>, …]}`, the latest of
+  each reaction on the messages handed on, 100 a packet, each read by its own signature, whoever hands it on.
 
 ## The automod
 
 What it finds, and its two signed packets (`automod`, `amok`), are in `automod/README.md`. With the rules above:
 
 - A message is looked at only once it would be shown: its signature checked, its writer held to the roster, its
-  thread's post shown. A comment on a post that is held waits as if the post weren't here, and is looked at when the
-  post is let through.
+  parent shown. A comment or reply under a message that is held waits as if that message weren't here, and is looked
+  at when it is let through, at every depth.
 - A held message is changed as a shown one is: where it was signed, only by its writer's signed edit, later than its
   last, or a deletion as above. It is looked at again after an edit.
 - A held message goes in a history as any other, its packet and its latest edit's; then the approvals (`amoks`).

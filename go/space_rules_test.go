@@ -199,6 +199,14 @@ func TestRulesACommentWaitsForItsPost(t *testing.T) {
 	if p, c := post(), comment(); c.Thread != p.ID {
 		t.Errorf("under %q", c.Thread)
 	}
+	// A reply under the comment names the post in "th" and the comment in "pa".
+	reply, err := f.reader.SendWith("a reply", SendOptions{Thread: idOf(9)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pa, _ := reply.Raw.Str("pa"); reply.Thread != idOf(10) || reply.Parent != idOf(9) || reply.Depth != 2 || pa != idOf(9) {
+		t.Errorf("reply %q %q %d %q", reply.Thread, reply.Parent, reply.Depth, pa)
+	}
 }
 
 func TestRulesARosterIsGoodInItsOwnSpaceAlone(t *testing.T) {

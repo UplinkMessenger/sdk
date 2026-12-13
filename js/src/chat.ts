@@ -22,7 +22,8 @@ import { Refused } from './refused.ts';
 import { permToWrite, Role, Roster } from './roster.ts';
 import type { Space } from './space.ts';
 import {
-  AHEAD_MOST_MS, MESSAGE_DEPTH_MOST, NAME_MOST, VERSION_MOST, WORDS_MOST, cut, depth, first, intIn, isHex, timeOf, trim,
+  AHEAD_MOST_MS, MESSAGE_DEPTH_MOST, NAME_MOST, VERSION_MOST, WORDS_MOST, cut, depth, first, intIn, isFormat, isHex, timeOf,
+  trim,
 } from './text.ts';
 import {
   type AutomodRules, type AutomodVerdict, AUTOMOD_DEFAULT, automodCheck, automodCheckName, automodStandIn,
@@ -47,6 +48,20 @@ const BOTH_MOST = 24_000;
 const ENTRY_MOST = 64_000;
 /** The most messages waiting for the post their thread hangs from. */
 const WAITING_MOST = 1000;
+/**
+ * How deep comments nest: a post is 0, a comment on it 1, a reply to the comment 2, a reply to that 3. A message one
+ * deeper is refused at the writer and dropped by readers.
+ */
+export const THREAD_DEPTH_MOST = 3;
+/** The most deleted messages kept as a placeholder for the replies under them. */
+const GONE_MOST = KEEP;
+/** The most characters (Unicode scalar values) in a reaction's emoji. */
+export const EMOJI_MOST = 16;
+/** The most emoji one person has on one message. */
+export const REACTIONS_PER_PERSON = 20;
+/** The most reactions kept, the oldest heard going first. */
+const REACTIONS_MOST = 50_000;
+const REACTIONS_AT_ONCE = 100;
 /** The most people held as here. */
 export const PRESENT_MOST = 1000;
 /**
@@ -87,8 +102,18 @@ export interface Message {
   edited: number | null;
   /** The message it replies to. */
   replyTo: string | null;
-  /** The thread it is in: the id of the message the thread hangs from. */
+  /** The thread it is in: the id of the post the thread hangs from, at every depth. */
   thread: string | null;
+  /**
+   * What it answers in its thread: the post for a comment, the comment or reply for a reply (`pa` on the wire, where
+   * that isn't the post). Null for a post.
+   */
+  parent: string | null;
+  /**
+   * How deep it is: 0 a post, 1 a comment, 2 a reply, 3 a reply to a reply ({@link THREAD_DEPTH_MOST}). Set by the
+   * chat that takes it; read alone, a reply is taken to be 2.
+   */
+  depth: number;
   /** Its cards ({@link Embed}): what an app built on Uplink put in it. */
   embeds: Embed[];
   /**
@@ -147,6 +172,7 @@ export function messageJson(m: Message): Json {
   if (m.edited != null) j.ed = m.edited;
   if (m.replyTo != null) j.rp = { id: m.replyTo };
   if (m.thread != null) j.th = m.thread;
+  if (m.thread != null && m.parent != null && m.parent !== m.thread) j.pa = m.parent;
   return j;
 }
 
@@ -163,6 +189,10 @@ export function messageOf(j: unknown, from: string): Message | null {
   const extras = hasExtras(j) || embeds.length > 0;
   const text = trim(extras ? (typeof j.w === 'string' ? j.w : '') : x);
   if (!text && !extras) return null;
+  const thread = threadIdOf(j.th, id);
+  // `pa` is read as `th` is, and only beside one: anything else is no `pa`, and a comment answers its post.
+  const pa = thread === null ? null : threadIdOf(j.pa, id);
+  const parent = thread === null ? null : (pa ?? thread);
   return {
     id,
     from,
@@ -171,13 +201,20 @@ export function messageOf(j: unknown, from: string): Message | null {
     at,
     edited: timeOf(j.ed),
     replyTo: isObject(j.rp) && typeof j.rp.id === 'string' ? j.rp.id : null,
-    thread: typeof j.th === 'string' && j.th && first(j.th, 64) === j.th && j.th !== id ? j.th : null,
+    thread,
+    parent,
+    depth: thread === null ? 0 : parent === thread ? 1 : 2,
     embeds,
     raw: j,
     signed: false,
     packet: null,
     editPacket: null,
   };
+}
+
+/** A thread's id (`th`, `pa`): 1 to 64 characters, not the message's own; else null. */
+function threadIdOf(v: unknown, id: string): string | null {
+  return typeof v === 'string' && v && first(v, 64) === v && v !== id ? v : null;
 }
 
 const sizeOf = (j: Json): number => utf8(stringify(j)).length;
@@ -210,6 +247,71 @@ export function editable(m: Message): boolean {
   return !['pl', 'st', 'pn'].some((k) => k in m.raw) && m.raw.vo !== 1;
 }
 
+/** A post or a comment and the replies under it ({@link SpaceChat.tree}), oldest first. */
+export interface ThreadNode {
+  id: string;
+  /** 0 a post, to {@link THREAD_DEPTH_MOST}. */
+  depth: number;
+  /** Null where it was deleted and replies stay under it: shown as a placeholder. */
+  message: Message | null;
+  children: ThreadNode[];
+}
+
+/** The reactions with one emoji on a message ({@link SpaceChat.reactions}). */
+export interface ReactionCount {
+  emoji: string;
+  count: number;
+  /** Who reacted, first first. */
+  by: string[];
+  /** Whether this install is among them. */
+  mine: boolean;
+}
+
+/** One person's latest reaction with one emoji on one message, as signed: `on` false where they took it back. */
+interface Reaction {
+  id: string;
+  by: string;
+  emoji: string;
+  on: boolean;
+  at: number;
+  packet: string;
+}
+
+/** A deleted message kept as a placeholder, for the replies under it. */
+interface Gone {
+  id: string;
+  thread: string | null;
+  parent: string | null;
+  depth: number;
+  at: number;
+}
+
+/**
+ * Whether `e` is a reaction's emoji: 1 to {@link EMOJI_MOST} characters, trimmed, with no white space, control or format
+ * characters but those emoji are made of (U+200D, and the tags U+E0020–U+E007F of a flag).
+ */
+export function isEmoji(e: unknown): e is string {
+  if (typeof e !== 'string' || !e) return false;
+  const cs = Array.from(e);
+  if (cs.length > EMOJI_MOST) return false;
+  return cs.every((c) => {
+    const n = c.codePointAt(0)!;
+    if (n === 0x200d || (n >= 0xe0020 && n <= 0xe007f)) return true;
+    return n >= 0x20 && !(n >= 0x7f && n < 0xa0) && !isFormat(c) && trim(c) === c;
+  });
+}
+
+/** Strings by their Unicode scalar values, as Rust and Go compare them (not by UTF-16 code units). */
+function byScalars(a: string, b: string): number {
+  const x = Array.from(a);
+  const y = Array.from(b);
+  for (let i = 0; i < Math.min(x.length, y.length); i++) {
+    const d = x[i]!.codePointAt(0)! - y[i]!.codePointAt(0)!;
+    if (d) return d;
+  }
+  return x.length - y.length;
+}
+
 /** Someone in the space's chat. */
 export interface Person {
   id: string;
@@ -240,6 +342,8 @@ export type ChatEvent =
   | { type: 'held'; message: Message; verdict: AutomodVerdict }
   /** A moderator let a held message through: a `message` event follows. */
   | { type: 'released'; id: string; by: string }
+  /** Someone reacted to a message with `emoji` (`on`), or took their reaction back. */
+  | { type: 'reaction'; id: string; from: string; emoji: string; on: boolean }
   /** The space's automod rules changed. */
   | { type: 'automod'; rules: AutomodRules }
   /** This install was put out of the space. */
@@ -269,6 +373,9 @@ function runsChat(r: Roster, id: string): boolean {
   return r.isOwner(id) || (!r.banned.has(id) && (r.can(id, 'manageMessages') || r.canManage(id) || r.roleOf(id).rank >= 20));
 }
 
+/** A reaction's place: one for each message, writer and emoji. */
+const reactionKey = (id: string, by: string, emoji: string): string => `${id}\n${by}\n${emoji}`;
+
 /** A space's chat, open: joined on the hub, hearing and saying. */
 export class SpaceChat {
   readonly hub: Hub;
@@ -280,8 +387,14 @@ export class SpaceChat {
   #messages: Message[] = [];
   #byId = new Map<string, Message>();
   #present = new Map<string, Person>();
-  /** Messages in a thread whose post isn't held yet, by that post's id. */
+  /** Messages in a thread whose parent (post, comment or reply) isn't shown yet, by that parent's id. */
   #waiting = new Map<string, Message[]>();
+  /** Deleted messages with replies under them, kept as placeholders, by id. */
+  #gone = new Map<string, Gone>();
+  /** Reactions by message, writer and emoji ({@link reactionKey}), the one heard longest ago first. */
+  #reactions = new Map<string, Reaction>();
+  /** The keys of {@link #reactions} by message. */
+  #reactionsOf = new Map<string, Set<string>>();
   #waitingCount = 0;
   /** When each asker's catching up was last answered. */
   #answered = new Map<string, number[]>();
@@ -433,14 +546,16 @@ export class SpaceChat {
   #show(message: Message): void {
     if (!this.#add(message)) return;
     this.#events.emit({ type: 'message', message });
-    if (message.thread !== null) return;
-    const lot = this.#waiting.get(message.id) ?? [];
-    this.#waiting.delete(message.id);
+    this.#unwait(message.id);
+  }
+
+  /** Takes again what waited for `id`, now shown: each is looked at as if it came now. */
+  #unwait(id: string): void {
+    const lot = this.#waiting.get(id) ?? [];
+    this.#waiting.delete(id);
     this.#waitingCount -= lot.length;
-    for (const c of lot) {
-      // Another's may have come under its id while it waited.
-      if (!this.#byId.has(c.id) && !this.#held.has(c.id) && this.#roster.can(c.from, 'comment')) this.#consider(c);
-    }
+    // Another's may have come under its id while it waited: #take passes over it.
+    for (const c of lot) this.#take(c);
   }
 
   /** Why `msg` is held or blocked; null where it is shown (its writer's own, a moderator's, let through, or fine). */
@@ -588,6 +703,8 @@ export class SpaceChat {
   #add(m: Message): boolean {
     if (this.#byId.has(m.id)) return false;
     this.#byId.set(m.id, m);
+    // Shown again (let through after an edit held it, or said again after its deletion): no longer a placeholder.
+    this.#gone.delete(m.id);
     // Mostly at the end: find the place from the back.
     let i = this.#messages.length;
     while (i > 0 && order(this.#messages[i - 1]!, m) > 0) i--;
@@ -603,22 +720,27 @@ export class SpaceChat {
   #take(m: Message): void {
     if (this.#byId.has(m.id) || this.#held.has(m.id) || m.at > Date.now() + AHEAD_MOST_MS) return;
     if (m.thread === null) {
+      m.depth = 0;
       if (this.#roster.can(m.from, 'chat')) this.#consider(m);
       return;
     }
-    const post = this.#byId.get(m.thread);
-    // A thread hangs from a post, not from a comment.
-    if ((post ?? this.#held.get(m.thread)?.message)?.thread != null) return;
-    if (post) {
+    const parentId = m.parent ?? m.thread;
+    const shown = this.#byId.get(parentId) ?? this.#gone.get(parentId);
+    const parent = shown ?? this.#held.get(parentId)?.message;
+    // Under a message of the same post, at most THREAD_DEPTH_MOST deep: a comment under its post, a reply under a
+    // comment or reply of the post `th` names.
+    if (parent && ((parent.thread ?? parent.id) !== m.thread || parent.depth >= THREAD_DEPTH_MOST)) return;
+    if (shown) {
+      m.depth = shown.depth + 1;
       if (this.#roster.can(m.from, 'comment')) this.#consider(m);
       return;
     }
-    // Its post isn't here yet, or the automod holds it: the comment waits for it.
-    const lot = this.#waiting.get(m.thread);
+    // What it answers isn't here yet, or the automod holds it: it waits.
+    const lot = this.#waiting.get(parentId);
     if (this.#waitingCount < WAITING_MOST && !lot?.some((w) => w.id === m.id)) {
       this.#waitingCount++;
       if (lot) lot.push(m);
-      else this.#waiting.set(m.thread, [m]);
+      else this.#waiting.set(parentId, [m]);
     }
   }
 
@@ -659,9 +781,10 @@ export class SpaceChat {
   }
 
   /**
-   * Writes `text` in the chat. Answers the message as sent. `options.embeds` are cards under the words ({@link
-   * EmbedInput}); with them `text` may be empty. A card a reader would leave off is refused, as is a message too big for
-   * one of the hub's packets.
+   * Writes `text` in the chat. Answers the message as sent. `options.thread` is what it answers: a post (a comment), a
+   * comment or a reply (a reply under it), down to {@link THREAD_DEPTH_MOST}. `options.embeds` are cards under the
+   * words ({@link EmbedInput}); with them `text` may be empty. A card a reader would leave off is refused, as is a
+   * message too big for one of the hub's packets.
    */
   async send(text: string, options: { replyTo?: string; thread?: string; embeds?: EmbedInput[] } = {}): Promise<Message> {
     const t = trim(text);
@@ -671,15 +794,22 @@ export class SpaceChat {
     given.forEach(checkEmbed);
     // As every reader will read them: trimmed and cut.
     const embeds = given.map((e) => embedOf(embedJson(e))).filter((e): e is Embed => e !== null);
-    if (options.thread != null && this.#byId.get(options.thread)?.thread != null)
-      throw new Error('a thread hangs from a post, not from a comment');
+    let thread: string | null = null;
+    let deep = 0;
+    if (options.thread != null) {
+      const under = this.#byId.get(options.thread) ?? this.#held.get(options.thread)?.message ?? this.#gone.get(options.thread);
+      if (under && under.depth >= THREAD_DEPTH_MOST) throw new Error(`too deep: replies nest ${THREAD_DEPTH_MOST} levels at most`);
+      // Not here: a comment on it, as ever.
+      thread = under?.thread ?? options.thread;
+      deep = under ? under.depth + 1 : 1;
+    }
     if (!this.#roster.can(this.#me, permToWrite(options.thread != null)))
       throw new Error(
         this.#roster.can(this.#me, 'comment')
           ? "not allowed: this space's roles let you comment, not post"
           : "not allowed: this space's roles don't let you write",
       );
-    const draft: Message = { id: '', from: this.#me, name: this.#name, text: first(t, WORDS_MOST), at: 0, edited: null, replyTo: null, thread: null, embeds, raw: {}, signed: true, packet: null, editPacket: null };
+    const draft: Message = { id: '', from: this.#me, name: this.#name, text: first(t, WORDS_MOST), at: 0, edited: null, replyTo: null, thread: null, parent: null, depth: 0, embeds, raw: {}, signed: true, packet: null, editPacket: null };
     // What the automod would block isn't sent at all; what it would hold goes, and waits for a moderator.
     const verdict = this.#exempt(this.#me) ? null : automodCheck(automodText(draft), this.automod);
     if (verdict?.action === 'block') throw new Error(`blocked by the automod: ${verdict.reasons[0]!.category}`);
@@ -691,7 +821,9 @@ export class SpaceChat {
       at: Date.now(),
       edited: null,
       replyTo: options.replyTo ?? null,
-      thread: options.thread ?? null,
+      thread,
+      parent: options.thread ?? null,
+      depth: deep,
       embeds,
       raw: {},
       signed: true,
@@ -710,6 +842,134 @@ export class SpaceChat {
     if (!m.automod) this.#hint(m);
     this.#take(m);
     return m;
+  }
+
+  // --- threads ------------------------------------------------------------------------------------------------------
+
+  /**
+   * The post `id` (or a comment or reply) and everything under it, oldest first at each level by when written and then
+   * id, as in every library. A deleted message with replies under it is a node with no message; one with none is left
+   * out. Null where `id` isn't here.
+   */
+  tree(id: string): ThreadNode | null {
+    const under = new Map<string, { id: string; at: number; message: Message | null; depth: number }[]>();
+    const put = (parent: string | null, n: { id: string; at: number; message: Message | null; depth: number }) => {
+      if (parent === null) return;
+      const lot = under.get(parent);
+      if (lot) lot.push(n);
+      else under.set(parent, [n]);
+    };
+    for (const m of this.#messages) put(m.parent, { id: m.id, at: m.at, message: m, depth: m.depth });
+    for (const g of this.#gone.values()) put(g.parent, { id: g.id, at: g.at, message: null, depth: g.depth });
+    const node = (n: { id: string; message: Message | null; depth: number }, seen: number): ThreadNode | null => {
+      const lot = (under.get(n.id) ?? []).sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+      // No deeper than a thread goes, whatever was kept.
+      const children = seen >= THREAD_DEPTH_MOST ? [] : lot.map((c) => node(c, seen + 1)).filter((c): c is ThreadNode => c !== null);
+      return n.message === null && !children.length ? null : { id: n.id, depth: n.depth, message: n.message, children };
+    };
+    const m = this.#byId.get(id);
+    const g = this.#gone.get(id);
+    if (m) return node({ id, message: m, depth: m.depth }, m.depth);
+    return g ? node({ id, message: null, depth: g.depth }, g.depth) : null;
+  }
+
+  /** The messages shown right under `id` (a post, comment or reply), oldest first. */
+  children(id: string): Message[] {
+    return this.#messages.filter((m) => m.parent === id);
+  }
+
+  /** How many messages are shown right under `id`. Where `id` was deleted and this isn't 0, show a placeholder. */
+  childCount(id: string): number {
+    let n = 0;
+    for (const m of this.#messages) if (m.parent === id) n++;
+    return n;
+  }
+
+  /** How many messages are shown under `id`, at every depth. */
+  replyCount(id: string): number {
+    let n = 0;
+    const count = (t: ThreadNode) => t.children.forEach((c) => (c.message && n++, count(c)));
+    const t = this.tree(id);
+    if (t) count(t);
+    return n;
+  }
+
+  // --- reactions -----------------------------------------------------------------------------------------------------
+
+  /** The reactions on message `id`: each emoji, most first, then the one first used first. */
+  reactions(id: string): ReactionCount[] {
+    const by = new Map<string, Reaction[]>();
+    for (const k of this.#reactionsOf.get(id) ?? []) {
+      const r = this.#reactions.get(k)!;
+      if (!r.on || this.#roster.banned.has(r.by)) continue;
+      const lot = by.get(r.emoji);
+      if (lot) lot.push(r);
+      else by.set(r.emoji, [r]);
+    }
+    const early = (a: Reaction, b: Reaction) => a.at - b.at || (a.by < b.by ? -1 : a.by > b.by ? 1 : 0);
+    return [...by.entries()]
+      .map(([emoji, lot]) => ({ emoji, lot: lot.sort(early) }))
+      .sort((a, b) => b.lot.length - a.lot.length || a.lot[0]!.at - b.lot[0]!.at || byScalars(a.emoji, b.emoji))
+      .map(({ emoji, lot }) => ({ emoji, count: lot.length, by: lot.map((r) => r.by), mine: lot.some((r) => r.by === this.#me) }));
+  }
+
+  /** Reacts to message `id` (a post, comment or reply) with `emoji`, signed; once a person an emoji. */
+  react(id: string, emoji: string): void {
+    this.#react(id, emoji, true);
+  }
+
+  /** Takes back this install's reaction with `emoji` on message `id`. */
+  unreact(id: string, emoji: string): void {
+    this.#react(id, emoji, false);
+  }
+
+  #react(id: string, emoji: string, on: boolean): void {
+    if (!isEmoji(emoji)) throw new Error(`not a reaction: an emoji is 1 to ${EMOJI_MOST} characters, with no spaces`);
+    if (!this.#byId.has(id) && !this.#held.has(id)) throw new Error('no such message');
+    if (!this.#roster.can(this.#me, 'comment')) throw new Error("not allowed: this space's roles don't let you react");
+    const had = this.#reactions.get(reactionKey(id, this.#me, emoji));
+    if ((had?.on ?? false) === on) return;
+    if (on && this.#reactedWith(id, this.#me) >= REACTIONS_PER_PERSON)
+      throw new Error(`too many: ${REACTIONS_PER_PERSON} reactions on a message at most`);
+    // Later than the last, or no reader would take it.
+    const at = Math.max(Date.now(), had ? had.at + 1 : 0);
+    const packet = this.#saySigned('react', { id, e: emoji, on, at }, true);
+    this.#takeReaction({ id, by: this.#me, emoji, on, at, packet });
+  }
+
+  /** How many emoji `by` has on message `id`. */
+  #reactedWith(id: string, by: string): number {
+    let n = 0;
+    for (const k of this.#reactionsOf.get(id) ?? []) {
+      const r = this.#reactions.get(k)!;
+      if (r.by === by && r.on) n++;
+    }
+    return n;
+  }
+
+  /**
+   * Keeps a signed reaction where it is the newest of its writer's with its emoji on its message (of two as new, the
+   * packet that sorts last), and its writer may comment. It may come before its message, so it is kept for it.
+   */
+  #takeReaction(r: Reaction): void {
+    if (!this.#roster.can(r.by, 'comment')) return;
+    const key = reactionKey(r.id, r.by, r.emoji);
+    const had = this.#reactions.get(key);
+    if (had && (had.at > r.at || (had.at === r.at && had.packet >= r.packet))) return;
+    if (r.on && !had?.on && this.#reactedWith(r.id, r.by) >= REACTIONS_PER_PERSON) return;
+    this.#reactions.delete(key);
+    this.#reactions.set(key, r);
+    const of = this.#reactionsOf.get(r.id) ?? new Set<string>();
+    of.add(key);
+    this.#reactionsOf.set(r.id, of);
+    while (this.#reactions.size > REACTIONS_MOST) {
+      const [k, old] = this.#reactions.entries().next().value!;
+      this.#reactions.delete(k);
+      const lot = this.#reactionsOf.get(old.id);
+      lot?.delete(k);
+      if (lot && !lot.size) this.#reactionsOf.delete(old.id);
+    }
+    if ((had?.on ?? false) !== r.on) this.#events.emit({ type: 'reaction', id: r.id, from: r.by, emoji: r.emoji, on: r.on });
   }
 
   /** Edits one of this install's own messages. */
@@ -841,6 +1101,11 @@ export class SpaceChat {
     this.#byId.delete(id);
     const i = this.#messages.indexOf(m);
     if (i >= 0) this.#messages.splice(i, 1);
+    // Replies under it stay, under a placeholder.
+    if (this.#messages.some((x) => x.parent === id) || [...this.#held.values()].some((h) => h.message.parent === id)) {
+      this.#gone.set(id, { id, thread: m.thread, parent: m.parent, depth: m.depth, at: m.at });
+      while (this.#gone.size > GONE_MOST) this.#gone.delete(this.#gone.keys().next().value!);
+    }
     this.#events.emit({ type: 'deleted', id, from: m.from });
   }
 
@@ -1040,6 +1305,21 @@ export class SpaceChat {
         if (a && a.by === writer && a.signedIn(this.room)) this.#takeApproval(a);
         break;
       }
+      case 'react': {
+        // Signed only: who reacted is never the relay's word.
+        const at = timeOf(m.at);
+        if (!signed || typeof m.id !== 'string' || !m.id || first(m.id, 64) !== m.id || !isEmoji(m.e) || typeof m.on !== 'boolean') break;
+        if (at === null || at > Date.now() + AHEAD_MOST_MS) break;
+        this.#takeReaction({ id: m.id, by: writer, emoji: m.e, on: m.on, at, packet: clear });
+        break;
+      }
+      case 'reacts':
+        // Reactions handed on with a history: each read by its own signature, whoever passes it.
+        for (const p of Array.isArray(m.r) ? m.r.slice(0, ANSWER_MOST) : []) {
+          const inner = typeof p === 'string' ? objectOf(p) : null;
+          if (inner && inner.t === 'react' && 'sg' in inner) this.#read(inner, p as string, from);
+        }
+        break;
       case 'amoks':
         // Approvals handed on with a history: each signed by its moderator, whoever passes it.
         for (const j of Array.isArray(m.a) ? m.a.slice(0, ANSWER_MOST) : []) {
@@ -1081,6 +1361,9 @@ export class SpaceChat {
       const ids = new Set(handed.map((x) => x.id));
       const approvals = [...this.#approvals.values()].flatMap((m) => [...m.values()]).filter((a) => ids.has(a.id)).map((a) => a.toJson());
       for (let i = 0; i < approvals.length; i += APPROVALS_AT_ONCE) this.#say({ t: 'amoks', to: from, a: approvals.slice(i, i + APPROVALS_AT_ONCE) }, false, from);
+      // And their reactions, each its latest packet: an older build passes over `reacts` too.
+      const reactions = [...ids].flatMap((id) => [...(this.#reactionsOf.get(id) ?? [])].map((k) => this.#reactions.get(k)!.packet));
+      for (let i = 0; i < reactions.length; i += REACTIONS_AT_ONCE) this.#say({ t: 'reacts', to: from, r: reactions.slice(i, i + REACTIONS_AT_ONCE) }, false, from);
     }
     const am = this.#automod;
     const [ame, amv] = [timeOf(m.ame) ?? 0, timeOf(m.amv) ?? 0];

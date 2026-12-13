@@ -51,8 +51,27 @@ const _rulesWaitingMost = 8;
 /// message full of quotes can grow past it, its packet being written as a string in the entry.
 const _entryMost = 64000;
 
-/// The most messages waiting for the post their thread hangs from.
+/// The most messages waiting for the post, comment or reply they answer.
 const _waitingMost = 1000;
+
+/// How deep comments nest: a post is 0, a comment on it 1, a reply to the comment 2, a reply to that 3. A message one
+/// deeper is refused at the writer and dropped by readers.
+const threadDepthMost = 3;
+
+/// The most deleted messages kept as a placeholder for the replies under them.
+const _goneMost = keepMessages;
+
+/// The most characters (Unicode scalar values) in a reaction's emoji.
+const emojiMost = 16;
+
+/// The most emoji one person has on one message.
+const reactionsPerPerson = 20;
+
+/// The most reactions kept, the oldest heard going first.
+const _reactionsMost = 50000;
+
+/// Reactions handed on in lots of this many.
+const _reactionsLot = 100;
 
 /// The most people held as here.
 const presentMost = 1000;
@@ -115,6 +134,8 @@ class Message {
     this.edited,
     this.replyTo,
     this.thread,
+    this.parent,
+    this.depth = 0,
     this.embeds = const [],
     Map<String, Object?>? raw,
     this.signed = false,
@@ -147,8 +168,16 @@ class Message {
   /// The message it replies to.
   final String? replyTo;
 
-  /// The thread it is in: the id of the message the thread hangs from.
+  /// The thread it is in: the id of the post the thread hangs from, at every depth.
   final String? thread;
+
+  /// What it answers in its thread: the post for a comment, the comment or reply for a reply (`pa` on the wire, where
+  /// that isn't the post). Null for a post.
+  final String? parent;
+
+  /// How deep it is: 0 a post, 1 a comment, 2 a reply, 3 a reply to a reply ([threadDepthMost]). Set by the chat that
+  /// takes it; read alone, a reply is taken to be 2.
+  int depth;
 
   /// Its cards ([Embed]): what an app built on Uplink put in it.
   final List<Embed> embeds;
@@ -181,6 +210,7 @@ class Message {
         if (edited != null) 'ed': edited,
         if (replyTo != null) 'rp': {'id': replyTo},
         if (thread != null) 'th': thread,
+        if (thread != null && parent != null && parent != thread) 'pa': parent,
       };
 
   /// A message from what [from] said; null where it is not one.
@@ -193,7 +223,10 @@ class Message {
     final w = j['w'];
     final text = cutText(extras ? (w is String ? w : '') : x, wordsMost);
     if (text.isEmpty && !extras) return null;
-    final th = j['th'];
+    final thread = _threadIdOf(j['th'], id);
+    // `pa` is read as `th` is, and only beside one: anything else is no `pa`, and a comment answers its post.
+    final pa = thread == null ? null : _threadIdOf(j['pa'], id);
+    final parent = thread == null ? null : (pa ?? thread);
     final rp = j['rp'];
     final n = j['n'];
     return Message(
@@ -204,7 +237,13 @@ class Message {
       at: at,
       edited: timeOf(j['ed']),
       replyTo: rp is Map && rp['id'] is String ? rp['id'] as String : null,
-      thread: th is String && th.isNotEmpty && th.runes.length <= 64 && th != id ? th : null,
+      thread: thread,
+      parent: parent,
+      depth: thread == null
+          ? 0
+          : parent == thread
+              ? 1
+              : 2,
       embeds: embeds,
       raw: plainJson(j) as Map<String, Object?>,
     );
@@ -243,6 +282,95 @@ class Message {
   @override
   String toString() => 'Message($name: $text)';
 }
+
+/// A thread's id (`th`, `pa`): 1 to 64 characters, not the message's own; else null.
+String? _threadIdOf(Object? v, String id) => v is String && v.isNotEmpty && v.runes.length <= 64 && v != id ? v : null;
+
+/// A post or a comment and the replies under it ([SpaceChat.tree]), oldest first.
+class ThreadNode {
+  const ThreadNode({required this.id, required this.depth, required this.message, required this.children});
+  final String id;
+
+  /// 0 a post, to [threadDepthMost].
+  final int depth;
+
+  /// Null where it was deleted and replies stay under it: shown as a placeholder.
+  final Message? message;
+  final List<ThreadNode> children;
+
+  @override
+  String toString() => 'ThreadNode($id, $depth${message == null ? ', deleted' : ''}, $children)';
+}
+
+/// The reactions with one emoji on a message ([SpaceChat.reactions]).
+class ReactionCount {
+  const ReactionCount({required this.emoji, required this.count, required this.by, required this.mine});
+  final String emoji;
+  final int count;
+
+  /// Who reacted, first first.
+  final List<String> by;
+
+  /// Whether this install is among them.
+  final bool mine;
+
+  @override
+  String toString() => 'ReactionCount($emoji, $count, $by${mine ? ', mine' : ''})';
+}
+
+/// One person's latest reaction with one emoji on one message, as signed: [on] false where they took it back.
+class _Reaction {
+  const _Reaction(this.id, this.by, this.emoji, this.on, this.at, this.packet);
+  final String id;
+  final String by;
+  final String emoji;
+  final bool on;
+  final int at;
+  final String packet;
+}
+
+/// A deleted message kept as a placeholder, for the replies under it.
+class _Gone {
+  const _Gone(this.id, this.thread, this.parent, this.depth, this.at);
+  final String id;
+  final String? thread;
+  final String? parent;
+  final int depth;
+  final int at;
+}
+
+/// Where a message (or a placeholder) is in its thread.
+typedef _Place = ({String id, String? thread, int depth});
+
+_Place _placeOf(Message m) => (id: m.id, thread: m.thread, depth: m.depth);
+
+/// Whether [e] is a reaction's emoji: 1 to [emojiMost] characters, trimmed, with no white space, control or format
+/// characters but those emoji are made of (U+200D, and the tags U+E0020–U+E007F of a flag).
+bool isEmoji(Object? e) {
+  if (e is! String || e.isEmpty) return false;
+  final cs = e.runes.toList();
+  if (cs.length > emojiMost) return false;
+  return cs.every((n) {
+    if (n == 0x200D || (n >= 0xE0020 && n <= 0xE007F)) return true;
+    return n >= 0x20 && !(n >= 0x7F && n < 0xA0) && !isFormat(n) && !isWhiteSpace(n);
+  });
+}
+
+/// Strings by their Unicode scalar values, as Rust and Go compare them (not by UTF-16 code units).
+int _byScalars(String a, String b) {
+  final x = a.runes.toList(), y = b.runes.toList();
+  for (var i = 0; i < x.length && i < y.length; i++) {
+    final d = x[i] - y[i];
+    if (d != 0) return d;
+  }
+  return x.length - y.length;
+}
+
+/// Strings by their UTF-16 code units, as JavaScript's `<` compares them.
+int _byUnits(String a, String b) => a.compareTo(b);
+
+/// A reaction's place: one for each message, writer and emoji.
+String _reactionKey(String id, String by, String emoji) => '$id\n$by\n$emoji';
 
 /// What the automod reads of a message: its words, its poll's answers, its files' names, and of each card the title (else
 /// its kind, as that is shown then), the words, the footer, the facts and the buttons' labels. What is empty is left out, one
@@ -363,6 +491,15 @@ final class AutomodEvent extends ChatEvent {
   final AutomodRules rules;
 }
 
+/// Someone reacted to message [id] with [emoji] ([on]), or took their reaction back.
+final class ReactionEvent extends ChatEvent {
+  const ReactionEvent(this.id, this.from, this.emoji, this.on);
+  final String id;
+  final String from;
+  final String emoji;
+  final bool on;
+}
+
 /// This install was put out of the space.
 final class RemovedEvent extends ChatEvent {
   const RemovedEvent({required this.banned});
@@ -415,9 +552,18 @@ class SpaceChat {
   final _byId = <String, Message>{};
   final _present = <String, Person>{};
 
-  /// Messages in a thread whose post isn't held yet, by that post's id.
+  /// Messages in a thread whose parent (post, comment or reply) isn't shown yet, by that parent's id.
   final _waiting = <String, List<Message>>{};
   var _waitingCount = 0;
+
+  /// Deleted messages with replies under them, kept as placeholders, by id.
+  final _gone = <String, _Gone>{};
+
+  /// Reactions by message, writer and emoji ([_reactionKey]), the one heard longest ago first.
+  final _reactions = <String, _Reaction>{};
+
+  /// The keys of [_reactions] by message.
+  final _reactionsOf = <String, Set<String>>{};
 
   /// When each asker's catching up was last answered, by [_clock].
   final _answered = <String, List<Duration>>{};
@@ -555,13 +701,16 @@ class SpaceChat {
   void _show(Message m) {
     if (!_add(m)) return;
     _emit(MessageEvent(m));
-    if (m.thread != null) return;
-    final lot = _waiting.remove(m.id) ?? const <Message>[];
+    _unwait(m.id);
+  }
+
+  /// Takes again what waited for [id], now shown: each is looked at as if it came now.
+  void _unwait(String id) {
+    final lot = _waiting.remove(id) ?? const <Message>[];
     _waitingCount -= lot.length;
+    // Another's may have come under its id while it waited: [_take] passes over it.
     for (final c in lot) {
-      // Another's may have come under its id while it waited.
-      if (_byId.containsKey(c.id) || _held.containsKey(c.id)) continue;
-      if (_roster.can(c.from, Perm.comment)) _consider(c);
+      _take(c);
     }
   }
 
@@ -703,6 +852,8 @@ class SpaceChat {
   bool _add(Message m) {
     if (_byId.containsKey(m.id)) return false;
     _byId[m.id] = m;
+    // Shown again (let through after an edit held it, or said again after its deletion): no longer a placeholder.
+    _gone.remove(m.id);
     // Mostly at the end: find the place from the back.
     var i = _messages.length;
     while (i > 0 && _order(_messages[i - 1], m) > 0) {
@@ -715,26 +866,40 @@ class SpaceChat {
     return true;
   }
 
-  /// Takes [m], heard or handed on, where the roster lets its writer write it and its thread's post is held (kept for
-  /// later where the post isn't shown yet): shown, or held for review.
+  /// Where [id] is shown here, as a message or a placeholder.
+  _Place? _shownPlace(String id) {
+    final m = _byId[id];
+    if (m != null) return _placeOf(m);
+    final g = _gone[id];
+    return g == null ? null : (id: g.id, thread: g.thread, depth: g.depth);
+  }
+
+  /// Takes [m], heard or handed on, where the roster lets its writer write it and what it answers is shown (kept for
+  /// later where that isn't shown yet): shown, or held for review.
   void _take(Message m) {
     if (_byId.containsKey(m.id) || _held.containsKey(m.id) || m.at > _now() + aheadMostMs) return;
     final thread = m.thread;
     if (thread == null) {
+      m.depth = 0;
       if (_roster.can(m.from, Perm.chat)) _consider(m);
       return;
     }
-    final post = _byId[thread];
-    // A thread hangs from a post, not from a comment.
-    if ((post ?? _held[thread]?.message)?.thread != null) return;
-    if (post != null) {
+    final parentId = m.parent ?? thread;
+    final shown = _shownPlace(parentId);
+    final heldParent = _held[parentId]?.message;
+    final parent = shown ?? (heldParent == null ? null : _placeOf(heldParent));
+    // Under a message of the same post, at most threadDepthMost deep: a comment under its post, a reply under a comment
+    // or reply of the post `th` names.
+    if (parent != null && ((parent.thread ?? parent.id) != thread || parent.depth >= threadDepthMost)) return;
+    if (shown != null) {
+      m.depth = shown.depth + 1;
       if (_roster.can(m.from, Perm.comment)) _consider(m);
       return;
     }
-    // Its post isn't here yet, or the automod holds it: the comment waits for it. Where they are full, nothing is kept
-    // of it, its post's id either.
+    // What it answers isn't here yet, or the automod holds it: it waits. Where they are full, nothing is kept of it,
+    // its parent's id either.
     if (_waitingCount < _waitingMost) {
-      final lot = _waiting[thread] ??= [];
+      final lot = _waiting[parentId] ??= [];
       if (lot.every((w) => w.id != m.id)) {
         lot.add(m);
         _waitingCount++;
@@ -787,7 +952,8 @@ class SpaceChat {
 
   /// Writes [text] in the chat. Answers the message as sent.
   ///
-  /// [embeds] are cards under the words ([Embed]); with them [text] may be empty. A card a reader would leave off is
+  /// [thread] is what it answers: a post (a comment), a comment or a reply (a reply under it), down to
+  /// [threadDepthMost]. [embeds] are cards under the words ([Embed]); with them [text] may be empty. A card a reader would leave off is
   /// refused, as is a message too big for one of the hub's packets.
   Future<Message> send(String text, {String? replyTo, String? thread, List<Embed> embeds = const []}) async {
     final t = cutText(text, wordsMost);
@@ -802,8 +968,21 @@ class SpaceChat {
     }
     // As every reader will read them: trimmed and cut.
     final read = [for (final e in embeds) Embed.fromJson(readJson(jsonEncode(e.toJson())))].whereType<Embed>().toList();
-    if (thread != null && _byId[thread]?.thread != null) {
-      throw ArgumentError('a thread hangs from a post, not from a comment');
+    String? post;
+    var deep = 0;
+    if (thread != null) {
+      final heldUnder = _held[thread]?.message;
+      final under = _byId[thread] != null
+          ? _placeOf(_byId[thread]!)
+          : heldUnder != null
+              ? _placeOf(heldUnder)
+              : _shownPlace(thread);
+      if (under != null && under.depth >= threadDepthMost) {
+        throw ArgumentError('too deep: replies nest $threadDepthMost levels at most');
+      }
+      // Not here: a comment on it, as ever.
+      post = under?.thread ?? thread;
+      deep = under != null ? under.depth + 1 : 1;
     }
     if (!_roster.can(_me, Perm.toWrite(inThread: thread != null))) {
       throw NotAllowed(_roster.can(_me, Perm.comment) ? "this space's roles let you comment, not post" : "this space's roles don't let you write");
@@ -819,7 +998,9 @@ class SpaceChat {
       text: t,
       at: _now(),
       replyTo: replyTo,
-      thread: thread,
+      thread: post,
+      parent: thread,
+      depth: deep,
       embeds: read,
       signed: true,
     );
@@ -833,6 +1014,144 @@ class SpaceChat {
     if (m.automod == null) _hint(m);
     _take(m);
     return m;
+  }
+
+  // --- threads ----------------------------------------------------------------------------------------------------
+
+  /// The post [id] (or a comment or reply) and everything under it, oldest first at each level by when written and then
+  /// id, as in every library. A deleted message with replies under it is a node with no message; one with none is left
+  /// out. Null where [id] isn't here.
+  ThreadNode? tree(String id) {
+    final under = <String, List<({String id, int at, Message? message, int depth})>>{};
+    void put(String? parent, ({String id, int at, Message? message, int depth}) n) {
+      if (parent != null) (under[parent] ??= []).add(n);
+    }
+
+    for (final m in _messages) {
+      put(m.parent, (id: m.id, at: m.at, message: m, depth: m.depth));
+    }
+    for (final g in _gone.values) {
+      put(g.parent, (id: g.id, at: g.at, message: null, depth: g.depth));
+    }
+    ThreadNode? node(String id, Message? message, int depth, int seen) {
+      final lot = (under[id] ?? [])
+        ..sort((a, b) {
+          final d = a.at - b.at;
+          return d != 0 ? d : _byUnits(a.id, b.id);
+        });
+      // No deeper than a thread goes, whatever was kept.
+      final children = seen >= threadDepthMost
+          ? <ThreadNode>[]
+          : [for (final c in lot) node(c.id, c.message, c.depth, seen + 1)].whereType<ThreadNode>().toList();
+      return message == null && children.isEmpty
+          ? null
+          : ThreadNode(id: id, depth: depth, message: message, children: children);
+    }
+
+    final m = _byId[id];
+    if (m != null) return node(id, m, m.depth, m.depth);
+    final g = _gone[id];
+    return g == null ? null : node(id, null, g.depth, g.depth);
+  }
+
+  /// The messages shown right under [id] (a post, comment or reply), oldest first.
+  List<Message> children(String id) => _messages.where((m) => m.parent == id).toList();
+
+  /// How many messages are shown right under [id]. Where [id] was deleted and this isn't 0, show a placeholder.
+  int childCount(String id) => _messages.where((m) => m.parent == id).length;
+
+  /// How many messages are shown under [id], at every depth.
+  int replyCount(String id) {
+    int count(ThreadNode t) => t.children.fold(0, (n, c) => n + (c.message != null ? 1 : 0) + count(c));
+    final t = tree(id);
+    return t == null ? 0 : count(t);
+  }
+
+  // --- reactions --------------------------------------------------------------------------------------------------
+
+  /// The reactions on message [id]: each emoji, most first, then the one first used first.
+  List<ReactionCount> reactions(String id) {
+    final by = <String, List<_Reaction>>{};
+    for (final k in _reactionsOf[id] ?? const <String>{}) {
+      final r = _reactions[k]!;
+      if (!r.on || _roster.banned.contains(r.by)) continue;
+      (by[r.emoji] ??= []).add(r);
+    }
+    int early(_Reaction a, _Reaction b) {
+      final d = a.at - b.at;
+      return d != 0 ? d : _byUnits(a.by, b.by);
+    }
+
+    final lots = [for (final MapEntry(key: emoji, value: lot) in by.entries) (emoji: emoji, lot: lot..sort(early))]
+      ..sort((a, b) {
+        final n = b.lot.length - a.lot.length;
+        if (n != 0) return n;
+        final d = a.lot.first.at - b.lot.first.at;
+        return d != 0 ? d : _byScalars(a.emoji, b.emoji);
+      });
+    return [
+      for (final (:emoji, :lot) in lots)
+        ReactionCount(
+          emoji: emoji,
+          count: lot.length,
+          by: List.unmodifiable([for (final r in lot) r.by]),
+          mine: lot.any((r) => r.by == _me),
+        ),
+    ];
+  }
+
+  /// Reacts to message [id] (a post, comment or reply) with [emoji], signed; once a person an emoji.
+  void react(String id, String emoji) => _react(id, emoji, true);
+
+  /// Takes back this install's reaction with [emoji] on message [id].
+  void unreact(String id, String emoji) => _react(id, emoji, false);
+
+  void _react(String id, String emoji, bool on) {
+    if (!isEmoji(emoji)) throw ArgumentError('not a reaction: an emoji is 1 to $emojiMost characters, with no spaces');
+    if (!_byId.containsKey(id) && !_held.containsKey(id)) throw ArgumentError('no such message');
+    if (!_roster.can(_me, Perm.comment)) throw const NotAllowed("this space's roles don't let you react");
+    final had = _reactions[_reactionKey(id, _me, emoji)];
+    if ((had?.on ?? false) == on) return;
+    if (on && _reactedWith(id, _me) >= reactionsPerPerson) {
+      throw StateError('too many: $reactionsPerPerson reactions on a message at most');
+    }
+    // Later than the last, or no reader would take it.
+    final now = _now(), after = had == null ? 0 : had.at + 1;
+    final at = now > after ? now : after;
+    final packet = _saySigned('react', {'id': id, 'e': emoji, 'on': on, 'at': at}, keep: true);
+    _takeReaction(_Reaction(id, _me, emoji, on, at, packet));
+  }
+
+  /// How many emoji [by] has on message [id].
+  int _reactedWith(String id, String by) {
+    var n = 0;
+    for (final k in _reactionsOf[id] ?? const <String>{}) {
+      final r = _reactions[k]!;
+      if (r.by == by && r.on) n++;
+    }
+    return n;
+  }
+
+  /// Keeps a signed reaction where it is the newest of its writer's with its emoji on its message (of two as new, the
+  /// packet that sorts last), and its writer may comment. It may come before its message, so it is kept for it.
+  void _takeReaction(_Reaction r) {
+    if (!_roster.can(r.by, Perm.comment)) return;
+    final key = _reactionKey(r.id, r.by, r.emoji);
+    final had = _reactions[key];
+    if (had != null && (had.at > r.at || (had.at == r.at && _byUnits(had.packet, r.packet) >= 0))) return;
+    if (r.on && !(had?.on ?? false) && _reactedWith(r.id, r.by) >= reactionsPerPerson) return;
+    _reactions
+      ..remove(key)
+      ..[key] = r;
+    (_reactionsOf[r.id] ??= <String>{}).add(key);
+    while (_reactions.length > _reactionsMost) {
+      final k = _reactions.keys.first;
+      final old = _reactions.remove(k)!;
+      final lot = _reactionsOf[old.id];
+      lot?.remove(k);
+      if (lot != null && lot.isEmpty) _reactionsOf.remove(old.id);
+    }
+    if ((had?.on ?? false) != r.on) _emit(ReactionEvent(r.id, r.by, r.emoji, r.on));
   }
 
   /// Edits one of this install's own messages.
@@ -968,6 +1287,13 @@ class SpaceChat {
     final m = _byId.remove(id);
     if (m == null) return;
     _messages.remove(m);
+    // Replies under it stay, under a placeholder.
+    if (_messages.any((x) => x.parent == id) || _held.values.any((h) => h.message.parent == id)) {
+      _gone[id] = _Gone(id, m.thread, m.parent, m.depth, m.at);
+      while (_gone.length > _goneMost) {
+        _gone.remove(_gone.keys.first);
+      }
+    }
     _emit(DeletedEvent(id, m.from));
   }
 
@@ -1189,6 +1515,27 @@ class SpaceChat {
       case 'amok':
         final a = AutomodApproval.fromJson(m['a']);
         if (a != null && a.by == writer && a.signedIn(room)) _takeApproval(a);
+      case 'react':
+        // Signed only: who reacted is never the relay's word.
+        final id = m['id'], e = m['e'], on = m['on'], at = timeOf(m['at']);
+        if (!signed || id is! String || id.isEmpty || id.runes.length > 64 || !isEmoji(e) || on is! bool) break;
+        if (at == null || at > _now() + aheadMostMs) break;
+        _takeReaction(_Reaction(id, writer, e as String, on, at, clear));
+      case 'reacts':
+        // Reactions handed on with a history: each read by its own signature, whoever passes it.
+        final list = m['r'];
+        for (final p in list is List ? list.take(_answerMost) : const []) {
+          if (p is! String) continue;
+          final Object? inner;
+          try {
+            inner = readJson(p);
+          } on FormatException {
+            continue;
+          }
+          if (inner is Map<String, Object?> && inner['t'] == 'react' && inner.containsKey('sg')) {
+            _readPacket(inner, p, sender);
+          }
+        }
       case 'amoks':
         // Approvals handed on with a history: each signed by its moderator, whoever passes it.
         final list = m['a'];
@@ -1238,6 +1585,14 @@ class SpaceChat {
       for (var i = 0; i < approvals.length; i += _approvalsLot) {
         final end = i + _approvalsLot < approvals.length ? i + _approvalsLot : approvals.length;
         _say({'t': 'amoks', 'to': from, 'a': approvals.sublist(i, end)}, to: from);
+      }
+      // And their reactions, each its latest packet: an older build passes over `reacts` too.
+      final reactions = [
+        for (final id in ids) ...[for (final k in _reactionsOf[id] ?? const <String>{}) _reactions[k]!.packet],
+      ];
+      for (var i = 0; i < reactions.length; i += _reactionsLot) {
+        final end = i + _reactionsLot < reactions.length ? i + _reactionsLot : reactions.length;
+        _say({'t': 'reacts', 'to': from, 'r': reactions.sublist(i, end)}, to: from);
       }
     }
     final am = _automod;

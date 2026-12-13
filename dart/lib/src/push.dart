@@ -204,8 +204,9 @@ bool isLeader(Roster roster, String id) {
   return roster.can(id, Perm.chat) && roster.roleOf(id).rank > roster.roleOf('').rank;
 }
 
-/// The message a message answers, whose writer a reply wakes: the one it replies to, else the post whose thread it is in.
-String? parentOf(Message m) => m.replyTo ?? m.thread;
+/// The message a message answers, whose writer a reply wakes: the one it replies to, else the comment or reply it is
+/// under ([Message.parent]), else the post whose thread it is in.
+String? parentOf(Message m) => m.replyTo ?? m.parent ?? m.thread;
 
 /// Whether a device that is [me], holds [roster] and wants [wants] shows [hint], and as what: a reply to it first, then
 /// a leader's post; null where it doesn't. Never its own, a banned writer's, or one dated more than 5 minutes after

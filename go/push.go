@@ -258,11 +258,14 @@ func IsLeader(r *Roster, id string) bool {
 	return r.Can(id, PermChat) && r.RoleOf(id).Rank > r.RoleOf("").Rank
 }
 
-// ParentOf answers the message a message answers, whose writer a reply wakes: the one it replies to, else the post whose
-// thread it is in; "" for none.
+// ParentOf answers the message a message answers, whose writer a reply wakes: the one it replies to, else the comment
+// or reply it is under (Parent), else the post whose thread it is in; "" for none.
 func ParentOf(m Message) string {
 	if m.ReplyTo != "" {
 		return m.ReplyTo
+	}
+	if m.Parent != "" {
+		return m.Parent
 	}
 	return m.Thread
 }

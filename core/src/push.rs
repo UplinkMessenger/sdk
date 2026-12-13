@@ -249,9 +249,13 @@ pub fn is_leader(roster: &Roster, id: &str) -> bool {
     roster.can(id, Perm::Chat) && roster.role_of(id).rank > roster.role_of("").rank
 }
 
-/// The message a message answers, whose writer a reply wakes: the one it replies to, else the post whose thread it is in.
+/// The message a message answers, whose writer a reply wakes: the one it replies to, else the comment or reply it is
+/// under (`parent`), else the post whose thread it is in.
 pub fn parent_of(m: &Message) -> Option<&str> {
-    m.reply_to.as_deref().or(m.thread.as_deref())
+    m.reply_to
+        .as_deref()
+        .or(m.parent.as_deref())
+        .or(m.thread.as_deref())
 }
 
 /// Whether a device that is `me`, holds `roster` and wants `wants` shows `hint`, and as what: a reply to it first, then

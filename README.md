@@ -141,6 +141,20 @@ Some(&post.id))`; Go: `uplink.PermComment` and `chat.SendWith(text, uplink.SendO
 may only comment is dropped. `<uplink-chat mode="feed">` lays a space out this way and its dashboard sets the roster up
 ("Leaders post, everyone comments"); a second space, where newcomers write as members, is the room anyone talks in.
 
+Comments nest three levels deep under a post: `thread` takes a post, a comment or a reply, and a commenter may write at
+every depth. Anyone who may comment reacts, once per emoji:
+
+```ts
+const c = await chat.send('A comment', { thread: post.id });         // depth 1
+const r = await chat.send('A reply', { thread: c.id });              // depth 2
+await chat.send('A reply to the reply', { thread: r.id });           // depth 3; one more is refused: "too deep"
+chat.tree(post.id);        // { id, depth, message, children: [...] }, oldest first; a deleted comment with replies is message: null
+chat.children(c.id); chat.childCount(c.id); chat.replyCount(post.id);
+chat.react(r.id, '👍'); chat.unreact(r.id, '👍'); chat.reactions(r.id);   // [{ emoji, count, by, mine }]
+```
+
+A reader that doesn't know replies yet (the app, until it does) shows them as comments on their post.
+
 ## The automod
 
 Every space has one, on by default. Each reader's device reads each message as it comes (the chat is sealed, so no

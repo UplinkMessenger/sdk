@@ -156,13 +156,15 @@ test('a comment waits for its post', { skip }, async () => {
   say(a, space, signPacket(owner, room, 'msg', msg(10, "The leader's post")));
   assert.equal((await post).thread, null);
   assert.equal((await comment).thread, id(10));
-  // A thread hangs from a post, not from a comment.
+  // `th` names the post, never a comment: one that names a comment is dropped.
   say(a, space, signPacket(a.keys, room, 'msg', { ...msg(11, 'under a comment'), th: id(9) }));
   const last = hears(chatR, id(12));
   say(a, space, signPacket(a.keys, room, 'msg', { ...msg(12, 'under the post'), th: id(10) }));
   await last;
   assert.ok(chatR.messages.every((m) => m.id !== id(11)));
-  await assert.rejects(chatR.send('no', { thread: id(9) }), /not from a comment/);
+  // A reply under the comment names the post in `th` and the comment in `pa`.
+  const reply = await chatR.send('a reply', { thread: id(9) });
+  assert.deepEqual([reply.thread, reply.parent, reply.depth, reply.raw.pa], [id(10), id(9), 2, id(9)]);
 });
 
 test('a roster is good in its own space alone', { skip }, async () => {

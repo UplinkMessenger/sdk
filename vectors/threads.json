@@ -1,0 +1,522 @@
+{
+  "about": "Comments three levels deep and reactions (PROTOCOL.md, Threads and Reactions). A reader whose name is none of these, in `link`, hears `packets` in order, each sent by `from` (sealed with the space's key; a roster first). It then holds `tree` (the post p: each node its id, depth, whether deleted, and children oldest first by `at` then id), shows none of `dropped`, counts `children` right under each id, and tallies `reactions` (most first, then the emoji first used first; each emoji with who reacted, first first).",
+  "link": "https://satellite.im/join/#5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e.VGhyZWFkcw.03c00aac349effd31a0ff2d6ecd4426b5907919dccf65b2ee383b37ba254143559.text",
+  "keys": {
+    "owner": "06487cd0aacbf7f6b064664476fb8feb",
+    "member": "76099246c2b6060711914b51c43721df",
+    "commenter": "eb1f06fa79d9674ccceac1a299ebcce1"
+  },
+  "packets": [
+    {
+      "about": "the roster",
+      "from": "06487cd0aacbf7f6b064664476fb8feb",
+      "text": "{\"t\":\"roster\",\"r\":{\"o\":\"03c00aac349effd31a0ff2d6ecd4426b5907919dccf65b2ee383b37ba254143559\",\"v\":1,\"roles\":[{\"id\":\"admin\",\"n\":\"Admin\",\"p\":[\"speak\",\"video\",\"chat\",\"invite\",\"muteOthers\",\"removeMembers\",\"ban\",\"manageMessages\"],\"r\":30},{\"id\":\"moderator\",\"n\":\"Moderator\",\"p\":[\"speak\",\"video\",\"chat\",\"invite\",\"muteOthers\",\"removeMembers\",\"manageMessages\"],\"r\":20},{\"id\":\"member\",\"n\":\"Member\",\"p\":[\"speak\",\"video\",\"chat\",\"invite\"],\"r\":10},{\"id\":\"commenter\",\"n\":\"Commenter\",\"p\":[\"invite\",\"comment\"],\"r\":5}],\"a\":{\"76099246c2b6060711914b51c43721df\":\"member\"},\"g\":{},\"b\":[],\"m\":[],\"n\":\"commenter\",\"rm\":\"a7e20d571dc722e56b689574d34d49c0\",\"sv\":2,\"e\":1,\"es\":\"805812f08f4d7fba33badaec3057b2976acecfec1c01af9da3ddfc8342f40d50dea1e27a1cf14e0f4c2c84810099008babe4dd52ed401ec8b8ea42229dbb38e3\",\"by\":\"06487cd0aacbf7f6b064664476fb8feb\",\"k\":\"03c00aac349effd31a0ff2d6ecd4426b5907919dccf65b2ee383b37ba254143559\",\"s\":\"69d9ba28c49e8d4fdbf07b3fe2e34d79dc2f9df44950ffc5c222263e477e35eeb52351751b0b34a8e19752b5150b49edfd794a5516f7136e9188e22e8f0f774e\"}}"
+    },
+    {
+      "about": "a post",
+      "from": "06487cd0aacbf7f6b064664476fb8feb",
+      "text": "{\"t\":\"msg\",\"sg\":\"271cb10bd6667873cb6507968d33940d55073f8c75216682093cfd87dd143fbcd834668686116882a450160cf56e794748b3ab0c900adaf6b9549ebe8f2cfb10\",\"id\":\"p\",\"x\":\"The post\",\"at\":1765000001000,\"n\":\"Someone\",\"k\":\"03c00aac349effd31a0ff2d6ecd4426b5907919dccf65b2ee383b37ba254143559\"}"
+    },
+    {
+      "about": "a reply to a reply, before what it answers: waits",
+      "from": "eb1f06fa79d9674ccceac1a299ebcce1",
+      "text": "{\"t\":\"msg\",\"sg\":\"521bc5f931aadb82c3a2141c6bf34b33b12d2c25aad3b1fd4d253b6e1df9226e315776d705bad97cd4c8d975b559cdf25eccd470d053f47c04d92d3f2c029ba4\",\"id\":\"r3\",\"x\":\"depth 3\",\"at\":1765000004000,\"n\":\"Someone\",\"th\":\"p\",\"pa\":\"r2\",\"k\":\"028ca057f12d6d664190468e512e51b9f9b4041f75529a376540855b140b6d615a\"}"
+    },
+    {
+      "about": "one deeper, before that: waits, then is dropped",
+      "from": "76099246c2b6060711914b51c43721df",
+      "text": "{\"t\":\"msg\",\"sg\":\"e276b9b76f0b940a5e0450cee3f0f8c6037e2bad551c8c82c93772bd0cf243cb016e3d73930333132fbb252e3965c37b18b96bdb847f7b86fb0c744ea941e875\",\"id\":\"d4\",\"x\":\"depth 4\",\"at\":1765000005000,\"n\":\"Someone\",\"th\":\"p\",\"pa\":\"r3\",\"k\":\"03f6b9611005b21f0e5ca6e0d7f6565c5a781475558e5a57095dda10dda0eb7bf2\"}"
+    },
+    {
+      "about": "a reaction to a reply not shown yet: kept for it",
+      "from": "eb1f06fa79d9674ccceac1a299ebcce1",
+      "text": "{\"t\":\"react\",\"sg\":\"7d13a8c0bfd52f82de6c26cc936784067352d836ec8ed47c6fa5bb5183670ce52b0ccd75fee44a43a85ca74d98683ce830b11924d5654b4706de453e725a7c09\",\"id\":\"r3\",\"e\":\"🎉\",\"on\":true,\"at\":1765000009000,\"k\":\"028ca057f12d6d664190468e512e51b9f9b4041f75529a376540855b140b6d615a\"}"
+    },
+    {
+      "about": "a reply, before its comment: waits",
+      "from": "eb1f06fa79d9674ccceac1a299ebcce1",
+      "text": "{\"t\":\"msg\",\"sg\":\"957011a771836fc989a989661473df57328f84c005562a8d31d398e2579c605c931e8ed6f65a0d762c67ba5fd8830e8c16a94fadec57d95326b0786dce0e8386\",\"id\":\"r2\",\"x\":\"depth 2\",\"at\":1765000003000,\"n\":\"Someone\",\"th\":\"p\",\"pa\":\"c1\",\"k\":\"028ca057f12d6d664190468e512e51b9f9b4041f75529a376540855b140b6d615a\"}"
+    },
+    {
+      "about": "the comment: it, its reply and the reply to that are shown",
+      "from": "76099246c2b6060711914b51c43721df",
+      "text": "{\"t\":\"msg\",\"sg\":\"2931d749ee74cb4caf0b9054b0ad17985d5c8b077b4fc0f2248f7e7291f1e5c6f281c7756edc1957a2bdda554df668c5619d6da429194b4d00e7074ef0fe4686\",\"id\":\"c1\",\"x\":\"depth 1\",\"at\":1765000002000,\"n\":\"Someone\",\"th\":\"p\",\"k\":\"03f6b9611005b21f0e5ca6e0d7f6565c5a781475558e5a57095dda10dda0eb7bf2\"}"
+    },
+    {
+      "about": "a comment from the comment-only, written at the same time as c1: before it, by id",
+      "from": "eb1f06fa79d9674ccceac1a299ebcce1",
+      "text": "{\"t\":\"msg\",\"sg\":\"948d18861d92ac02f35fa8efdb2fb57cf8f3c6f33b387cdc722f66311a01bb355797bfe1d54e3974d78fd7dff6a4c0817f93d5c0e0e3b91256843f9c3199cc45\",\"id\":\"c0\",\"x\":\"depth 1 too\",\"at\":1765000002000,\"n\":\"Someone\",\"th\":\"p\",\"k\":\"028ca057f12d6d664190468e512e51b9f9b4041f75529a376540855b140b6d615a\"}"
+    },
+    {
+      "about": "the owner's reply under c1",
+      "from": "06487cd0aacbf7f6b064664476fb8feb",
+      "text": "{\"t\":\"msg\",\"sg\":\"0bea1d994a16c2b2820f3c0844c9558f21dc1cf34f75180a3de9592a25c74ce35656a318cdfdb92312062d3380c94880b538b0594387378a71d86a3d19087fa3\",\"id\":\"r2b\",\"x\":\"depth 2 too\",\"at\":1765000003000,\"n\":\"Someone\",\"th\":\"p\",\"pa\":\"c1\",\"k\":\"03c00aac349effd31a0ff2d6ecd4426b5907919dccf65b2ee383b37ba254143559\"}"
+    },
+    {
+      "about": "a `pa` equal to its `th`: a comment",
+      "from": "eb1f06fa79d9674ccceac1a299ebcce1",
+      "text": "{\"t\":\"msg\",\"sg\":\"d3c627e9e72fd7b955c9af11054daa495a78f1a53f4c9855b7abde8e0290a4169b4c0bef73faa9aa2f9b8f8b0a629545dfb53a672e8b26a1519ec53271856495\",\"id\":\"c2\",\"x\":\"a comment\",\"at\":1765000006000,\"n\":\"Someone\",\"th\":\"p\",\"pa\":\"p\",\"k\":\"028ca057f12d6d664190468e512e51b9f9b4041f75529a376540855b140b6d615a\"}"
+    },
+    {
+      "about": "a `pa` that is no id: a comment",
+      "from": "eb1f06fa79d9674ccceac1a299ebcce1",
+      "text": "{\"t\":\"msg\",\"sg\":\"e6ce528068946ed60ee5e0d7f1c4fa312394d2265372b630ef1597ebb85987ba48ee74627bdcd562315f4b8fd5644551a34b2812b59650c35659153eff6c2104\",\"id\":\"c3\",\"x\":\"a comment\",\"at\":1765000006500,\"n\":\"Someone\",\"th\":\"p\",\"pa\":7,\"k\":\"028ca057f12d6d664190468e512e51b9f9b4041f75529a376540855b140b6d615a\"}"
+    },
+    {
+      "about": "another post",
+      "from": "06487cd0aacbf7f6b064664476fb8feb",
+      "text": "{\"t\":\"msg\",\"sg\":\"13d742028caa289fbcbb221aa764116b8c874077e94abee854092af2977cfd2b93a751d05ddc550f56d9eb87ec437cb0e16023d9ae64221861ec16f54ea7e474\",\"id\":\"q\",\"x\":\"Another post\",\"at\":1765000001500,\"n\":\"Someone\",\"k\":\"03c00aac349effd31a0ff2d6ecd4426b5907919dccf65b2ee383b37ba254143559\"}"
+    },
+    {
+      "about": "a `pa` naming a post that is not its `th`: dropped",
+      "from": "eb1f06fa79d9674ccceac1a299ebcce1",
+      "text": "{\"t\":\"msg\",\"sg\":\"d1d869c7d50672becf7e750311f8d4519e4836ec4885b6d6d364a7cfaf1846aedecda72c1ef7b276a236b7db73c9c69fa0b4a12f1aede5ff6675e661dfdcd8ff\",\"id\":\"x1\",\"x\":\"wrong post\",\"at\":1765000007000,\"n\":\"Someone\",\"th\":\"p\",\"pa\":\"q\",\"k\":\"028ca057f12d6d664190468e512e51b9f9b4041f75529a376540855b140b6d615a\"}"
+    },
+    {
+      "about": "a `pa` under another post than its `th`: dropped",
+      "from": "eb1f06fa79d9674ccceac1a299ebcce1",
+      "text": "{\"t\":\"msg\",\"sg\":\"7d87ea515ca99f9af703b9b9c3b7f71349b45719b980a2262de31130174e71706f27d621e390b5afe074312f1f8919ae6e762c63ab931b7954f37f18e464d3d9\",\"id\":\"x2\",\"x\":\"wrong thread\",\"at\":1765000007000,\"n\":\"Someone\",\"th\":\"q\",\"pa\":\"c1\",\"k\":\"028ca057f12d6d664190468e512e51b9f9b4041f75529a376540855b140b6d615a\"}"
+    },
+    {
+      "about": "a `th` naming a comment, no `pa`: dropped, as ever",
+      "from": "eb1f06fa79d9674ccceac1a299ebcce1",
+      "text": "{\"t\":\"msg\",\"sg\":\"3d4fcc5f22984f830e11e18487498f44e29f5725d31ea6528b534b268b8208b5ea084549683fc4248dd4f323078ef84341effd2284df43a5356e82334184f382\",\"id\":\"x3\",\"x\":\"under a comment\",\"at\":1765000007000,\"n\":\"Someone\",\"th\":\"c1\",\"k\":\"028ca057f12d6d664190468e512e51b9f9b4041f75529a376540855b140b6d615a\"}"
+    },
+    {
+      "about": "a post from the comment-only: refused",
+      "from": "eb1f06fa79d9674ccceac1a299ebcce1",
+      "text": "{\"t\":\"msg\",\"sg\":\"126c742fef206412b22fefab8f65985743362da1d85cf8a5114166aa1f5ca9613062bc065b0b3978d2596f31d0c2ca6f1141c395292ea7d3107cbc8af8c312c3\",\"id\":\"x4\",\"x\":\"my own post\",\"at\":1765000007000,\"n\":\"Someone\",\"k\":\"028ca057f12d6d664190468e512e51b9f9b4041f75529a376540855b140b6d615a\"}"
+    },
+    {
+      "about": "a reply to depth 3 from the owner: dropped too",
+      "from": "06487cd0aacbf7f6b064664476fb8feb",
+      "text": "{\"t\":\"msg\",\"sg\":\"2cfe3d157bef06861ea8821fe8531c7120e780070eadf0b9f2168016ed120bf529637eb83f189c3749acef63b9133ca62e2b58cca1103a83fca3997b24d3c2cd\",\"id\":\"d4b\",\"x\":\"depth 4\",\"at\":1765000008000,\"n\":\"Someone\",\"th\":\"p\",\"pa\":\"r3\",\"k\":\"03c00aac349effd31a0ff2d6ecd4426b5907919dccf65b2ee383b37ba254143559\"}"
+    },
+    {
+      "about": "the comment-only replies to c0, under p",
+      "from": "eb1f06fa79d9674ccceac1a299ebcce1",
+      "text": "{\"t\":\"msg\",\"sg\":\"70d8d823a06ae89b4494b4f5f5ffa34efd73fe75dfdd99264cc39af478c98fe38bc8189bff84c771e34a97f98f893fc4fd5b65cf96dfdc9900092a40e33c619e\",\"id\":\"r2c\",\"x\":\"depth 2, comment-only\",\"at\":1765000008000,\"n\":\"Someone\",\"th\":\"p\",\"pa\":\"c0\",\"k\":\"028ca057f12d6d664190468e512e51b9f9b4041f75529a376540855b140b6d615a\"}"
+    },
+    {
+      "about": "and deleting c1, its writer: a placeholder stays, its replies under it",
+      "from": "76099246c2b6060711914b51c43721df",
+      "text": "{\"t\":\"del\",\"sg\":\"b15882b053f9a68e0bd80fc5081c600c29af23596cd29dbe4937e5876f1dfe162f6ade569e2bc328462ed5cee6f88a13a8b4a3226c5c35a610c42f97171309c1\",\"id\":\"c1\",\"k\":\"03f6b9611005b21f0e5ca6e0d7f6565c5a781475558e5a57095dda10dda0eb7bf2\"}"
+    },
+    {
+      "about": "deleting c3, with nothing under it: gone",
+      "from": "eb1f06fa79d9674ccceac1a299ebcce1",
+      "text": "{\"t\":\"del\",\"sg\":\"c9a8a3f1dc00858e4ab24407804630b463c39f5f190b5d011acbfdbaa2194a4c6f6bd992b079da90b5afe9a0c1ce4cb6862cfaed2db57ca7ba37b7dfd9185c75\",\"id\":\"c3\",\"k\":\"028ca057f12d6d664190468e512e51b9f9b4041f75529a376540855b140b6d615a\"}"
+    },
+    {
+      "about": "a thumbs up",
+      "from": "76099246c2b6060711914b51c43721df",
+      "text": "{\"t\":\"react\",\"sg\":\"bf4dd1a9963b3a43f766686fdd049c2a814aeb2271af7a70110f712055ca247c11018e8bd5158349a0545b70fab7dec9cf7d55304d49ecd5bbea75eabda0dec5\",\"id\":\"p\",\"e\":\"👍\",\"on\":true,\"at\":1765000010000,\"k\":\"03f6b9611005b21f0e5ca6e0d7f6565c5a781475558e5a57095dda10dda0eb7bf2\"}"
+    },
+    {
+      "about": "the same said again",
+      "from": "76099246c2b6060711914b51c43721df",
+      "text": "{\"t\":\"react\",\"sg\":\"bf4dd1a9963b3a43f766686fdd049c2a814aeb2271af7a70110f712055ca247c11018e8bd5158349a0545b70fab7dec9cf7d55304d49ecd5bbea75eabda0dec5\",\"id\":\"p\",\"e\":\"👍\",\"on\":true,\"at\":1765000010000,\"k\":\"03f6b9611005b21f0e5ca6e0d7f6565c5a781475558e5a57095dda10dda0eb7bf2\"}"
+    },
+    {
+      "about": "another, later: still one",
+      "from": "76099246c2b6060711914b51c43721df",
+      "text": "{\"t\":\"react\",\"sg\":\"bd990e011b4653fa303acc3785555acec96d9adee2a8e77c9dc1f331951a016a94fab503716be19e5350540361f2eeb2515e1f0b409f20cfd4d401823a6589d3\",\"id\":\"p\",\"e\":\"👍\",\"on\":true,\"at\":1765000010500,\"k\":\"03f6b9611005b21f0e5ca6e0d7f6565c5a781475558e5a57095dda10dda0eb7bf2\"}"
+    },
+    {
+      "about": "a thumbs up from the comment-only",
+      "from": "eb1f06fa79d9674ccceac1a299ebcce1",
+      "text": "{\"t\":\"react\",\"sg\":\"943835ce1165c1fe42ff3f9a9ae450c7edc7b28f230b3d29f0981c7388f4bbfd1a082b00029087bddf1c84bc8423b0f9d2e8e50772736f25ae111a61603c9180\",\"id\":\"p\",\"e\":\"👍\",\"on\":true,\"at\":1765000011000,\"k\":\"028ca057f12d6d664190468e512e51b9f9b4041f75529a376540855b140b6d615a\"}"
+    },
+    {
+      "about": "a heart from the owner",
+      "from": "06487cd0aacbf7f6b064664476fb8feb",
+      "text": "{\"t\":\"react\",\"sg\":\"e1e65839e8711bff878827017a14c089172673ae8eb1dc039c0b4ae7616d3a8eb3da1eaed2897dadf75daa5fedf69723dcb399bd88cc732ea04be1ff505e6fe9\",\"id\":\"p\",\"e\":\"❤️\",\"on\":true,\"at\":1765000009500,\"k\":\"03c00aac349effd31a0ff2d6ecd4426b5907919dccf65b2ee383b37ba254143559\"}"
+    },
+    {
+      "about": "the comment-only takes theirs back",
+      "from": "eb1f06fa79d9674ccceac1a299ebcce1",
+      "text": "{\"t\":\"react\",\"sg\":\"9164b890aa89bcc156735152afdad238ecf7d0661ae4da0574ea49706826dd40f76134a001bba477d1dc7a82feb7f5a2be9ad80213a6f530b06147b73ee18a0d\",\"id\":\"p\",\"e\":\"👍\",\"on\":false,\"at\":1765000012000,\"k\":\"028ca057f12d6d664190468e512e51b9f9b4041f75529a376540855b140b6d615a\"}"
+    },
+    {
+      "about": "an older add of it, said again: passed over",
+      "from": "eb1f06fa79d9674ccceac1a299ebcce1",
+      "text": "{\"t\":\"react\",\"sg\":\"b5dcc7d29171da96ca723cf4972112ee0813d196c280dfc9aa80787e9ef0af2aafe8ffcaef568e8d8fe9ece23a6bb6d06792b6ff1caeb33bc98cd7a47a393acf\",\"id\":\"p\",\"e\":\"👍\",\"on\":true,\"at\":1765000011500,\"k\":\"028ca057f12d6d664190468e512e51b9f9b4041f75529a376540855b140b6d615a\"}"
+    },
+    {
+      "about": "a flag (tags)",
+      "from": "06487cd0aacbf7f6b064664476fb8feb",
+      "text": "{\"t\":\"react\",\"sg\":\"f2e047023ab2f976ec3f101e9fde0cd1dcdad2c8fca1e75562590cab060b4e4d713cc59728fe7520d789e155c3eacab0e8a2bb07f20b848808cab6d078c94605\",\"id\":\"c0\",\"e\":\"🏴󠁧󠁢󠁳󠁣󠁴󠁿\",\"on\":true,\"at\":1765000013000,\"k\":\"03c00aac349effd31a0ff2d6ecd4426b5907919dccf65b2ee383b37ba254143559\"}"
+    },
+    {
+      "about": "a family (joiners)",
+      "from": "eb1f06fa79d9674ccceac1a299ebcce1",
+      "text": "{\"t\":\"react\",\"sg\":\"c3832266d43fa300b9960257970714d7231985f2be509e5843482805088c8a1b6c4a8f46968fa38244610b3e8c358709b0e598e5e117799f56f1c3544a687f1e\",\"id\":\"c0\",\"e\":\"👨‍👩‍👧\",\"on\":true,\"at\":1765000013000,\"k\":\"028ca057f12d6d664190468e512e51b9f9b4041f75529a376540855b140b6d615a\"}"
+    },
+    {
+      "about": "white space: no reaction",
+      "from": "76099246c2b6060711914b51c43721df",
+      "text": "{\"t\":\"react\",\"sg\":\"3f7cc6e340d56748a63b844907b8818b82c8dff086f0681d953fe091e0814d62d2bf6452ff16d8fa7fe4c8f310207db910e97f2d731f8c785bc9a31d4e26451b\",\"id\":\"c0\",\"e\":\"a b\",\"on\":true,\"at\":1765000013000,\"k\":\"03f6b9611005b21f0e5ca6e0d7f6565c5a781475558e5a57095dda10dda0eb7bf2\"}"
+    },
+    {
+      "about": "too long: no reaction",
+      "from": "76099246c2b6060711914b51c43721df",
+      "text": "{\"t\":\"react\",\"sg\":\"bc77b47f53ec5d0dffbce0f18561d09c1a38bff493ffe48ec7f602b46951c8ebe58109cc561e113809523603e06a2d787e29b347d3e676b7f8276a677d96d907\",\"id\":\"c0\",\"e\":\"xxxxxxxxxxxxxxxxx\",\"on\":true,\"at\":1765000013000,\"k\":\"03f6b9611005b21f0e5ca6e0d7f6565c5a781475558e5a57095dda10dda0eb7bf2\"}"
+    },
+    {
+      "about": "not trimmed: no reaction",
+      "from": "76099246c2b6060711914b51c43721df",
+      "text": "{\"t\":\"react\",\"sg\":\"9dda344afe6fa218351c7beff7ef3434fefaefab87a53fc4c6f785c77d8fbad9d3d387a3aed1ae172caa6dc986ee2cbdfad734238ee0a82697df6bbe2890232a\",\"id\":\"c0\",\"e\":\" x\",\"on\":true,\"at\":1765000013000,\"k\":\"03f6b9611005b21f0e5ca6e0d7f6565c5a781475558e5a57095dda10dda0eb7bf2\"}"
+    },
+    {
+      "about": "`on` not true or false: no reaction",
+      "from": "76099246c2b6060711914b51c43721df",
+      "text": "{\"t\":\"react\",\"sg\":\"85fa689875643dff0c14fe5aa64bf86dcaa62c07e1260edacf71eb5fa79c04d9c368084222c45a7b4ba836330cde0a2206c0ae65a5e9bd8d662e973d6a94398f\",\"id\":\"c0\",\"e\":\"x\",\"on\":1,\"at\":1765000013000,\"k\":\"03f6b9611005b21f0e5ca6e0d7f6565c5a781475558e5a57095dda10dda0eb7bf2\"}"
+    },
+    {
+      "about": "one person's emoji 1 on one message",
+      "from": "76099246c2b6060711914b51c43721df",
+      "text": "{\"t\":\"react\",\"sg\":\"deef20d8997f30f003998bc789f91dc52db61f5a27618075e1c25878ade0e42819072f11725bceb048b4de347b5461a0e1966e5204b505603bd8c18e2a8af5ce\",\"id\":\"q\",\"e\":\"e0\",\"on\":true,\"at\":1765000014000,\"k\":\"03f6b9611005b21f0e5ca6e0d7f6565c5a781475558e5a57095dda10dda0eb7bf2\"}"
+    },
+    {
+      "about": "one person's emoji 2 on one message",
+      "from": "76099246c2b6060711914b51c43721df",
+      "text": "{\"t\":\"react\",\"sg\":\"a3d63fdc5b228f9aaf91caf842c8623cebe1c4e651ccac265115fe2e8976df675169df56285f5fc5ca91ed277eb32a90f93696409d708859475289f22d18c962\",\"id\":\"q\",\"e\":\"e1\",\"on\":true,\"at\":1765000014001,\"k\":\"03f6b9611005b21f0e5ca6e0d7f6565c5a781475558e5a57095dda10dda0eb7bf2\"}"
+    },
+    {
+      "about": "one person's emoji 3 on one message",
+      "from": "76099246c2b6060711914b51c43721df",
+      "text": "{\"t\":\"react\",\"sg\":\"d61b7bcff26dfe7aa94b7f470d89d37dca3da363d97f1e9bf8df25a8921872daf257c848cbd7bf457a7c655498c8946f516b4ba40a0d6d9af690c2aefb0eeb21\",\"id\":\"q\",\"e\":\"e2\",\"on\":true,\"at\":1765000014002,\"k\":\"03f6b9611005b21f0e5ca6e0d7f6565c5a781475558e5a57095dda10dda0eb7bf2\"}"
+    },
+    {
+      "about": "one person's emoji 4 on one message",
+      "from": "76099246c2b6060711914b51c43721df",
+      "text": "{\"t\":\"react\",\"sg\":\"f5af373a44bbb3790eae930151d3516a9af0a133799b24b8ace26ef9c208d2f328a8aa815d64b00e3604dada85eea4901c4f00b50718be5c708f115837f1222e\",\"id\":\"q\",\"e\":\"e3\",\"on\":true,\"at\":1765000014003,\"k\":\"03f6b9611005b21f0e5ca6e0d7f6565c5a781475558e5a57095dda10dda0eb7bf2\"}"
+    },
+    {
+      "about": "one person's emoji 5 on one message",
+      "from": "76099246c2b6060711914b51c43721df",
+      "text": "{\"t\":\"react\",\"sg\":\"3be1b46ef0246a06ae2760d8f8c672d99598cf2f68fac3098247cc1b1f0d86d72493f1e5fa6285029f72b37ea6c949c78dcd5a02aa7db23a3424945661c3a9d6\",\"id\":\"q\",\"e\":\"e4\",\"on\":true,\"at\":1765000014004,\"k\":\"03f6b9611005b21f0e5ca6e0d7f6565c5a781475558e5a57095dda10dda0eb7bf2\"}"
+    },
+    {
+      "about": "one person's emoji 6 on one message",
+      "from": "76099246c2b6060711914b51c43721df",
+      "text": "{\"t\":\"react\",\"sg\":\"d5d441b0ebd112b5035183b5b962e049ebb4e1dfc07a988f30ce921e5867ebc8d30dd339118ee7918e6cb64273134fb471f39962ad09417054a39e8a79bc73be\",\"id\":\"q\",\"e\":\"e5\",\"on\":true,\"at\":1765000014005,\"k\":\"03f6b9611005b21f0e5ca6e0d7f6565c5a781475558e5a57095dda10dda0eb7bf2\"}"
+    },
+    {
+      "about": "one person's emoji 7 on one message",
+      "from": "76099246c2b6060711914b51c43721df",
+      "text": "{\"t\":\"react\",\"sg\":\"f0835f0ae3bb127253eb11d2c4008b9def4498c70d21130d153f72bba58ed3ed24e7ef4131a127e7eab0119338df41c8c26606c589652e83217d27e6f9f468a4\",\"id\":\"q\",\"e\":\"e6\",\"on\":true,\"at\":1765000014006,\"k\":\"03f6b9611005b21f0e5ca6e0d7f6565c5a781475558e5a57095dda10dda0eb7bf2\"}"
+    },
+    {
+      "about": "one person's emoji 8 on one message",
+      "from": "76099246c2b6060711914b51c43721df",
+      "text": "{\"t\":\"react\",\"sg\":\"f11f06e72e383b5a2dbe89aacb507212db6f6bffe0a8bcd110a0a7d9a5efbb576ead8b7e80d9546501e332aacc64cbd0ea757d4f4a00051fdb53848757611472\",\"id\":\"q\",\"e\":\"e7\",\"on\":true,\"at\":1765000014007,\"k\":\"03f6b9611005b21f0e5ca6e0d7f6565c5a781475558e5a57095dda10dda0eb7bf2\"}"
+    },
+    {
+      "about": "one person's emoji 9 on one message",
+      "from": "76099246c2b6060711914b51c43721df",
+      "text": "{\"t\":\"react\",\"sg\":\"17183f7b97b96486b1f687d8a268d528536e9189f6d1156d192fce89c760fb68435e88eb9801941572344c6001ffdaff2d7abbdad5db657a590526e352b6175a\",\"id\":\"q\",\"e\":\"e8\",\"on\":true,\"at\":1765000014008,\"k\":\"03f6b9611005b21f0e5ca6e0d7f6565c5a781475558e5a57095dda10dda0eb7bf2\"}"
+    },
+    {
+      "about": "one person's emoji 10 on one message",
+      "from": "76099246c2b6060711914b51c43721df",
+      "text": "{\"t\":\"react\",\"sg\":\"252c4cfc8304d002c66801622d7c9d28ac9aa4dcc3696b9c723cbf7f2ffaaaf493e5e3b43f4b563d1dcbda63b6709bcc3d6b6955fd4ce32767269a79515db10d\",\"id\":\"q\",\"e\":\"e9\",\"on\":true,\"at\":1765000014009,\"k\":\"03f6b9611005b21f0e5ca6e0d7f6565c5a781475558e5a57095dda10dda0eb7bf2\"}"
+    },
+    {
+      "about": "one person's emoji 11 on one message",
+      "from": "76099246c2b6060711914b51c43721df",
+      "text": "{\"t\":\"react\",\"sg\":\"e82298ecc65b15e185cc6943d8d3b7cd58f926ff4d1bc2785699af4e7a86b660c52db887dfeabeebf1f83b6214dd8c762a306652439293fbc476b1250c7982a4\",\"id\":\"q\",\"e\":\"e10\",\"on\":true,\"at\":1765000014010,\"k\":\"03f6b9611005b21f0e5ca6e0d7f6565c5a781475558e5a57095dda10dda0eb7bf2\"}"
+    },
+    {
+      "about": "one person's emoji 12 on one message",
+      "from": "76099246c2b6060711914b51c43721df",
+      "text": "{\"t\":\"react\",\"sg\":\"3f9fd1e934883473e1088a5faff968bbc54193063089a2a22c3bfdb58e3539ea97eea2ca1449a1c01f48b8b9005f771634ca0c08a6973892d16be4a61e48c100\",\"id\":\"q\",\"e\":\"e11\",\"on\":true,\"at\":1765000014011,\"k\":\"03f6b9611005b21f0e5ca6e0d7f6565c5a781475558e5a57095dda10dda0eb7bf2\"}"
+    },
+    {
+      "about": "one person's emoji 13 on one message",
+      "from": "76099246c2b6060711914b51c43721df",
+      "text": "{\"t\":\"react\",\"sg\":\"2e42ca3341085bfbb84a8692dd1cb15a771bb0c015fbaaf609d8ff99c3ae7465b45f2925b566118ed837a0c27159051b0f7f90fd7830f71ef764cbf30d25c7e6\",\"id\":\"q\",\"e\":\"e12\",\"on\":true,\"at\":1765000014012,\"k\":\"03f6b9611005b21f0e5ca6e0d7f6565c5a781475558e5a57095dda10dda0eb7bf2\"}"
+    },
+    {
+      "about": "one person's emoji 14 on one message",
+      "from": "76099246c2b6060711914b51c43721df",
+      "text": "{\"t\":\"react\",\"sg\":\"a14c2033219a13d96952e5868cdc40ae685a2937c9af30e8d9d84157205f00bc96659e50776ebf3188cedf486ba1511c424fab9b653b9c8aefe01b7b1478d21c\",\"id\":\"q\",\"e\":\"e13\",\"on\":true,\"at\":1765000014013,\"k\":\"03f6b9611005b21f0e5ca6e0d7f6565c5a781475558e5a57095dda10dda0eb7bf2\"}"
+    },
+    {
+      "about": "one person's emoji 15 on one message",
+      "from": "76099246c2b6060711914b51c43721df",
+      "text": "{\"t\":\"react\",\"sg\":\"f2824363e4349e6fcf8e7a363815ab6e7d3c39cb90a9b5ac4a3d2abbd84a850c2a11996fda6462279fd636cdcacd6f8d6cd66cb778372610709d54a38ec954f0\",\"id\":\"q\",\"e\":\"e14\",\"on\":true,\"at\":1765000014014,\"k\":\"03f6b9611005b21f0e5ca6e0d7f6565c5a781475558e5a57095dda10dda0eb7bf2\"}"
+    },
+    {
+      "about": "one person's emoji 16 on one message",
+      "from": "76099246c2b6060711914b51c43721df",
+      "text": "{\"t\":\"react\",\"sg\":\"458e9e704c7d5349ab1accde99e3d8b5b0800eb7db2b0b6d961a02aa2ba3f8717cdb1e757fbe7da8cf178ad9e3a0971edeb99f613acde0cfb653b49c3b078d13\",\"id\":\"q\",\"e\":\"e15\",\"on\":true,\"at\":1765000014015,\"k\":\"03f6b9611005b21f0e5ca6e0d7f6565c5a781475558e5a57095dda10dda0eb7bf2\"}"
+    },
+    {
+      "about": "one person's emoji 17 on one message",
+      "from": "76099246c2b6060711914b51c43721df",
+      "text": "{\"t\":\"react\",\"sg\":\"b4d81290b1770c4e7c21adf31591630e6d2c605fc96d6006c5fff89ac286553c18f8d2edfc088ef0944119da89125d1689ef5e69a14261ae72756b4b33028a6f\",\"id\":\"q\",\"e\":\"e16\",\"on\":true,\"at\":1765000014016,\"k\":\"03f6b9611005b21f0e5ca6e0d7f6565c5a781475558e5a57095dda10dda0eb7bf2\"}"
+    },
+    {
+      "about": "one person's emoji 18 on one message",
+      "from": "76099246c2b6060711914b51c43721df",
+      "text": "{\"t\":\"react\",\"sg\":\"e7d5c1c9e7efc92ff62699a84a090dedcbf37b04e81e24c5b4a25b21dd57eb08b914d11ca061ff4a929e717298db3d5a84b51ca5caef4eeda36644192693b5f6\",\"id\":\"q\",\"e\":\"e17\",\"on\":true,\"at\":1765000014017,\"k\":\"03f6b9611005b21f0e5ca6e0d7f6565c5a781475558e5a57095dda10dda0eb7bf2\"}"
+    },
+    {
+      "about": "one person's emoji 19 on one message",
+      "from": "76099246c2b6060711914b51c43721df",
+      "text": "{\"t\":\"react\",\"sg\":\"dd646e1cc06ae49c704a00bc58f22d66d0e5b9fc64a5cdbe3b41ed3d4bd2addce0d239fbf98475f4e8b31fa1bee03a2c77d3f4d2ef666ae2406a094e53886cc1\",\"id\":\"q\",\"e\":\"e18\",\"on\":true,\"at\":1765000014018,\"k\":\"03f6b9611005b21f0e5ca6e0d7f6565c5a781475558e5a57095dda10dda0eb7bf2\"}"
+    },
+    {
+      "about": "one person's emoji 20 on one message",
+      "from": "76099246c2b6060711914b51c43721df",
+      "text": "{\"t\":\"react\",\"sg\":\"f57e5ccaacdddd10716e92c83a8fe731dee02c6337e8a2e2fd2e412dcb7f308ac735aff1278c0f3745b17b18aad0d239d72434ff4bbb0da763a06946b0a4e3ba\",\"id\":\"q\",\"e\":\"e19\",\"on\":true,\"at\":1765000014019,\"k\":\"03f6b9611005b21f0e5ca6e0d7f6565c5a781475558e5a57095dda10dda0eb7bf2\"}"
+    },
+    {
+      "about": "one person's emoji 21 on one message",
+      "from": "76099246c2b6060711914b51c43721df",
+      "text": "{\"t\":\"react\",\"sg\":\"54d1532df8618d609a68d6ece15e57349e3ff4dc5464d6fa82abc38d89ce32db6ac1c9e70e38310b40e37feab24df63a63ffa668be5f00bf7fcac44b152e921a\",\"id\":\"q\",\"e\":\"e20\",\"on\":true,\"at\":1765000014020,\"k\":\"03f6b9611005b21f0e5ca6e0d7f6565c5a781475558e5a57095dda10dda0eb7bf2\"}"
+    },
+    {
+      "about": "unsigned: no reaction",
+      "from": "76099246c2b6060711914b51c43721df",
+      "text": "{\"t\":\"react\",\"id\":\"q\",\"e\":\"u\",\"on\":true,\"at\":1765000015000}"
+    }
+  ],
+  "tree": {
+    "id": "p",
+    "depth": 0,
+    "deleted": false,
+    "children": [
+      {
+        "id": "c0",
+        "depth": 1,
+        "deleted": false,
+        "children": [
+          {
+            "id": "r2c",
+            "depth": 2,
+            "deleted": false,
+            "children": []
+          }
+        ]
+      },
+      {
+        "id": "c1",
+        "depth": 1,
+        "deleted": true,
+        "children": [
+          {
+            "id": "r2",
+            "depth": 2,
+            "deleted": false,
+            "children": [
+              {
+                "id": "r3",
+                "depth": 3,
+                "deleted": false,
+                "children": []
+              }
+            ]
+          },
+          {
+            "id": "r2b",
+            "depth": 2,
+            "deleted": false,
+            "children": []
+          }
+        ]
+      },
+      {
+        "id": "c2",
+        "depth": 1,
+        "deleted": false,
+        "children": []
+      }
+    ]
+  },
+  "dropped": [
+    "d4",
+    "d4b",
+    "x1",
+    "x2",
+    "x3",
+    "x4",
+    "c1",
+    "c3"
+  ],
+  "children": {
+    "p": 2,
+    "c0": 1,
+    "c1": 2,
+    "r2": 1,
+    "r3": 0,
+    "q": 0,
+    "c3": 0
+  },
+  "replies": {
+    "p": 6,
+    "c1": 3,
+    "c0": 1
+  },
+  "reactions": {
+    "p": [
+      {
+        "emoji": "❤️",
+        "by": [
+          "06487cd0aacbf7f6b064664476fb8feb"
+        ]
+      },
+      {
+        "emoji": "👍",
+        "by": [
+          "76099246c2b6060711914b51c43721df"
+        ]
+      }
+    ],
+    "c0": [
+      {
+        "emoji": "🏴󠁧󠁢󠁳󠁣󠁴󠁿",
+        "by": [
+          "06487cd0aacbf7f6b064664476fb8feb"
+        ]
+      },
+      {
+        "emoji": "👨‍👩‍👧",
+        "by": [
+          "eb1f06fa79d9674ccceac1a299ebcce1"
+        ]
+      }
+    ],
+    "r3": [
+      {
+        "emoji": "🎉",
+        "by": [
+          "eb1f06fa79d9674ccceac1a299ebcce1"
+        ]
+      }
+    ],
+    "q": [
+      {
+        "emoji": "e0",
+        "by": [
+          "76099246c2b6060711914b51c43721df"
+        ]
+      },
+      {
+        "emoji": "e1",
+        "by": [
+          "76099246c2b6060711914b51c43721df"
+        ]
+      },
+      {
+        "emoji": "e2",
+        "by": [
+          "76099246c2b6060711914b51c43721df"
+        ]
+      },
+      {
+        "emoji": "e3",
+        "by": [
+          "76099246c2b6060711914b51c43721df"
+        ]
+      },
+      {
+        "emoji": "e4",
+        "by": [
+          "76099246c2b6060711914b51c43721df"
+        ]
+      },
+      {
+        "emoji": "e5",
+        "by": [
+          "76099246c2b6060711914b51c43721df"
+        ]
+      },
+      {
+        "emoji": "e6",
+        "by": [
+          "76099246c2b6060711914b51c43721df"
+        ]
+      },
+      {
+        "emoji": "e7",
+        "by": [
+          "76099246c2b6060711914b51c43721df"
+        ]
+      },
+      {
+        "emoji": "e8",
+        "by": [
+          "76099246c2b6060711914b51c43721df"
+        ]
+      },
+      {
+        "emoji": "e9",
+        "by": [
+          "76099246c2b6060711914b51c43721df"
+        ]
+      },
+      {
+        "emoji": "e10",
+        "by": [
+          "76099246c2b6060711914b51c43721df"
+        ]
+      },
+      {
+        "emoji": "e11",
+        "by": [
+          "76099246c2b6060711914b51c43721df"
+        ]
+      },
+      {
+        "emoji": "e12",
+        "by": [
+          "76099246c2b6060711914b51c43721df"
+        ]
+      },
+      {
+        "emoji": "e13",
+        "by": [
+          "76099246c2b6060711914b51c43721df"
+        ]
+      },
+      {
+        "emoji": "e14",
+        "by": [
+          "76099246c2b6060711914b51c43721df"
+        ]
+      },
+      {
+        "emoji": "e15",
+        "by": [
+          "76099246c2b6060711914b51c43721df"
+        ]
+      },
+      {
+        "emoji": "e16",
+        "by": [
+          "76099246c2b6060711914b51c43721df"
+        ]
+      },
+      {
+        "emoji": "e17",
+        "by": [
+          "76099246c2b6060711914b51c43721df"
+        ]
+      },
+      {
+        "emoji": "e18",
+        "by": [
+          "76099246c2b6060711914b51c43721df"
+        ]
+      },
+      {
+        "emoji": "e19",
+        "by": [
+          "76099246c2b6060711914b51c43721df"
+        ]
+      }
+    ]
+  }
+}
