@@ -398,8 +398,21 @@ class Hub {
     Map<String, Object?>? readOnly,
     Duration timeout = const Duration(seconds: 15),
   }) async {
+    final a = await joinWith(room, token, {if (readOnly != null) 'ro': readOnly}, timeout: timeout);
+    final members = a['members'];
+    return members is List ? members.whereType<String>().toList() : [];
+  }
+
+  /// Joins [room] with [token] and [fields] besides (`mo` for a members-only room, say), and answers the hub's whole
+  /// answer: `members`, and `mo: true` where the hub checks a members-only room's list.
+  Future<Map<String, Object?>> joinWith(
+    String room,
+    String token,
+    Map<String, Object?> fields, {
+    Duration timeout = const Duration(seconds: 15),
+  }) async {
     final done = _joins[room] = Completer<Map<String, Object?>>();
-    sendJson({'join': room, 'token': token, if (readOnly != null) 'ro': readOnly});
+    sendJson({'join': room, 'token': token, ...fields});
     final Map<String, Object?> a;
     try {
       a = await done.future.timeout(timeout);
@@ -411,8 +424,7 @@ class Hub {
       final err = a['err'];
       throw HubException('the relay refused: ${err is String ? err : 'join'}');
     }
-    final members = a['members'];
-    return members is List ? members.whereType<String>().toList() : [];
+    return a;
   }
 
   /// Leaves [room].
