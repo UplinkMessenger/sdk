@@ -15,8 +15,10 @@ nothing they say is read differently. `chat.send` and its errors are unchanged (
 
 ## What a members-only space is
 
-- `Space.membersOnly(name, owner)` makes one. It has **no link**: `space.link` throws. Its chat room is bound to its
-  owner as a read-only room is (`sha256("ghost-members|" ‖ base ‖ owner)`), so nobody else can open it first on the hub.
+- `Space.createMembersOnly(name, owner)` makes one (Go `CreateMembersOnlySpace`, Rust `Space::create_members_only`,
+  Dart `Space.createMembersOnly`). It has **no link**: `space.link` throws in JavaScript and Dart (`StateError`) and is
+  empty in Go and Rust. Its chat room is bound to its owner as a read-only room is
+  (`sha256("ghost-members|" ‖ base ‖ owner)`), so nobody else can open it first on the hub.
 - People are let in **by public key**: `addMember(publicKey)` signs a new member list and sends the new member an
   **invite** to their name on the hub (`Kind.TO_PEER`, held by the hub while they are away), sealed to their key: the
   space (its seed), the member list and their epoch keys. Nothing anyone can forward opens the space.
@@ -62,9 +64,19 @@ A bulk add or remove is one signed update. An admin can't change `a` or go past 
 `members`, `setHistoryPolicy`, `rotate`, `tick`, and `state()` to persist the keyring and list between runs. The same
 methods are on `SpaceChat` in every library, for an admin's own device.
 
+## Two holes found while building it, closed in every library
+
+- **History answers bypassed the policy.** A member answering `sync?` handed on everything it held, so a `fromJoin`
+  newcomer got earlier messages as plaintext from a peer. Answers in a members-only space now start at the first epoch
+  the asker is owed, and a non-member gets none.
+- **A moment between a list and its key.** A member who had taken a list removing someone, but not yet the new epoch's
+  box, still sealed under the old key, which the removed member holds. Nothing is now said under an epoch older than
+  the list's (`not allowed: this install holds no key of the space's newest epoch yet`) until its key comes.
+
 ## Removed clients
 
-A client emits `removed` (`{type: "removed", banned: false}`) and closes where a newer list it believes names it in `out`
+A client emits `removed` (`{type: "removed", banned: false}`; `RemovedEvent` in Go and Dart, `ChatEvent::Removed` in
+Rust) and closes where a newer list it believes names it in `out`
 or leaves it out, or where the hub says it was put out of the room.
 
 ## The relay's admission check (specified, not built here)
@@ -94,6 +106,30 @@ check: see who is on the list, and say packets nobody else takes.
   hold; `fromJoin`, `all` and `lastDays` newcomers open exactly the epochs they are owed; lists are refused from a
   removed admin, with a changed `a` from an admin, and out of order; a space that isn't members-only says the same bytes
   as before.
+
+## What passes
+
+- JavaScript: `tsc` clean, `npm test` 70 pass, 0 fail (22 live tests skipped without a relay); `members.json`
+  regenerates byte for byte.
+- Go: `gofmt`, `go vet` clean; `go test ./...` passes, and the members tests under `-race`.
+- Rust: `cargo fmt --check` clean; `cargo test --workspace` passes (7 new in `core/tests/members.rs`); `core.json`
+  regenerates byte for byte; no new clippy warnings (the two it gives are older, in `hub.rs` and `roster.rs`).
+- Dart: `dart analyze` clean; `dart test` 62 pass (26 live tests skipped).
+- `web/`: `npm run check`, `npm test` (14 pass) and `npm run build`.
+- The relay-run tests in Rust and Dart were run 15 and 6 times over without a failure.
+- Not run: the live tests against a real relay (no relay here), and the docs' example check (`uplink-docs`).
+
+## API changes to note
+
+- A new chat event for a changed list: `{type: 'members'}` in JS, `MembersEvent` in Go and Dart, `ChatEvent::Members`
+  in Rust. Code that matches every `ChatEvent` exhaustively (a Rust `match`, a Dart `switch` on the sealed class) needs a
+  case for it; the CLI's is added.
+- `Hub.joinRoom` (JS), `JoinWith` (Go), `join_with` (Rust), `joinWith` (Dart): join with extra fields and get the whole
+  answer. `join` is unchanged and sends the same bytes.
+- Rust's `Space` gains a public field, `members_only`, so a `Space { … }` literal needs it.
+- Opening a members-only space from kept state: `members:` (JS, Dart), `WithMembers` (Go), `SpaceChat::open_with`
+  (Rust). Invites: `SpaceChat.onInvite` / `readInvite` (JS), `OnInvite` / `ReadInvite` (Go), `SpaceChat::on_invite` /
+  `read_invite` (Rust), `invitesFrom` / `readInvite` (Dart).
 
 ## What remains
 

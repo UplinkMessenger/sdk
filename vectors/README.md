@@ -18,3 +18,9 @@ wrong length. Every language's library has a test that reads it (`refuse` in eac
 Its `signed` part is signed packets to refuse, `role_reads` roles with whether they are read, and `roster_order` signed
 rosters with which takes another's place (an admin who was removed or banned and signs on doesn't come back, nor does
 another admin bring them back).
+
+`members.json` holds members-only spaces ([PROTOCOL.md](../PROTOCOL.md), "Members-only spaces"): the room bound to its
+owner, a member list's entries, digest, signed bytes and signature, a key box and the key it is sealed with, a frame, an
+invite's key, the epochs each history policy owes, which list takes another's place (`order`), and what is read as a
+list (`reads`). Written by the TypeScript library: `node scripts/members-vectors.ts > ../vectors/members.json` in `js/`.
+Every language's library has a test that reads it.
