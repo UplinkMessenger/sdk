@@ -216,3 +216,11 @@ test('reactions: signed, once a person an emoji, taken back, and handed to a new
   assert.deepEqual(late.reactions(p.id).map((x) => x.emoji), ['🎉']);
   assert.equal(late.reactions(c1.id).length, 20);
 });
+
+test("a reply under a comment wakes the comment's writer, not the post's", async () => {
+  const { parentOf } = await import('../src/push.ts');
+  assert.equal(parentOf({ replyTo: null, thread: 'p', parent: 'c1' }), 'c1');
+  assert.equal(parentOf({ replyTo: null, thread: 'p', parent: 'p' }), 'p');
+  assert.equal(parentOf({ replyTo: 'q', thread: 'p', parent: 'c1' }), 'q', 'a quoted reply wakes whom it quotes');
+  assert.equal(parentOf({ replyTo: null, thread: null, parent: null }), null);
+});

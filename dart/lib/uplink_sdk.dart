@@ -25,6 +25,7 @@ export 'src/crypto.dart';
 export 'src/embed.dart';
 export 'src/hub.dart';
 export 'src/json.dart';
+export 'src/push.dart';
 export 'src/roster.dart';
 export 'src/space.dart';
 export 'src/text.dart';

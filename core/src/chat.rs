@@ -27,6 +27,7 @@ use crate::automod::{
 use crate::crypto;
 use crate::embed::{self, Embed};
 use crate::hub::{Hub, HubEvent};
+use crate::push::{self, PushKeys, PushRegistration};
 use crate::refused::{Refusal, Refused};
 use crate::roster::{Perm, Roster};
 use crate::space::Space;
@@ -533,6 +534,13 @@ impl State {
 
     fn get(&self, id: &str) -> Option<&Message> {
         self.by_id.get(id).and_then(|k| self.messages.get(k))
+    }
+
+    /// The key this space's pushes are named and sealed with ([PushKeys::of]): the space's key. A space whose members'
+    /// key turns when someone is put out (members-only spaces) names that one here, so the removed are left registered
+    /// where nobody hints any more.
+    fn push_key(&self) -> [u8; 32] {
+        self.space.key()
     }
 
     // --- the automod (automod/README.md) ------------------------------------------------------------------------
@@ -1775,8 +1783,49 @@ impl SpaceChat {
         let packet = self.say_signed("msg", fields, true, None)?;
         m.raw = serde_json::from_str(&packet).unwrap_or(Value::Null);
         m.packet = Some(packet);
+        // Pushes: not of what the automod holds, which nobody sees yet. A hint that doesn't go never fails the send.
+        if m.automod.is_none() {
+            let _ = self.hint(&m);
+        }
         self.state.lock().unwrap().take(m.clone(), &self.events);
         Ok(m)
+    }
+
+    /// Hands the relay the hint for `m`, just sent, where the relay takes hints and `m` may wake anyone
+    /// ([push::hint_for]).
+    fn hint(&self, m: &Message) -> Result<(), Error> {
+        if !self.hub.info().push {
+            return Ok(());
+        }
+        let (keys, hint) = {
+            let s = self.state.lock().unwrap();
+            let parent = push::parent_of(m)
+                .and_then(|p| s.writer_of(p))
+                .map(String::from);
+            let Some(hint) = push::hint_for(m, &s.me, &s.roster, parent.as_deref()) else {
+                return Ok(());
+            };
+            (PushKeys::of(&s.push_key()), hint)
+        };
+        let sealed = push::seal_hint(&keys, self.hub.keys(), &hint);
+        self.hub.send_json(push::hint_frame(&keys, &hint, &sealed))
+    }
+
+    /// What this space's pushes are named and sealed with: for opening a pushed hint ([push::open_hint]).
+    pub fn push_keys(&self) -> PushKeys {
+        PushKeys::of(&self.state.lock().unwrap().push_key())
+    }
+
+    /// Registers this device for the space's pushes, and waits for the relay to take it. [Error::Refused] where the
+    /// relay sends no pushes or refuses. Register again whenever the token changes.
+    pub async fn register_push(&self, reg: &PushRegistration) -> Result<(), Error> {
+        let frame = push::reg_frame(&self.push_keys(), reg, self.hub.id())?;
+        push::ask(&self.hub, frame).await
+    }
+
+    /// Takes this device off the space's pushes. [push::unregister_all] takes it off every space's, for signing out.
+    pub async fn unregister_push(&self) -> Result<(), Error> {
+        push::ask(&self.hub, push::unreg_frame(Some(&self.push_keys().scope))).await
     }
 
     /// Edits one of this install's own messages. Where the automod would block the new words it is refused
@@ -2154,6 +2203,12 @@ impl SpaceChat {
             // an old one said again.
             "kick" if m["to"] == me && writer == sender => {
                 if roster.can(&writer, Perm::RemoveMembers) && roster.outranks(&writer, me) {
+                    // Put out: no more pushes of the space to this device.
+                    if self.hub.info().push {
+                        let _ = self
+                            .hub
+                            .send_json(push::unreg_frame(Some(&self.push_keys().scope)));
+                    }
                     let _ = self.events.send(ChatEvent::Removed {
                         banned: roster.banned.contains(me),
                     });
@@ -2861,6 +2916,27 @@ mod thread_tests {
     use super::*;
     use crate::crypto::Keys;
     use crate::roster::Role;
+
+    #[test]
+    fn a_reply_under_a_comment_wakes_the_comments_writer_not_the_posts() {
+        let m = |extra: Value| {
+            let mut j = json!({"id": "m", "x": "x", "at": 1});
+            j.as_object_mut()
+                .unwrap()
+                .extend(extra.as_object().unwrap().clone());
+            Message::from_json(&j, "w").unwrap()
+        };
+        assert_eq!(
+            crate::push::parent_of(&m(json!({"th": "p", "pa": "c1"}))),
+            Some("c1")
+        );
+        assert_eq!(crate::push::parent_of(&m(json!({"th": "p"}))), Some("p"));
+        assert_eq!(
+            crate::push::parent_of(&m(json!({"th": "p", "pa": "c1", "rp": {"id": "q"}}))),
+            Some("q")
+        );
+        assert_eq!(crate::push::parent_of(&m(json!({}))), None);
+    }
 
     /// A tree as the vectors write it.
     fn shape(n: &ThreadNode) -> Value {

@@ -49,6 +49,10 @@ class _FakeHub implements Hub {
   final _Relay _relay;
   final _events = StreamController<HubEvent>.broadcast(sync: true);
 
+  /// A relay that takes no push hints: nothing is said for them.
+  @override
+  final HubInfo info = const HubInfo(react: false, roomOne: false, v2: true, now: 0, since: 0, held: 0);
+
   void _hear(HubEvent e) => _events.add(e);
 
   @override
@@ -335,5 +339,13 @@ void main() {
     ]);
     expect([for (final x in late.reactions(p.id)) x.emoji], [party]);
     expect(late.reactions(c1.id), hasLength(20));
+  });
+
+  test("a reply under a comment wakes the comment's writer, not the post's", () {
+    Message m(Map<String, Object?> j) => Message.fromJson({'id': 'm', 'x': 'x', 'at': 1, ...j}, 'w')!;
+    expect(parentOf(m({'th': 'p', 'pa': 'c1'})), 'c1');
+    expect(parentOf(m({'th': 'p'})), 'p');
+    expect(parentOf(m({'th': 'p', 'pa': 'c1', 'rp': {'id': 'q'}})), 'q');
+    expect(parentOf(m({})), isNull);
   });
 }

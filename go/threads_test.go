@@ -467,3 +467,20 @@ func TestReactionsSignedOnceAPersonAnEmojiTakenBackAndHandedToANewcomer(t *testi
 		t.Errorf("late: %d on c1", n)
 	}
 }
+
+func TestAReplyUnderACommentWakesTheCommentsWriter(t *testing.T) {
+	cases := []struct {
+		m    Message
+		want string
+	}{
+		{Message{Thread: "p", Parent: "c1"}, "c1"},
+		{Message{Thread: "p", Parent: "p"}, "p"},
+		{Message{ReplyTo: "q", Thread: "p", Parent: "c1"}, "q"},
+		{Message{}, ""},
+	}
+	for _, c := range cases {
+		if got := ParentOf(c.m); got != c.want {
+			t.Errorf("ParentOf(%+v) = %q, want %q", c.m, got, c.want)
+		}
+	}
+}

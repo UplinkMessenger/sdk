@@ -22,6 +22,7 @@ pub mod chat;
 pub mod crypto;
 pub mod embed;
 pub mod hub;
+pub mod push;
 mod refused;
 pub mod roster;
 pub mod space;
@@ -38,6 +39,7 @@ pub use chat::{
 pub use crypto::Keys;
 pub use embed::{Embed, EmbedAction, EmbedField};
 pub use hub::{Hub, HubEvent};
+pub use push::{Hint, Platform, PushKeys, PushKind, PushRegistration};
 pub use roster::{Perm, Role, Roster};
 pub use space::{Space, SpaceKind};
 

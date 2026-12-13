@@ -12,7 +12,8 @@
  * answers (`hist`), so one copy comes back, not one from each. A signed message in an answer is read by its own
  * signature; an unsigned one only as the answerer's own.
  */
-import { type Keys, fromHex, idOf, open as openSealed, randomBytes, seal, toHex, utf8, verify } from './crypto.ts';
+import { open as openSealed, randomBytes, seal, toHex, utf8 } from './crypto.ts';
+import { openSigned, signPacket } from './signed.ts';
 import { type Embed, type EmbedInput, EMBEDS_MOST, checkEmbed, embedFallback, embedJson, embedOf, embedsOf } from './embed.ts';
 import { Emitter } from './emitter.ts';
 import type { Hub, HubEvent } from './hub.ts';
@@ -28,6 +29,7 @@ import {
   type AutomodRules, type AutomodVerdict, AUTOMOD_DEFAULT, automodCheck, automodCheckName, automodStandIn,
 } from './automod.ts';
 import { AutomodApproval, SpaceAutomod } from './automod_signed.ts';
+import { type PushRegistration, PushKeys, askRelay, hintFor, hintFrame, parentOf, regFrame, sealHint, unregFrame } from './push.ts';
 
 /** The most messages kept here and handed to someone catching up. */
 export const KEEP = 5000;
@@ -71,40 +73,8 @@ const ANSWERS_IN = 30_000;
 
 type Json = Record<string, unknown>;
 
-/**
- * What a signed packet signs: `ghost-hangout signed v1|<chat room>|<kind>|` and `fields`, the packet's fields as a
- * compact JSON object with the signer's public key in `k` (and no `t` or `sg`).
- */
-export function signedMessage(room: string, kind: string, fields: string): Uint8Array {
-  return utf8(`ghost-hangout signed v1|${room}|${kind}|${fields}`);
-}
-
-/**
- * A packet of `kind` (`msg`, `edit`, `del`, `kick`) signed by `keys` for the chat room `room`: the text said in the
- * room, `{"t":"<kind>","sg":"<signature>",` and then `fields` (with `k` added) without its first brace.
- */
-export function signPacket(keys: Keys, room: string, kind: string, fields: Record<string, unknown>): string {
-  const { t: _t, sg: _sg, ...rest } = fields;
-  const body = stringify({ ...rest, k: keys.publicHex });
-  return `{"t":"${kind}","sg":"${toHex(keys.sign(signedMessage(room, kind, body)))}",${body.slice(1)}`;
-}
-
-/**
- * Reads a signed packet's text (`clear`) of `kind` said in `room`: its fields and the name of whoever signed it, or
- * null where it is not exactly what {@link signPacket} writes or its signature doesn't check out.
- */
-export function openSigned(clear: string, kind: string, room: string): { fields: Record<string, unknown>; writer: string } | null {
-  const head = `{"t":"${kind}","sg":"`;
-  if (!clear.startsWith(head)) return null;
-  const sig = clear.slice(head.length, head.length + 128);
-  const after = head.length + 128;
-  if (!isHex(sig, 128) || !clear.startsWith('",', after)) return null;
-  const body = `{${clear.slice(after + 2)}`;
-  const fields = objectOf(body);
-  if (!fields || 't' in fields || 'sg' in fields || !isHex(fields.k, 66)) return null;
-  const key = fromHex(fields.k);
-  return verify(key, signedMessage(room, kind, body), fromHex(sig)) ? { fields, writer: idOf(key) } : null;
-}
+// Signed packets live in signed.ts, so push.ts can sign hints without importing the chat.
+export { signedMessage, signPacket, openSigned } from './signed.ts';
 
 /** The JSON object `text` is; null where it is not one. */
 function objectOf(text: string): Json | null {
@@ -664,6 +634,50 @@ export class SpaceChat {
     return this.hub.id;
   }
 
+  // --- pushes (push.ts, PROTOCOL.md "Push") -----------------------------------------------------------------------
+
+  /**
+   * The key this space's pushes are named and sealed with ({@link PushKeys.of}): the space's key. A space whose members'
+   * key turns when someone is put out (members-only spaces) names that one here, so the removed are left registered
+   * where nobody hints any more.
+   */
+  #pushKey(): Uint8Array {
+    return this.space.key;
+  }
+
+  /** What this space's pushes are named and sealed with: for opening a pushed hint ({@link openHint}). */
+  get pushKeys(): PushKeys {
+    return PushKeys.of(this.#pushKey());
+  }
+
+  /**
+   * Registers this device for the space's pushes, and waits for the relay to take it. Throws where the relay sends no
+   * pushes or refuses. Register again whenever the token changes.
+   */
+  async registerPush(reg: PushRegistration): Promise<void> {
+    await askRelay(this.hub, regFrame(this.pushKeys, reg, this.#me));
+  }
+
+  /** Takes this device off the space's pushes. {@link unregisterAllPush} takes it off every space's, for signing out. */
+  async unregisterPush(): Promise<void> {
+    await askRelay(this.hub, unregFrame(this.pushKeys.scope));
+  }
+
+  /** Hands the relay the hint for `m`, just sent, where the relay takes hints and `m` may wake anyone. Never throws. */
+  #hint(m: Message): void {
+    if (!this.hub.info?.push) return;
+    try {
+      const parent = parentOf(m);
+      const writer = parent === null ? null : (this.#byId.get(parent) ?? this.#held.get(parent)?.message)?.from ?? null;
+      const hint = hintFor(m, this.#me, this.#roster, writer);
+      if (!hint) return;
+      const keys = this.pushKeys;
+      this.hub.sendJson(hintFrame(keys, hint, sealHint(keys, this.hub.keys, hint)));
+    } catch {
+      // A hint that doesn't go never fails the send.
+    }
+  }
+
   #hubSaid(e: HubEvent): void {
     switch (e.type) {
       case 'roomPacket':
@@ -824,6 +838,8 @@ export class SpaceChat {
     if (verdict?.action === 'hold') m.automod = verdict;
     m.packet = this.#saySigned('msg', fields, true);
     m.raw = { ...fields, k: this.hub.keys.publicHex };
+    // Pushes: not of what the automod holds, which nobody sees yet.
+    if (!m.automod) this.#hint(m);
     this.#take(m);
     return m;
   }
@@ -1255,6 +1271,14 @@ export class SpaceChat {
         // Only from whoever signed it, as the hub says: nobody hands a kick on, so one that comes from anyone else is an
         // old one said again.
         if (m.to === me && writer === from && roster.can(writer, 'removeMembers') && roster.outranks(writer, me)) {
+          // Put out: no more pushes of the space to this device.
+          if (this.hub.info?.push) {
+            try {
+              this.hub.sendJson(unregFrame(this.pushKeys.scope));
+            } catch {
+              // closed
+            }
+          }
           this.#events.emit({ type: 'removed', banned: roster.banned.has(me) });
           this.close();
         }

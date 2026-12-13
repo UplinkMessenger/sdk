@@ -1,171 +1,111 @@
-# Ask 2: comments three levels deep, and reactions
+# Push notifications that say nothing (Ask 3)
 
-The brief pointed at `CLAUDE.md` for the asks. No `CLAUDE.md` is in the repository or on any branch, so this follows the
-brief the session was given. The plan comes first; what was built and tested is at the end.
+HelloTrade wants a phone to light up when a leader posts, and when someone replies to you, without the relay (or Apple,
+or Google) learning what was said or, as far as we can, who was replied to. This PR adds that to all four libraries,
+with shared vectors, and writes down what the relay must do. The relay itself is `UplinkMessenger/uplink-relay`, not
+this repository: its part is specified, not built.
 
-## On the wire
+> The brief pointed at `CLAUDE.md` for Ask 3's write-up; no such file is in the repository or its history, so this
+> follows the brief as given to this session.
 
-A message keeps `th`, the **post** its thread hangs from, as it does now. A reply to a comment adds **`pa`**, the
-comment or reply it answers. For an ordinary comment (depth 1) `pa` is left out, so those messages are the same bytes
-as before.
+## What a device does
 
-| depth | what           | `th`      | `pa`          |
-|-------|----------------|-----------|---------------|
-| 0     | post           | —         | —             |
-| 1     | comment        | post's id | —             |
-| 2     | reply          | post's id | comment's id  |
-| 3     | reply to reply | post's id | reply's id    |
+1. **Registers** for a space: `chat.registerPush({ platform: 'apns' | 'fcm', token, wants: ['leaderPost', 'replyToMe'] })`.
+   One JSON frame to the hub, over the signed-in connection, so the relay knows the install and device it belongs to.
+2. **Unregisters**: `chat.unregisterPush()` for one space; `unregisterAllPush(hub)` on sign-out (every space of this
+   device). The chat unregisters by itself when this install is put out of the space (`removed`).
+3. **Sends a hint** with each message, where the hub says it takes them (`hello.push`):
+   - `leaderPost` where the message is a post (no thread) and its writer is a **leader**: the owner, or someone who may
+     post and whose role outranks the one newcomers get. In a feed that is whoever posts; in an open chat, the
+     moderators and admins, so every member's every line doesn't buzz everyone's phone.
+   - `replyToMe` where it answers someone: the writer of its **parent** (the message it replies to, else the post whose
+     thread it is in). Ask 2's deeper threads only change what the parent is (`parentOf` in each library); the hint
+     goes to the parent's writer at any depth.
+   - Nothing while the automod holds the message: the others don't see it yet.
+4. **Opens a pushed hint** in the app: `openHint(pushKeys, h)` checks it was sealed for this space and signed by its
+   writer, and `hintShows(hint, { me, roster, wants })` says whether to show it (`'leaderPost'`, `'replyToMe'`, or
+   null), checking the writer against the roster the app holds. The hint carries the message's id (and thread and
+   parent), its writer and the writer's name: never its words.
 
-**Why `th` stays the post:** a reader from before this change (the app, and every library at `main`) ignores `pa`. It
-shows a reply as a plain comment on the right post, so the reply is flattened, not lost. If `th` named the parent
-instead, an old reader would throw every reply away ("a thread hangs from a post"), and it would wait among the 1,000
-early comments and keep real comments out.
+## What the relay sees
 
-`pa` is read the way `th` is. It must be 1 to 64 characters and not the message's own id; otherwise there is no `pa`.
-A `pa` without a `th` is ignored, and a `pa` equal to `th` means no `pa`.
+| | Relay sees | Relay doesn't see |
+|---|---|---|
+| Registration | the install and device (as signed in), the scope, the APNs/FCM token, the kinds wanted, a **reply bucket** (0–255) | the space's name, seed or key |
+| Hint | the scope, the sender (as signed in), the kinds, the buckets of whoever is replied to, a sealed blob padded to 256 bytes | the words, the message id, who exactly is replied to |
 
-## Reading (every library)
+**Scope.** Every push name comes from one key, `K` (the space's key today; see Ask 1): scope =
+`derive(K, 'push scope')[0..16]`, its token `derive(K, 'push token')`, the hint key `derive(K, 'push hint')`, and the reply
+key `derive(K, 'push reply')`. The relay holds the token's hash as it does a room's: only whoever holds the key can
+register or hint in a scope.
 
-- `THREAD_DEPTH_MOST = 3`, a named constant in each library (post = 0).
-- A message's parent is `pa` if it has one, else `th`. Its depth is the parent's depth plus one. The depth is set when
-  the message is taken and kept on the message (`depth`).
-- A message is **dropped** in these cases:
-  - Its parent is here at depth 3, so the message would be at depth 4.
-  - Its parent hangs from a different post than its `th` names.
-  - Its `pa` names a post (depth 0).
-- A message whose parent isn't here yet, or is held by the automod, **waits** (`#waiting`). It waits under the
-  parent's id, at every depth, with the same limit of 1,000. When any message at depth 0–2 is shown, its waiting
-  children are taken again, and each is checked again as if it had just arrived.
-- Permissions: depth 0 needs `chat`, depth 1–3 need `comment` (which `chat` covers), as now. So a comment-only member
-  can reply at every depth.
-- The automod looks at every depth, as now (`#consider`). A held reply's children wait. Approving the reply shows it
-  and lets its children in.
+**Who is replied to.** A reply hint carries buckets, not people: one byte of `HMAC(reply key, id)`. The relay wakes every
+device in those buckets that wants replies; each opens the hint and shows it only if it names them. In a space of
+thousands, a bucket is dozens of people. In a small one it is often one person, and the relay can tell who was replied
+to: said plainly in `PROTOCOL.md`. Pushes are data-only (FCM `data`, APNs background or a service extension's
+`mutable-content`), so a device that isn't named drops it unseen.
 
-## Writing
+## Members-only spaces (Ask 1)
 
-`send(text, { thread: id })` takes a post, a comment or a reply:
+The push names all come from `K`, which each chat gets from one place (`pushKey` in each library: the space's key now).
+Ask 1 points it at the key the members hold now. Removing someone then moves the scope: the removed device's
+registration sits in a scope nobody hints to any more, and can't open a new hint. Members re-register under the new
+scope when the key turns (Ask 1's event for it calls `registerPush` again). Until Ask 1 rotates a key, a removed member
+who doesn't unregister keeps getting hints they can open (ids and names, no words): the roster check in `hintShows`
+hides them in an honest app only.
 
-- `id` is a message here at depth 0–2: the new message is one deeper, with `th` its post and `pa = id` from depth 2.
-- `id` is at depth 3: throws `too deep: replies nest 3 levels at most` before anything is said.
-- `id` is not here: sent as a comment on it, as now.
+## Ask 2 (threads 3 deep)
 
-Permission errors and automod errors stay word for word as they are (`blocked by the automod: …`,
-`m.automod.action === 'hold'`).
+`replyToMe` goes to the parent's writer, found by `parentOf(message)`: `replyTo`, else `thread`. Ask 2 makes the parent of
+a deep comment the comment it hangs from; it changes `parentOf` (or the field it reads) and nothing else here.
 
-## Read APIs
+## Changes
 
-- `tree(postId)`: the post, then its comments and replies as nodes (`{ id, depth, message | null, children }`),
-  oldest first by (`at`, `id`). The order is the same in every library.
-- `children(id)`: the messages shown directly under a post, comment or reply, in the same order.
-- `childCount(id)`: how many children `id` has. `replyCount(id)` counts all of its descendants.
+- `js/src/push.ts`, `dart/lib/src/push.dart`, `go/push.go`, `core/src/push.rs`: push keys, buckets, sealing and opening a
+  hint, whether it shows, the frames. `SpaceChat`: `registerPush`, `unregisterPush`, the hint on send, unregistering when
+  removed. `Hub`: `info.push`.
+- `vectors/push.json`, written by `cargo run --example push_vectors`: keys, buckets, sealed hints byte for byte, what
+  opens and what doesn't, what shows to whom, the frames. Each library's test reads it; CI checks the Rust output.
+- `PROTOCOL.md`: "Push" (the device's side, and the relay's: storing registrations, matching, data-only pushes,
+  limits, logs).
+- Examples: `js/examples/react-native-push.ts` (React Native: Firebase Messaging and Notifee as stand-ins passed in),
+  `dart/example/push.dart` (Flutter's `firebase_messaging` shape).
+- `chat.send` and its errors are as they were: "blocked by the automod: …", and a held message's `automod.action` is
+  `hold`. A hint that fails to go never fails the send.
 
-## Deleting a parent
+## What the relay team builds (`uplink-relay`)
 
-A deleted message that has replies stays as a placeholder (`message: null` in `tree`), and its replies stay under it.
-A message with no replies goes away as now. Any library can do this alone; no packet changes. Placeholders with nothing
-under them are left out of `tree`. A reply that arrives late for a placeholder is taken. At most `KEEP` placeholders
-are kept.
+All of it is in `PROTOCOL.md`, "Push" → "The relay". In short:
 
-The `deleted` event is unchanged. A UI that wants to show the placeholder checks `childCount(id) > 0`.
+1. Say `"push": true` in the hello. The libraries send no push frame to a relay that doesn't.
+2. `{"push":"reg"}`: the first frame in a scope sets its token (kept as a hash); store
+   `(scope, id, device) → platform, token, kinds, bucket, env, app, ios, when`; answer `{"push":"ok","about":"reg","s":…}`
+   or `{"push":"err",…}`.
+3. `{"push":"unreg"}`, with `s` or without (every scope of the device): drop, answer ok.
+4. `{"push":"hint"}`: check the token; wake each device in the scope but the sender's own where `lp` is hinted and
+   wanted, or `rm` is hinted and wanted and the device's bucket is in `rb`. Once a hint a device. No answer.
+5. Push data only: FCM `data: {u: "1", s, h}`; APNs `{"aps":{"content-available":1},"u":{s,h}}` (push type `background`),
+   or a placeholder alert with `mutable-content` where the registration says `"ios":"nse"`.
+6. Drop tokens APNs/FCM say are gone, and registrations not renewed in 30 days.
+7. Limits (proposed, the relay team's to tune): 30 hints/min a sender a scope, 20 pushes/min a device, 10
+   registrations/min a connection, 500 scopes a device, 100,000 registrations a scope, 8 buckets and 4,096 bytes of `h`
+   a hint.
+8. Logs: scope, counts and outcomes only. No tokens (a short hash at most), no `h`, no buckets, no tie between a
+   hint's sender and who was woken.
 
-Another rule we considered, not built: the replies go with their parent. That loses other people's words when one
-writer deletes their own comment. The owner can still delete each reply.
+## Status
 
-## Reactions
+- Rust, JS, Go and Dart each pass `vectors/push.json` (hints sealed byte for byte, what opens, what shows, the
+  frames) and a chat test against a stand-in hub: registering, a leader's post, a comment answering it, an answer to
+  that comment (the parent's writer, not the post's), nothing for a member's post, a reply to oneself or a held
+  message, unregistering, unregistering by itself when kicked, and nothing at all to a relay without pushes.
+- Every suite passes as before: `cargo test --workspace`, `npm test` and `tsc` (and the RN example type-checks),
+  `go vet` and `go test`, `dart analyze` and `dart test`, and `web/`'s check, tests and build. The live tests against a
+  relay weren't run here: they need `uplink-relay`, which doesn't send pushes yet, so no push frame is sent there.
+- CI: the push vectors are checked against the Rust output, and the RN example is type-checked.
 
-A new signed packet, `react`. It is kept by the hub and signed like `msg`, `edit`, `del` and `kick`:
+## Not done here
 
-```
-{"t":"react","sg":"…","id":"<message id>","e":"<emoji>","on":true,"at":<ms>,"k":"<key>"}
-```
-
-- **One per person per emoji:** each (message, writer, emoji) holds the reaction with the greatest `at`. When two
-  have the same `at`, the one whose packet text sorts last wins, so every library picks the same one. `on: false`
-  removes a reaction and is kept, so an older "on" said again doesn't bring it back.
-- Only signed reactions are taken. The writer must be allowed to `comment` (which `chat` covers) and not be banned.
-  An `at` more than 5 minutes ahead of the reader's clock is dropped.
-- The emoji, `e`, is 1 to 16 characters (Unicode scalar values), already trimmed, with no control or format
-  characters. These format characters are allowed because emoji use them: U+200D (zero-width joiner), U+FE0F, and the
-  tag characters U+E0020–U+E007F used in flags. Anything else isn't a reaction.
-- A person has at most 20 emoji on one message. More are refused at the writer and dropped by readers. At most 50,000
-  reactions are kept, and the oldest heard goes first.
-- A reaction can arrive before its message, for example the hub's kept packets before a history. It is kept and
-  counted once the message is here.
-- History: after `hist` and `amoks`, the answerer sends **`reacts`**: the latest packet of each reaction on the messages
-  handed on, 100 a packet. Each is read by its own signature, as `amoks` are. An older build passes over the kind.
-- API: `react(id, emoji)`, `unreact(id, emoji)`, `reactions(id) → [{ emoji, count, by, mine }]`, ordered by count
-  (most first), then by when the emoji was first used. Event: `{ type: 'reaction', id, from, emoji, on }`.
-
-## Every library and the vectors
-
-JS first, then Dart, Go and Rust follow the JS step by step, as the automod did. `vectors/threads.json` is new: a
-space, a signed roster with a comment-only role, and signed packets fed in a set order. They include:
-
-- a child before its parent
-- a depth-4 reply
-- a reply whose `pa` names a post
-- a reply whose `th` doesn't match its parent's
-- replies from a comment-only member at every depth
-- a post from a comment-only member, which is refused
-- reactions: added, said twice, removed, an old add said again, too many, and badly formed
-
-It also gives the tree each library must build (ids, depths, order), the ids dropped, the counts, and the reaction
-tallies. Each library feeds the packets to a chat through a hub of its own: a fake in JS and Dart, and the chat state
-directly in Go and Rust.
-
-Tests the brief asks for:
-
-1. A three-level tree with the same order in JS and Dart. Both libraries, and Go and Rust too, compare against the same
-   `vectors/threads.json`.
-2. Depth 4: refused at `send` and dropped by readers, in the vectors and in each library's unit test.
-3. A comment-only member replies at every depth, in the vectors and in the JS unit test through `send`.
-4. An automod hold and approval on a depth-3 reply, in the JS and Dart unit tests: held, its child waits, approved,
-   shown, then the child is shown.
-
-## What this doesn't do
-
-- Old readers (the app, libraries at `main`) show replies flattened under the post and ignore `react`. The app needs
-  to read `pa` and `react` before it shows nested comments or reactions.
-- As now, nobody remembers a deletion. A newcomer who never saw a deleted parent keeps its replies waiting, among the
-  1,000 waiting, until the chat closes.
-- Only `msg` and `edit` packets go in `hist`. Reactions go in `reacts`, so a relay that keeps only the newest packets
-  may drop old reactions before a newcomer asks.
-
-## What was built
-
-Commits on `claude/nested-comments-ab656d`. Base is `main` at `73c2641`.
-
-- **JS:** `js/src/chat.ts` and the new `js/test/threads.test.ts`, which runs on a relay held in memory.
-- **Dart:** `dart/lib/src/chat.dart` and the new `dart/test/threads_test.dart`, which uses a fake `Hub`.
-- **Go:** `go/chat.go` and the new `go/threads_test.go`, which drives the real `Send`, `Approve` and `React` through
-  in-package hubs.
-- **Rust:** `core/src/chat.rs` (with the new `mod thread_tests`), `core/src/lib.rs`, and the `reaction` event in
-  `cli/src/main.rs`.
-- **Vectors:** `vectors/threads.json` and the `vectors/threads.ts` that writes it.
-- **Docs:** the `PROTOCOL.md` sections Threads and Reactions, the root README, and `vectors/README.md`.
-
-### Test results
-
-Run on 2026-12-13, against a local relay (`UPLINK_TEST_HUB`):
-
-| Library | Command                                 | Result                 |
-|---------|-----------------------------------------|------------------------|
-| JS      | `npm test`, `tsc --noEmit`              | 79 pass, 1 skipped     |
-| web     | `npm run check`, `npm test`             | 14 pass, unchanged     |
-| Dart    | `dart analyze`, `dart test`             | 85 pass, 1 skipped     |
-| Go      | `gofmt`, `go vet`, `go test`            | ok                     |
-| Rust    | `cargo fmt --check`, `cargo test --workspace` | all pass         |
-
-`vectors/core.json` is unchanged.
-
-### Review notes
-
-- **Rust refactor:** packet reading moved from `SpaceChat::read` into `State`, unchanged, so the vectors can drive it
-  without a hub. This makes the diff in `core/src/chat.rs` large. The members-only and push-hint branches also change
-  that file, so expect merge conflicts there.
-- **Errors in each language's style:**
-  - Dart throws `ArgumentError` or `StateError`.
-  - Go wraps "no such message" and "not allowed" as `uplink: …`.
-  - Rust uses `Error::NotAllowed` and `Error::Other`.
-  - The wording otherwise matches JS.
-- **`js/src`:** uses no Node module (`Array.from`, `codePointAt`, `Map` only), so it runs under Hermes.
+- The relay (above).
+- Ask 1's key rotation and Ask 2's deeper parents: hooks only.
+- A live test of pushes: the relay in CI doesn't send them. The libraries' tests check frames against a stand-in hub.

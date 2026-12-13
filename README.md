@@ -180,6 +180,27 @@ dashboard and `<uplink-chat>` show it: what is held waits in the dashboard's rev
 message wasn't sent, or that theirs is held. Uplink's app reads the same lexicon, and its circles set the rules for
 all their spaces at once.
 
+## Push notifications
+
+A phone can be woken when a leader posts or when someone answers it, without the relay, Apple or Google reading a word.
+Each message that may wake someone goes with a **hint**: its kind in the clear, and, sealed with a key made from the
+space's, its id and who wrote it. A reply names whom it answers only by a bucket of 256, so the relay wakes every phone
+in it that wants replies and only the one answered shows it. The words are never in a push: the app opens the chat at
+the message. The relay's side is in `PROTOCOL.md` ("Push"); the hosted relay is yet to send them.
+
+```ts
+await chat.registerPush({ platform: 'fcm', token, wants: ['leaderPost', 'replyToMe'] });   // again when it changes
+// In the app's push handler, with the space's push keys and roster kept where it can read them:
+const hint = openHint(chat.pushKeys, data.h);
+const why = hint && hintShows(hint, { me: hub.id, roster: chat.roster, wants: ['leaderPost', 'replyToMe'] });
+if (why) notify(hint.id, why === 'replyToMe' ? `${hint.name} replied to you` : `${hint.name} posted`);
+await unregisterAllPush(hub);  // signing out; a chat unregisters by itself when its install is put out
+```
+
+Rust: `uplink_core::push`, `chat.register_push`; Go: `RegisterPush`, `OpenHintBase64`, `HintShows`; Dart:
+`registerPush`, `openHintBase64`, `hintShows`. Examples: `js/examples/react-native-push.ts` (React Native, with
+Firebase Messaging and Notifee) and `dart/example/push.dart` (Flutter). Held to `vectors/push.json`.
+
 ## From the command line
 
 `uplink` (in `cli/`, `cargo install --path cli`) makes a space and runs it without writing any code:
@@ -241,6 +262,8 @@ write, gives roles, bans, writes as the team and deletes messages. See [`web/REA
   ([the guide](https://satellite.im/docs/sdk/global-chat/), and `uplink new` / `uplink keep` from the command line)
 - [x] **Automod** in every library alike: hate, slurs and threats blocked or held without a language model, a review
   list for moderators, unfit names hidden (`automod/`)
+- [x] **Push notifications** that carry no words: a leader's post and a reply to you, a reply named only by a bucket
+  (`PROTOCOL.md`, "Push"); the relay's side to come
 - [ ] **A local model's second look** at what is held, from the SDK (the app has one: Qwen, Ollama or llama-server)
 - [ ] **Embed a circle's spaces** through one platform-agnostic API
 - [ ] **UI kits** for Flutter, React Native, iOS and Android that match the app's look and behaviour

@@ -1394,6 +1394,10 @@ func (c *SpaceChat) SendWith(text string, o SendOptions) (Message, error) {
 		return Message{}, err
 	}
 	m.Raw, m.Packet = fields, packet
+	// Pushes: not of what the automod holds, which nobody sees yet.
+	if verdict == nil {
+		c.hint(*m)
+	}
 	c.mu.Lock()
 	c.take(m)
 	out := m.copy()
@@ -1979,6 +1983,10 @@ func (c *SpaceChat) heard(from string, payload []byte) {
 	}
 	c.emit(out.events)
 	if out.kicked {
+		// Put out: no more pushes of the space to this device.
+		if c.hub != nil && c.hub.Info().Push {
+			_ = c.hub.SendJSON(UnregFrame(c.PushKeys().Scope))
+		}
 		_ = c.Close()
 	}
 }

@@ -233,3 +233,105 @@ has no `@`: a browser skips more slashes, so `https:///bank.example@evil.example
 isn't ASCII is best given in its `xn--` form, since the libraries differ in turning one into the other and the hub knows
 its names by their letters. The hub's number is at least 16 bytes.
 - `ws://` is taken only for a host on this machine (`localhost`, `*.localhost`, `127.0.0.0/8`, `::1`), unless asked.
+
+## Push
+
+A phone that isn't in the chat can be woken when a leader posts or when somebody answers it, without the relay, Apple or
+Google learning what was said. Each library does the device's side (`push` in each, held to `vectors/push.json`); the
+relay's side is below, for the relay to build. Nothing here changes what a chat believes: a push is only a reason to
+open the chat.
+
+### Keys
+
+Everything comes from one key `K`, the space's key (members-only spaces name their members' key instead, so that the
+names move when it turns):
+
+- the **scope** `derive(K, "push scope")`, its first 16 bytes as hex: what the relay files registrations and hints under;
+- its **token** `derive(K, "push token")` as hex: whoever registers or hints in a scope shows it, as with a room's;
+- the **hint key** `derive(K, "push hint")`: what a hint is sealed with;
+- the **reply key** `derive(K, "push reply")`. An install's **bucket** is the first byte of HMAC-SHA256 of its id
+  (32 hex, as UTF-8) under the reply key: 0 to 255.
+
+### The hint
+
+Sent beside each message that may wake someone, never instead of it:
+
+- **`lp`, a leader's post**: a message not in a thread whose writer leads. A leader is the owner, or someone not banned
+  who may chat and whose role's rank is above that of the role newcomers get (the role of an id the roster names
+  nowhere). In a feed, whoever posts; in an open chat, the moderators and admins.
+- **`rm`, a reply**: a message answering someone, its **parent**: the message it replies to (`rp`), else the post
+  whose thread it is in (`th`). The parent's writer is named, where the parent is held and isn't the sender's own.
+  Deeper threads change only which message is the parent.
+- Nothing for a message the automod holds, nor where neither applies.
+
+What is sealed is a signed packet (above) of kind `push`, signed for the **scope** in place of a chat room, its fields
+in this order: `id` (the message's, 1 to 64 characters), `at` (when it was written), `n` (the name it was written under,
+trimmed and cut at 64), `w` (the kinds, `lp` and `rm`, each once, in the order said), `to` (the ids it answers, sorted,
+each once, 8 at most), then `rp` and `th` where the message has them. The text is padded with spaces (U+0020) to a
+multiple of 256 bytes and sealed with the hint key; a reader takes the spaces off the end before reading the packet.
+
+A hint is read only where it opens, is UTF-8, is a signed packet of kind `push` for this scope, its `id` is 1 to 64
+characters, `at` a time, `n` a string, `w` a list with a kind it knows (the rest are passed over), and `to` a list of 8
+ids at most. An `rp` or `th` that isn't 1 to 64 characters is no reply or thread. Its writer is who signed it.
+
+A device shows a hint as a reply where it wants replies, the hint says `rm` and names it; otherwise as a leader's post
+where it wants those, the hint says `lp`, the message is in no thread and its writer leads by the roster the device holds.
+Never its own, a banned writer's, or one dated more than 5 minutes ahead of its clock. The words aren't in the hint: to
+show them, the app opens the chat and reads the message by its id.
+
+### Frames
+
+JSON text frames on the signed-in connection. A relay that takes them says `"push": true` in its hello; a library sends
+none to one that doesn't.
+
+| Frame | Fields |
+|---|---|
+| Register | `{"push":"reg","s":<scope>,"st":<token>,"p":"apns"\|"fcm","tok":<device token>,"w":["lp","rm"],"rb":<bucket>,"env":…,"app":…,"ios":…}` |
+| Unregister | `{"push":"unreg","s":<scope>}`; without `s`, every scope of this device |
+| Hint | `{"push":"hint","s":<scope>,"st":<token>,"w":["lp"\|"rm",…],"rb":[<bucket>,…],"h":<base64 of the sealed hint>}` |
+| Answers | `{"push":"ok","about":"reg"\|"unreg","s":<scope>}`, or `{"push":"err","about":…,"s":…,"err":<why>}` (no `s` where the frame had none) |
+
+`w` in a registration is what the device wants, `lp` before `rm`; `rb` is there where it wants `rm`. A device token is
+1 to 4,096 printable ASCII characters. `env` (`sandbox`, `production`), `app` (the bundle id, APNs's topic) and `ios`
+(`bg` or `nse`) are for APNs, each where the app gives it. A hint's `rb` holds the buckets of whoever `to` names (sorted,
+each once) and is there only with `rm`. A device registers again whenever its token changes, and unregisters when it
+signs out (every scope) and when it is put out of a space; a library does the last itself.
+
+### The relay
+
+1. **Registrations.** Kept by `(scope, id, device)`, the id and device being the connection's own, the newest taking
+   the place of any before: platform, token, kinds, bucket, `env`, `app`, `ios`, and when it was last made. The first
+   frame in a scope sets its token, kept as a hash; one with another token is refused (`err`). A device may hold
+   registrations in 500 scopes; a scope, 100,000 registrations.
+2. **Unregistering** drops what it names and answers `ok`, whether or not there was any.
+3. **A hint**, its token checked, wakes each device registered in the scope, but none of the sender's own id: where the
+   hint says `lp` and the device wants `lp`, or says `rm`, the device wants `rm` and its bucket is in `rb`. Once a hint
+   a device, whatever it matches. Nothing is answered to a hint; a hint with more than 8 buckets, or `h` over 4,096
+   bytes, is dropped.
+4. **Pushes carry only the hint**: FCM a data message, `{"data": {"u": "1", "s": <scope>, "h": <h>}}`, high priority
+   for `rm` and normal for `lp`; APNs `{"aps": {"content-available": 1}, "u": {"s": <scope>, "h": <h>}}` with push type
+   `background` and priority 5, or, where the registration says `"ios": "nse"`, `{"aps": {"alert": {"title": "Uplink",
+   "body": "New activity"}, "mutable-content": 1}, "u": {…}}` with push type `alert` and priority 10, for the app's
+   notification service extension to open and write over (or, with Apple's filtering entitlement, drop). No title, name,
+   space or words of the relay's own beyond that placeholder.
+5. **What goes stale.** A token APNs or FCM says is gone (410, `Unregistered`, `BadDeviceToken`) is dropped at once;
+   a registration not made again in 30 days is dropped; a device that hasn't been woken in that time loses nothing.
+6. **Limits.** 30 hints a minute from one id in one scope, 20 pushes a minute to one device, 10 registrations a minute
+   from one connection; past them, dropped (a registration answered `err`).
+7. **Logs** hold the scope, counts and outcomes, and nothing that can be opened or followed: no device token (its
+   SHA-256's first 8 bytes at most), no `h`, no buckets, and no tie between a hint's sender and who was woken.
+
+### What it gives away
+
+- The relay sees who registered in a scope (by id and device, as everything else it carries), when each hint is sent and
+  by whom, and its kinds. It can't open a hint, and doesn't hold `K`.
+- Of a reply, it sees the buckets: every device that wants replies in a bucket is woken, and only the one named shows it.
+  With *n* people registered for replies, about *n*/256 share a bucket. In a space of a few thousand that hides who was
+  answered among a dozen or more; **in a small space a bucket is often one person, and the relay can tell who was
+  answered.** A bucket is a keyed hash under the space's key, so it says nothing of the same person in another space.
+- APNs and FCM see that a device was woken, when, and a sealed blob of a fixed size.
+- A member put out of a space keeps `K` until the key turns (members-only spaces). Until then, unless they unregistered,
+  they keep being woken and can open the hints: ids, names and times, never words. Where members-only spaces turn the
+  key, the scope moves with it and the removed device's registration is left where nobody hints.
+- A member can send hints that claim anything. A device believes a leader's post only of a leader by its own roster, a
+  reply only where it is named, and opens the chat to see the message; the relay's limits bound the noise.
