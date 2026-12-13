@@ -416,6 +416,27 @@ func (h *Hub) SendJSON(v any) error { return h.send(websocket.MessageText, JSON(
 // Join joins room (32 hex digits) with token (64 hex digits): the first to join sets the token. readOnly is a read-only
 // room's ([ReadOnlyRoom.JoinJSON]), or nil. Answers the names of the others in it.
 func (h *Hub) Join(ctx context.Context, room, token string, readOnly Obj) ([]string, error) {
+	var fields Obj
+	if readOnly != nil {
+		fields = Obj{{"ro", readOnly}}
+	}
+	a, err := h.JoinWith(ctx, room, token, fields)
+	if err != nil {
+		return nil, err
+	}
+	var members []string
+	if m, ok := a.Get("members").([]any); ok {
+		for _, x := range m {
+			if s, ok := x.(string); ok {
+				members = append(members, s)
+			}
+		}
+	}
+	return members, nil
+}
+
+// JoinWith joins room with token and fields beside them in the join (ro, mo), and answers the hub's whole answer.
+func (h *Hub) JoinWith(ctx context.Context, room, token string, fields Obj) (Obj, error) {
 	if _, ok := ctx.Deadline(); !ok {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, 15*time.Second)
@@ -425,10 +446,7 @@ func (h *Hub) Join(ctx context.Context, room, token string, readOnly Obj) ([]str
 	h.mu.Lock()
 	h.joins[room] = ch
 	h.mu.Unlock()
-	j := Obj{{"join", room}, {"token", token}}
-	if readOnly != nil {
-		j = append(j, Field{"ro", readOnly})
-	}
+	j := append(Obj{{"join", room}, {"token", token}}, fields...)
 	if err := h.SendJSON(j); err != nil {
 		return nil, err
 	}
@@ -450,15 +468,7 @@ func (h *Hub) Join(ctx context.Context, room, token string, readOnly Obj) ([]str
 		}
 		return nil, refused(why)
 	}
-	var members []string
-	if m, ok := a.Get("members").([]any); ok {
-		for _, x := range m {
-			if s, ok := x.(string); ok {
-				members = append(members, s)
-			}
-		}
-	}
-	return members, nil
+	return a, nil
 }
 
 // Leave leaves room.
