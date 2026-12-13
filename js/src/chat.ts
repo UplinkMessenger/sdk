@@ -952,7 +952,9 @@ export class SpaceChat {
       from: this.#me,
       name: cut(this.#name, NAME_MOST),
       text: first(t, WORDS_MOST),
-      at: Date.now(),
+      // A comment is never stamped before a switch it has seen: readers judge it by the switches no later than its time,
+      // and a switch may be stamped ahead of this clock (a post's time + 1, or a faster clock).
+      at: Math.max(Date.now(), ...(thread === null ? [] : this.#switches.of(thread).map((s) => s.at))),
       edited: null,
       replyTo: options.replyTo ?? null,
       thread,
@@ -1280,6 +1282,8 @@ export class SpaceChat {
     // Later than every switch on it, so this one is the newest.
     let at = Math.max(Date.now(), post.noComments ? post.at + 1 : 0);
     for (const s of this.#switches.of(id)) at = Math.max(at, s.at + 1);
+    // And later than every comment shown under it: one as late would be judged by this switch, and turned away.
+    for (const m of this.#messages) if (m.thread === id) at = Math.max(at, m.at + 1);
     const packet = this.#saySigned('cmts', { id, on: open, at }, true);
     this.#takeSwitch({ id, by: this.#me, on: open, at, packet });
   }

@@ -170,7 +170,10 @@ async fn a_leaders_post_and_a_reply_hand_the_relay_hints_that_say_nothing_but_wh
     })
     .await;
     let lp = &hub.sent(&owner.id(), "hint")[0];
-    assert!(!lp.to_string().contains("97k"));
+    // The sealed hint (h) is random base64, which may hold any three letters: only the rest is looked at for words.
+    let mut bare = lp.clone();
+    bare.as_object_mut().unwrap().remove("h");
+    assert!(!bare.to_string().contains("97k"));
     assert_eq!((&lp["w"], lp.get("rb")), (&json!(["lp"]), None));
     let opened = push::open_hint_b64(&p, lp["h"].as_str().unwrap()).unwrap();
     assert_eq!(

@@ -1149,7 +1149,9 @@ class SpaceChat {
       from: _me,
       name: cutText(_name, nameMost),
       text: t,
-      at: _now(),
+      // A comment is never stamped before a switch it has seen: readers judge it by the switches no later than its
+      // time, and a switch may be stamped ahead of this clock (a post's time + 1, or a faster clock).
+      at: [if (post != null) ..._switches.of(post).map((s) => s.at)].fold(_now(), (a, b) => a > b ? a : b),
       replyTo: replyTo,
       thread: post,
       parent: thread,
@@ -1490,6 +1492,10 @@ class SpaceChat {
     if (post.noComments && post.at + 1 > at) at = post.at + 1;
     for (final s in _switches.of(id)) {
       if (s.at + 1 > at) at = s.at + 1;
+    }
+    // And later than every comment shown under it: one as late would be judged by this switch, and turned away.
+    for (final m in _messages) {
+      if (m.thread == id && m.at + 1 > at) at = m.at + 1;
     }
     final packet = _saySigned('cmts', {'id': id, 'on': open, 'at': at}, keep: true);
     _takeSwitch(CommentSwitch(id, _me, open, at, packet));

@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -357,7 +358,9 @@ func TestALeadersPostAndAReplyHandTheRelayHintsThatSayNothingButWhomToWake(t *te
 	}
 	eventually(t, "the post's hint", func() bool { return len(hub.sent(owner.ID(), "hint")) == 1 })
 	lp := hub.sent(owner.ID(), "hint")[0]
-	if strings.Contains(string(JSON(lp)), "97k") || lp.Has("rb") {
+	// The sealed hint (h) is random base64, which may hold any three letters: only the rest is looked at for words.
+	bare := slices.DeleteFunc(slices.Clone(lp), func(f Field) bool { return f.Key == "h" })
+	if strings.Contains(string(JSON(bare)), "97k") || lp.Has("rb") {
 		t.Errorf("the post's frame: %s", JSON(lp))
 	}
 	h := openedFrom(t, p, lp)
