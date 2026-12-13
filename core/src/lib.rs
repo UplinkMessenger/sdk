@@ -23,6 +23,7 @@ pub mod crypto;
 pub mod embed;
 pub mod hub;
 pub mod members;
+pub mod pins;
 pub mod push;
 mod refused;
 pub mod roster;
@@ -34,13 +35,14 @@ pub use automod::{
     AutomodRules, NameVerdict, SpaceAutomod, Verdict,
 };
 pub use chat::{
-    is_emoji, ChatEvent, HeldMessage, Invite, Message, ReactionCount, SpaceChat, ThreadNode,
-    EMOJI_MOST, REACTIONS_PER_PERSON, THREAD_DEPTH_MOST,
+    is_emoji, ChatEvent, HeldMessage, Invite, Message, ReactionCount, SendOptions, SpaceChat,
+    ThreadNode, EMOJI_MOST, REACTIONS_PER_PERSON, THREAD_DEPTH_MOST,
 };
 pub use crypto::Keys;
 pub use embed::{Embed, EmbedAction, EmbedField};
 pub use hub::{Hub, HubEvent};
 pub use members::{HistoryPolicy, Member, MemberList, MembersChange, MembersState, MembersUpdate};
+pub use pins::{CommentSwitch, PinList, PINS_MOST};
 pub use push::{Hint, Platform, PushKeys, PushKind, PushRegistration};
 pub use roster::{Perm, Role, Roster};
 pub use space::{Space, SpaceKind};

@@ -1,0 +1,234 @@
+{
+  "about": "Pinned messages and comments turned off (PROTOCOL.md). A reader whose name is none of these, in `link`, hears `packets` in order, each sent by `from` (sealed with the space's key). After the packet at index `after` of each of `checks`, it holds: `pins`, the pinned ids in order; `shown`, messages it shows; `hidden`, messages it doesn't show; `open`, whether comments on each post are on. `noComments` is each message's `nc` as read.",
+  "link": "https://satellite.im/join/#9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a.UGlucw.03c00aac349effd31a0ff2d6ecd4426b5907919dccf65b2ee383b37ba254143559.text",
+  "keys": {
+    "owner": "06487cd0aacbf7f6b064664476fb8feb",
+    "mod": "498e3b4a33766e037c40441310972baf",
+    "member": "76099246c2b6060711914b51c43721df",
+    "other": "a89777f3a2ac708b0ec517a7ae4fb3a2"
+  },
+  "packets": [
+    {
+      "about": "a post by a member",
+      "from": "76099246c2b6060711914b51c43721df",
+      "text": "{\"t\":\"msg\",\"sg\":\"d68765697bbb3b6a9cf1621942a17d5afb40d1364b5b3dfe509fe56791a15efe8857ffb4f3202f89843f006aa94d8ce17a3d181cc44a22acbbc333ed1c2a1e32\",\"id\":\"p\",\"x\":\"The post\",\"at\":1765000001000,\"n\":\"Someone\",\"k\":\"03f6b9611005b21f0e5ca6e0d7f6565c5a781475558e5a57095dda10dda0eb7bf2\"}"
+    },
+    {
+      "about": "a post sent with comments off (`nc`)",
+      "from": "76099246c2b6060711914b51c43721df",
+      "text": "{\"t\":\"msg\",\"sg\":\"78af0b9f328a0ae267e88e04a3aa0ca2cbfaad2f9cf1f92c66e68ecd12bf731e71a8f283932da43ef3ac0b5a775bac59da1ff34e33e123506348e024d2798e65\",\"id\":\"q\",\"x\":\"No comments\",\"at\":1765000001500,\"n\":\"Someone\",\"nc\":true,\"k\":\"03f6b9611005b21f0e5ca6e0d7f6565c5a781475558e5a57095dda10dda0eb7bf2\"}"
+    },
+    {
+      "about": "pins from one the roster held doesn't let pin yet: kept, not counted",
+      "from": "498e3b4a33766e037c40441310972baf",
+      "text": "{\"t\":\"pins\",\"sg\":\"b817f90d59d40ce6f6af69de520a915e5431b70846bc53907cdb7de5541a10742e89e88cdf83eb3e43d245806fcf833c555ae5cd9809e681a027976adeaa1a44\",\"ids\":[\"q\",\"p\"],\"at\":1765000002000,\"k\":\"037893728d3f564923a95a948d5004f86d8cf8ab8362bd14bf0fb47b5eb06515df\"}"
+    },
+    {
+      "about": "pins from a member: never counted",
+      "from": "76099246c2b6060711914b51c43721df",
+      "text": "{\"t\":\"pins\",\"sg\":\"b38b9eeb478e1312bdf02e3ea90f8d01071206cdb4a1a38a52c552d9672b1dc3cc400087f837422423e0cd7708921aecefa302a065a524914f74abf8ece51462\",\"ids\":[\"p\"],\"at\":1765000002100,\"k\":\"03f6b9611005b21f0e5ca6e0d7f6565c5a781475558e5a57095dda10dda0eb7bf2\"}"
+    },
+    {
+      "about": "the roster naming `mod` a moderator",
+      "from": "06487cd0aacbf7f6b064664476fb8feb",
+      "text": "{\"t\":\"roster\",\"r\":{\"o\":\"03c00aac349effd31a0ff2d6ecd4426b5907919dccf65b2ee383b37ba254143559\",\"v\":1,\"roles\":[{\"id\":\"admin\",\"n\":\"Admin\",\"p\":[\"speak\",\"video\",\"chat\",\"invite\",\"muteOthers\",\"removeMembers\",\"ban\",\"manageMessages\"],\"r\":30},{\"id\":\"moderator\",\"n\":\"Moderator\",\"p\":[\"speak\",\"video\",\"chat\",\"invite\",\"muteOthers\",\"removeMembers\",\"manageMessages\"],\"r\":20},{\"id\":\"member\",\"n\":\"Member\",\"p\":[\"speak\",\"video\",\"chat\",\"invite\"],\"r\":10}],\"a\":{\"498e3b4a33766e037c40441310972baf\":\"moderator\"},\"g\":{},\"b\":[],\"m\":[],\"n\":\"member\",\"rm\":\"6893f9245cbd4d4714304d79968fe48f\",\"sv\":2,\"e\":1,\"es\":\"4164179477b671fad86fa3a194da088917e1ab515687245347b88f7189c96ad94299b6c662d9616e0e14813c7ec81ddf055be5ab9fcb22bb52020c230755073c\",\"by\":\"06487cd0aacbf7f6b064664476fb8feb\",\"k\":\"03c00aac349effd31a0ff2d6ecd4426b5907919dccf65b2ee383b37ba254143559\",\"s\":\"6fba611afd5071f7f735e6cd353d0a33f9483bca176711e6380e4cdc1eead35809861529b1ea2930d1d5b1b2357013ea793dc3d6dc762ae2e3b942ea574b63e2\"}}"
+    },
+    {
+      "about": "the owner's pins, older than the moderator's",
+      "from": "06487cd0aacbf7f6b064664476fb8feb",
+      "text": "{\"t\":\"pins\",\"sg\":\"3254a1523390aa001064a7d2e4391031d67ea9ea82cc374926065dc7bee6d58e62352a13cd5e43c75856ba614e64fb8d878ee07d25fbeff91a17011157ec8131\",\"ids\":[\"p\"],\"at\":1765000001900,\"k\":\"03c00aac349effd31a0ff2d6ecd4426b5907919dccf65b2ee383b37ba254143559\"}"
+    },
+    {
+      "about": "a comment under the post sent with comments off: set aside",
+      "from": "76099246c2b6060711914b51c43721df",
+      "text": "{\"t\":\"msg\",\"sg\":\"46f0c363a739805f1f0e939b3a2287f685e6a3f25f1691e48f4dbf532c50af29895a05d006a8beed624ead8ab010879daea416139e2b38d86b56ac5cdb53169a\",\"id\":\"c1\",\"x\":\"first\",\"at\":1765000003000,\"n\":\"Someone\",\"th\":\"q\",\"k\":\"03f6b9611005b21f0e5ca6e0d7f6565c5a781475558e5a57095dda10dda0eb7bf2\"}"
+    },
+    {
+      "about": "a switch from one who is neither its writer nor above them: not counted",
+      "from": "a89777f3a2ac708b0ec517a7ae4fb3a2",
+      "text": "{\"t\":\"cmts\",\"sg\":\"26c7a8d92c3db10f0c30686f394169b47c9be149c289b497b73ce478d25e549d15270e5b406d475319a8368524c1b6c663d0a73264808fac787bae538183bb79\",\"id\":\"q\",\"on\":true,\"at\":1765000003500,\"k\":\"033bb91001a52587b5a1dbb94006df9af61fa8d4e89da16fe406e45f1371eb27df\"}"
+    },
+    {
+      "about": "the moderator turns q's comments on",
+      "from": "498e3b4a33766e037c40441310972baf",
+      "text": "{\"t\":\"cmts\",\"sg\":\"1bd1f69536bbd227c2e2d11e9d3d0cf773aff5bf0b58e3e66f92549f6236a492b05a1c4cc092b94dad2c87225dabfd5734ca5a27edd4e69c7e9b302435d29534\",\"id\":\"q\",\"on\":true,\"at\":1765000004000,\"k\":\"037893728d3f564923a95a948d5004f86d8cf8ab8362bd14bf0fb47b5eb06515df\"}"
+    },
+    {
+      "about": "a comment after that: shown",
+      "from": "a89777f3a2ac708b0ec517a7ae4fb3a2",
+      "text": "{\"t\":\"msg\",\"sg\":\"78d69f513fcd385633ae57477e14c2d43d5a90ea18858ed9918dd8a5bfae20fcf87ee96e3481295e017201bc0b2fc010c75bdb114ed945b48c8acb08bd88ac13\",\"id\":\"c2\",\"x\":\"second\",\"at\":1765000004500,\"n\":\"Someone\",\"th\":\"q\",\"k\":\"033bb91001a52587b5a1dbb94006df9af61fa8d4e89da16fe406e45f1371eb27df\"}"
+    },
+    {
+      "about": "a comment on p",
+      "from": "76099246c2b6060711914b51c43721df",
+      "text": "{\"t\":\"msg\",\"sg\":\"ba1d75c6dfd0f7116d8b607f15552e9fcf6b7d3d286b491b9cf0be16e168b48ef4c86570863bdd9a6414b11b17f392ac89afe2f0f155a4d9bcebc471d830f467\",\"id\":\"c3\",\"x\":\"on p\",\"at\":1765000005000,\"n\":\"Someone\",\"th\":\"p\",\"k\":\"03f6b9611005b21f0e5ca6e0d7f6565c5a781475558e5a57095dda10dda0eb7bf2\"}"
+    },
+    {
+      "about": "a reply under it, written after the switch that follows",
+      "from": "a89777f3a2ac708b0ec517a7ae4fb3a2",
+      "text": "{\"t\":\"msg\",\"sg\":\"c017ebb7771a9d4c06d31c61deff24ff9f44fed0e24226a07f964c166a7c2cf87688d3cbf771402c9f8a6e8ce799b43b3f65002b3e313f7d2286b80a4b1450b9\",\"id\":\"r3\",\"x\":\"reply\",\"at\":1765000005200,\"n\":\"Someone\",\"th\":\"p\",\"pa\":\"c3\",\"k\":\"033bb91001a52587b5a1dbb94006df9af61fa8d4e89da16fe406e45f1371eb27df\"}"
+    },
+    {
+      "about": "the owner turns p's comments off, after c3 and before r3: r3 is taken out of sight",
+      "from": "06487cd0aacbf7f6b064664476fb8feb",
+      "text": "{\"t\":\"cmts\",\"sg\":\"8b6f3ad89f50b31b07063a071228abb4d9320d528ce906a9a654f1e1fa9c8742c6c35009ff7e9d3dfc79fe02e6a3d5e5cd3992c1cabdb463774bf54ba0394334\",\"id\":\"p\",\"on\":false,\"at\":1765000005100,\"k\":\"03c00aac349effd31a0ff2d6ecd4426b5907919dccf65b2ee383b37ba254143559\"}"
+    },
+    {
+      "about": "the moderator turns them on again",
+      "from": "498e3b4a33766e037c40441310972baf",
+      "text": "{\"t\":\"cmts\",\"sg\":\"98007ad0ff9383d579743eb18977a6ad2298ef5b39122305443b63fd08b77d708e4178199c19b08be9f1f9505b9eb60cb24961181074cac58b182dded09097fb\",\"id\":\"p\",\"on\":true,\"at\":1765000005300,\"k\":\"037893728d3f564923a95a948d5004f86d8cf8ab8362bd14bf0fb47b5eb06515df\"}"
+    },
+    {
+      "about": "a reply after that: shown",
+      "from": "a89777f3a2ac708b0ec517a7ae4fb3a2",
+      "text": "{\"t\":\"msg\",\"sg\":\"b5868fed2b1fcf3558aff07952ab323b675f8eda4e4cf49abdd56e398a6ad5f5cd2bc8fd0f7096bf81ed817885df45129747dc66bf1141355e8895eba6415d8a\",\"id\":\"r4\",\"x\":\"reply again\",\"at\":1765000005400,\"n\":\"Someone\",\"th\":\"p\",\"pa\":\"c3\",\"k\":\"033bb91001a52587b5a1dbb94006df9af61fa8d4e89da16fe406e45f1371eb27df\"}"
+    },
+    {
+      "about": "a comment with `nc`: passed over, as `nc` is only a post's",
+      "from": "06487cd0aacbf7f6b064664476fb8feb",
+      "text": "{\"t\":\"msg\",\"sg\":\"2be821e31752ca87bd8b5def468520fdadf0566bf08a68258780bfb84543cb29f52842fa63404e40e965f9c7af75b3635fba5c0f16cd9cbdb338041942538500\",\"id\":\"c5\",\"x\":\"from the owner\",\"at\":1765000005050,\"n\":\"Someone\",\"th\":\"p\",\"nc\":true,\"k\":\"03c00aac349effd31a0ff2d6ecd4426b5907919dccf65b2ee383b37ba254143559\"}"
+    },
+    {
+      "about": "an unsigned switch: not read",
+      "from": "06487cd0aacbf7f6b064664476fb8feb",
+      "text": "{\"t\":\"cmts\",\"id\":\"p\",\"on\":false,\"at\":1765000006000}"
+    },
+    {
+      "about": "a switch whose `on` is not true or false: not read",
+      "from": "06487cd0aacbf7f6b064664476fb8feb",
+      "text": "{\"t\":\"cmts\",\"sg\":\"88bcb3c5bda6e0cbbf1fa5e5650a6ec9a6a0bfec384c61687c7a9806ac5674b5961ed863614fc363e906fdd1f95deffcbd22e930a0e35b580ff40523011eb1e2\",\"id\":\"p\",\"on\":1,\"at\":1765000006000,\"k\":\"03c00aac349effd31a0ff2d6ecd4426b5907919dccf65b2ee383b37ba254143559\"}"
+    },
+    {
+      "about": "a switch with no id: not read",
+      "from": "06487cd0aacbf7f6b064664476fb8feb",
+      "text": "{\"t\":\"cmts\",\"sg\":\"02fd495250bbc247aa159f5f2d6fe3d1ff453ad136ac8a9ccc17d08c34c691aa128f5dcef642cf85b6fb60e3846cdab6cb691856fbd63bc03bb298b50b6f6c25\",\"id\":\"\",\"on\":false,\"at\":1765000006000,\"k\":\"03c00aac349effd31a0ff2d6ecd4426b5907919dccf65b2ee383b37ba254143559\"}"
+    },
+    {
+      "about": "a pin list naming an id twice: not read",
+      "from": "06487cd0aacbf7f6b064664476fb8feb",
+      "text": "{\"t\":\"pins\",\"sg\":\"97575dd5c6093eeeb5203a2a113145b947d8e2283cfc2450e0b46b960ced4f6612aa53446d7e3f72d40c58a6ea56c995ed3dee0488fb6e622ae9b12d2377ba01\",\"ids\":[\"p\",\"p\"],\"at\":1765000009000,\"k\":\"03c00aac349effd31a0ff2d6ecd4426b5907919dccf65b2ee383b37ba254143559\"}"
+    },
+    {
+      "about": "a pin list of 21: not read",
+      "from": "06487cd0aacbf7f6b064664476fb8feb",
+      "text": "{\"t\":\"pins\",\"sg\":\"def1292e948c44ddc0874535287022f5b6fe0af2db655f19a30ea4a8caab136ddc1db360119caa122e42cc1be7fabeab3bffa93cfafe2a1e7dc432343bb2f479\",\"ids\":[\"m0\",\"m1\",\"m2\",\"m3\",\"m4\",\"m5\",\"m6\",\"m7\",\"m8\",\"m9\",\"m10\",\"m11\",\"m12\",\"m13\",\"m14\",\"m15\",\"m16\",\"m17\",\"m18\",\"m19\",\"m20\"],\"at\":1765000009000,\"k\":\"03c00aac349effd31a0ff2d6ecd4426b5907919dccf65b2ee383b37ba254143559\"}"
+    },
+    {
+      "about": "a pin list whose id is no string: not read",
+      "from": "06487cd0aacbf7f6b064664476fb8feb",
+      "text": "{\"t\":\"pins\",\"sg\":\"1a34c6dbfac04b32b385d0c112bc5bb2b3623d6518048f6a062c7205d54100ed2bf23ab16509442a627efdab29bb1b12f477734ac379817c8d8582645a354e32\",\"ids\":[\"p\",7],\"at\":1765000009000,\"k\":\"03c00aac349effd31a0ff2d6ecd4426b5907919dccf65b2ee383b37ba254143559\"}"
+    },
+    {
+      "about": "an unsigned pin list: not read",
+      "from": "06487cd0aacbf7f6b064664476fb8feb",
+      "text": "{\"t\":\"pins\",\"ids\":[\"q\"],\"at\":1765000009000}"
+    },
+    {
+      "about": "the owner's newer list",
+      "from": "06487cd0aacbf7f6b064664476fb8feb",
+      "text": "{\"t\":\"pins\",\"sg\":\"8974f67983ef7d0efb1175f414e5294b483b5146c360a752c627afd564bd27a1eab6a200c2157c1decfcc6d1a98f08f6dda6a30efbdd3f9751a43865ddab3bf3\",\"ids\":[\"p\",\"q\"],\"at\":1765000007000,\"k\":\"03c00aac349effd31a0ff2d6ecd4426b5907919dccf65b2ee383b37ba254143559\"}"
+    },
+    {
+      "about": "the moderator's newer still, naming a message the reader doesn't hold",
+      "from": "498e3b4a33766e037c40441310972baf",
+      "text": "{\"t\":\"pins\",\"sg\":\"125801cd01829a22e5bf2a71a669643351af7629d443f8c4f8c4c75d7b85d4505695a4bd7fd8a4ce39e4bcbc4c39917019e74e775493f72148637e0f26afc7a2\",\"ids\":[\"c2\",\"zz\"],\"at\":1765000008000,\"k\":\"037893728d3f564923a95a948d5004f86d8cf8ab8362bd14bf0fb47b5eb06515df\"}"
+    },
+    {
+      "about": "a roster of a later epoch: `mod` is a member again",
+      "from": "06487cd0aacbf7f6b064664476fb8feb",
+      "text": "{\"t\":\"roster\",\"r\":{\"o\":\"03c00aac349effd31a0ff2d6ecd4426b5907919dccf65b2ee383b37ba254143559\",\"v\":2,\"roles\":[{\"id\":\"admin\",\"n\":\"Admin\",\"p\":[\"speak\",\"video\",\"chat\",\"invite\",\"muteOthers\",\"removeMembers\",\"ban\",\"manageMessages\"],\"r\":30},{\"id\":\"moderator\",\"n\":\"Moderator\",\"p\":[\"speak\",\"video\",\"chat\",\"invite\",\"muteOthers\",\"removeMembers\",\"manageMessages\"],\"r\":20},{\"id\":\"member\",\"n\":\"Member\",\"p\":[\"speak\",\"video\",\"chat\",\"invite\"],\"r\":10}],\"a\":{\"498e3b4a33766e037c40441310972baf\":\"member\"},\"g\":{},\"b\":[],\"m\":[],\"n\":\"member\",\"rm\":\"6893f9245cbd4d4714304d79968fe48f\",\"sv\":2,\"e\":2,\"es\":\"f88fc3d118ec485aeb03b83b17a6f6dd796fd8d04bb7928b7b6f5a2f6717b98e1193010d8463b11aa70716c25110904054fe611e19a4f74ad71967a7700adbe4\",\"by\":\"06487cd0aacbf7f6b064664476fb8feb\",\"k\":\"03c00aac349effd31a0ff2d6ecd4426b5907919dccf65b2ee383b37ba254143559\",\"s\":\"7c1776ebac3a0638cb913623f6dbd5dae21290862f591feb55d5abfb7fd50580d42ba081b179a409c02b58f24be702699e9124fb687c628f89d4ee420f15d306\"}}"
+    }
+  ],
+  "checks": [
+    {
+      "after": 3,
+      "about": "nobody who may pin has pinned",
+      "pins": []
+    },
+    {
+      "after": 5,
+      "about": "the moderator's list counts now, the newest from one who may pin",
+      "pins": [
+        "q",
+        "p"
+      ]
+    },
+    {
+      "after": 9,
+      "about": "comments on q are on from the switch: c1, written before it, stays aside",
+      "shown": [
+        "c2"
+      ],
+      "hidden": [
+        "c1"
+      ],
+      "open": {
+        "q": true
+      }
+    },
+    {
+      "after": 15,
+      "about": "r3 was written while they were off",
+      "shown": [
+        "c3",
+        "r4",
+        "c5"
+      ],
+      "hidden": [
+        "r3"
+      ],
+      "open": {
+        "p": true
+      }
+    },
+    {
+      "after": 22,
+      "about": "none of those changed anything",
+      "pins": [
+        "q",
+        "p"
+      ],
+      "open": {
+        "p": true,
+        "q": true
+      }
+    },
+    {
+      "after": 24,
+      "about": "the newest from one who may pin, ids not held among them",
+      "pins": [
+        "c2",
+        "zz"
+      ]
+    },
+    {
+      "after": 25,
+      "about": "the moderator's pins and switches count no longer: the owner's list, q's `nc` and p's off switch again",
+      "pins": [
+        "p",
+        "q"
+      ],
+      "shown": [
+        "p",
+        "q",
+        "c3",
+        "c5"
+      ],
+      "hidden": [
+        "c1",
+        "c2",
+        "r3",
+        "r4"
+      ],
+      "open": {
+        "p": false,
+        "q": false
+      }
+    }
+  ],
+  "noComments": {
+    "q": true,
+    "p": false,
+    "c5": false
+  }
+}

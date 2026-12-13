@@ -192,6 +192,49 @@ one beside no `th` is passed over, and one equal to `th` is the same as none). A
 - With a history, after `amoks`, the answerer hands on `reacts`: `{"t":"reacts","r":[<packet text>, …]}`, the latest of
   each reaction on the messages handed on, 100 a packet, each read by its own signature, whoever hands it on.
 
+## Pinned messages
+
+`pins` is a signed packet, kept: `{"t":"pins","sg":…,"ids":[<message id>, …],"at":<ms>,"k":…}`. It is the whole
+ordered list: the first is pinned message #1.
+
+- Only a signed one is read. `ids` is a list of 0 to 20 ids, each 1 to 64 characters and each once; `at` is a time as
+  above, and one more than 5 minutes ahead is dropped. Anything else is no pin list. An empty list unpins everything.
+- A reader keeps, for each signer, their newest: the greatest `at`, and of two as late the one whose packet's text sorts
+  last. It keeps 64 signers at most. When there are more, it lets go the signer heard longest ago among those the roster
+  held doesn't let pin, and only if there are none of those, the one heard longest ago of all.
+- **The pins** are the newest list kept from a signer who may pin by the roster held **now**: the owner, or someone not
+  banned who may `manageMessages`. So a list heard before the roster that lets its signer pin counts once that roster
+  comes, and a list whose signer the roster no longer lets pin stops counting.
+- A pinned id names a message whether or not it is held. A reader shows the ones it holds, in the list's order.
+- With a history, after `reacts`, the answerer hands on `marks`: `{"t":"marks","p":[<packet text>, …]}`, 100 a packet.
+  It holds the pin list that counts, and the comment switches (below) on the messages handed on. Each is read by its own
+  signature, whoever hands it on.
+
+## Comments turned off
+
+`cmts` is a signed packet, kept: `{"t":"cmts","sg":…,"id":<post id>,"on":true|false,"at":<ms>,"k":…}`. It turns
+comments on a post on or off. A post may also be sent with them off: `"nc": true` in a message with no `th`. A message
+in a thread with an `nc` is passed over as if it had none.
+
+- Only a signed one is read. `id` is 1 to 64 characters, `on` is `true` or `false`, and `at` is a time as above (one
+  more than 5 minutes ahead is dropped).
+- A reader keeps, for each post and signer, the newest switch, as for pin lists. It keeps 20 signers a post, letting go
+  the one heard longest ago, and switches on 5,000 posts at most, letting go the post heard longest ago.
+- A switch **counts** where its post is held and its signer is the post's writer, or the owner, or someone above the
+  writer who may `manageMessages` (as for deleting), by the roster held now. A post with `nc` counts as an off switch by
+  its writer at the post's `at`.
+- **Whether a comment is taken:** a comment or reply under the post, at any depth, is shown only where the switch that
+  counts with the greatest `at` no later than its own `at` is `on`, or where there is none. Of two switches as late,
+  the one whose packet's text sorts last wins, and `nc` sorts before any packet.
+- A comment that isn't taken is kept aside (1,000 at most, the oldest going first) and looked at again whenever the
+  post's switches or the roster change. A shown comment that a new switch closes is taken out of sight and kept aside,
+  deepest and latest first, so nothing is left as a placeholder. Turned on again, it is shown again.
+- A writer refuses to send a comment where comments on the post are off.
+
+What this doesn't do: the time a comment carries is its writer's word. A writer whose clock is behind, or who lies about
+it, writes a comment that is dated before the switch, and it is shown. Turning comments off stops comments being
+written from then on. It doesn't stop someone who sets out to get round it; a moderator deletes what they write.
+
 ## The automod
 
 What it finds, and its two signed packets (`automod`, `amok`), are in `automod/README.md`. With the rules above:

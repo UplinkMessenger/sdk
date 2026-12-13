@@ -538,6 +538,8 @@ fn event_json(e: &ChatEvent) -> Option<serde_json::Value> {
             emoji,
             on,
         } => json!({"type": "reaction", "id": id, "from": from, "emoji": emoji, "on": on}),
+        ChatEvent::Pins(ids) => json!({"type": "pins", "ids": ids}),
+        ChatEvent::Comments { id, open } => json!({"type": "comments", "id": id, "open": open}),
         ChatEvent::Held { .. } | ChatEvent::Released { .. } | ChatEvent::Automod(_) => return None,
     })
 }

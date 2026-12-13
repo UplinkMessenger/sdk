@@ -47,6 +47,13 @@ const entryMost = 64_000
 // The most messages waiting for what they answer (a post, comment or reply) to be shown.
 const waitingMost = 1000
 
+// The most comments kept aside while comments on their post are off; pin lists and comment switches handed on in one
+// "marks".
+const (
+	asideMost = 1000
+	marksLot  = 100
+)
+
 // ThreadDepthMost is how deep comments nest: a post is 0, a comment on it 1, a reply to the comment 2, a reply to that
 // 3. A message one deeper is refused at the writer and dropped by readers.
 const ThreadDepthMost = 3
@@ -155,6 +162,9 @@ type Message struct {
 	Depth int
 	// Embeds are its cards ([Embed]): what an app built on Uplink put in it.
 	Embeds []Embed
+	// NoComments is a post sent with comments off ("nc"): comments under it aren't taken until its writer or a
+	// moderator turns them on.
+	NoComments bool
 	// Raw is everything it said, for what this library doesn't read yet (files, stickers, polls…).
 	Raw Obj
 	// Automod is why the automod held or blocked it ([SpaceChat.Held]); nil where it didn't. On this install's own
@@ -235,6 +245,9 @@ func (m Message) JSON() Obj {
 	if m.Thread != "" && m.Parent != "" && m.Parent != m.Thread {
 		j = append(j, Field{"pa", m.Parent})
 	}
+	if m.Thread == "" && m.NoComments {
+		j = append(j, Field{"nc", true})
+	}
 	return j
 }
 
@@ -275,6 +288,8 @@ func MessageFromJSON(j Obj, from string) (Message, bool) {
 		if m.Parent == m.Thread {
 			m.Depth = 1
 		}
+	} else {
+		m.NoComments = j.Get("nc") == true
 	}
 	return m, true
 }
@@ -482,6 +497,13 @@ type (
 		ID, From, Emoji string
 		On              bool
 	}
+	// PinsEvent is the pinned messages changing: their ids, pinned message #1 first ([SpaceChat.Pins]).
+	PinsEvent struct{ IDs []string }
+	// CommentsEvent is comments on post ID being turned on or off ([SpaceChat.CommentsOpen]).
+	CommentsEvent struct {
+		ID   string
+		Open bool
+	}
 )
 
 // HeldMessage is a message the automod held or blocked, and why.
@@ -514,6 +536,8 @@ func (ReleasedEvent) chatEvent() {}
 func (AutomodEvent) chatEvent()  {}
 func (MembersEvent) chatEvent()  {}
 func (ReactionEvent) chatEvent() {}
+func (PinsEvent) chatEvent()     {}
+func (CommentsEvent) chatEvent() {}
 func (ClosedEvent) chatEvent()   {}
 
 func before(a, b *Message) bool {
@@ -579,6 +603,13 @@ type SpaceChat struct {
 	reactions    map[string]*list.Element
 	reactionList *list.List
 	reactionsOf  map[string][]string
+	// Pin lists heard, each signer's newest; the pins last told of, to tell only of a change.
+	pinBook  pinBook
+	pinsSaid []string
+	// Comment switches heard, each post's and signer's newest.
+	switches switchBook
+	// Comments not taken while comments on their post are off, the one set aside longest ago first.
+	aside []*Message
 	// When each asker's catching up was last answered.
 	answered map[string][]time.Time
 	// The space's automod rules as signed; nil: none yet, so the default's.
@@ -1074,7 +1105,26 @@ func (c *SpaceChat) refusedAgain() []ChatEvent {
 
 // rosterTaken takes the newest of the rules waiting whose signer the roster just taken trusts, where it is newer than
 // the rules held, and looks again at what is held. Holds c.mu.
-func (c *SpaceChat) rosterTaken() []ChatEvent {
+func (c *SpaceChat) rosterTaken(was *Roster) []ChatEvent {
+	// Who may turn comments off may have changed: as they stood before it, to tell of a change.
+	now := c.roster
+	switched := make([]bool, len(c.switches.posts))
+	c.roster = was
+	for i, id := range c.switches.posts {
+		switched[i] = c.commentsOpen(id)
+	}
+	c.roster = now
+	out := c.rosterTakenAutomod()
+	// Who may pin, and who may turn comments off, as this roster says.
+	out = append(out, c.pinsMayHaveChanged()...)
+	for i, id := range slices.Clone(c.switches.posts) {
+		out = append(out, c.lookAgainUnder(id, switched[i])...)
+	}
+	return out
+}
+
+// rosterTakenAutomod is what a new roster changes of deletions, the automod and what it holds. Holds c.mu.
+func (c *SpaceChat) rosterTakenAutomod() []ChatEvent {
 	// Deletions heard before it from who it lets delete, before anything held is let through.
 	out := c.refusedAgain()
 	// Rules whose signer this roster no longer lets set them are let go, as a newcomer wouldn't take them.
@@ -1179,6 +1229,11 @@ func (c *SpaceChat) take(m *Message) []ChatEvent {
 	if shown {
 		m.Depth = depth + 1
 		if !c.roster.Can(m.From, PermComment) {
+			return nil
+		}
+		// Written while comments on its post were off: kept aside, and taken if they are turned on.
+		if p, ok := c.byID[m.Thread]; ok && !c.openAt(p, m.At) {
+			c.setAside(m)
 			return nil
 		}
 		return c.consider(m)
@@ -1358,6 +1413,8 @@ type SendOptions struct {
 	// Embeds are cards under the words ([Embed]); with them the words may be empty. A card a reader would leave off
 	// is refused, as is a message too big for one of the hub's packets.
 	Embeds []Embed
+	// CommentsOff sends a post with comments off ("nc"). Passed over in a thread.
+	CommentsOff bool
 }
 
 // Send writes text in the chat. Answers the message as sent.
@@ -1399,6 +1456,10 @@ func (c *SpaceChat) SendWith(text string, o SendOptions) (Message, error) {
 		if here {
 			thread, deep = post, depth+1
 		}
+		if !c.commentsOpen(thread) {
+			c.mu.Unlock()
+			return Message{}, ErrNotAllowed("comments are turned off on this post")
+		}
 	}
 	may, comments, name := c.roster.Can(c.me, PermToWrite(o.Thread != "")), c.roster.Can(c.me, PermComment), c.name
 	exempt, rules := c.exempt(c.me), c.rules().clone()
@@ -1422,7 +1483,7 @@ func (c *SpaceChat) SendWith(text string, o SendOptions) (Message, error) {
 	}
 	m := &Message{ID: hex.EncodeToString(RandomBytes(8)), From: c.me, Name: name, Text: firstRunes(t, WordsMost),
 		At: nowMs(), ReplyTo: o.ReplyTo, Thread: thread, Parent: o.Thread, Depth: deep, Embeds: embeds, Signed: true,
-		Automod: verdict}
+		Automod: verdict, NoComments: thread == "" && o.CommentsOff}
 	fields := m.JSON()
 	if len(JSON(fields)) > MessageMost {
 		return Message{}, fmt.Errorf("too big: a message is %d bytes at most", MessageMost)
@@ -1841,8 +1902,9 @@ func (c *SpaceChat) takeRoster(r *Roster) []ChatEvent {
 	if !r.Replaces(c.roster) {
 		return nil
 	}
+	was := c.roster
 	c.roster = r
-	return append([]ChatEvent{RosterEvent{r.Clone()}}, c.rosterTaken()...)
+	return append([]ChatEvent{RosterEvent{r.Clone()}}, c.rosterTaken(was)...)
 }
 
 func (c *SpaceChat) check(p Perm, id, what string) error {
@@ -2177,7 +2239,7 @@ func (c *SpaceChat) read(m Obj, clear, sender string, out *heardOutcome) {
 		if r := RosterFromJSON(m.Get("r")); r != nil && r.Replaces(roster) && r.TrustedIn(c.space.Owner, c.room) {
 			c.roster = r
 			out.events = append(out.events, RosterEvent{r.Clone()})
-			out.events = append(out.events, c.rosterTaken()...)
+			out.events = append(out.events, c.rosterTaken(roster)...)
 		}
 	case "kick":
 		// Only from whoever signed it, as the hub says: nobody hands a kick on, so one that comes from anyone else is an
@@ -2211,6 +2273,43 @@ func (c *SpaceChat) read(m Obj, clear, sender string, out *heardOutcome) {
 		}
 		if at, ok := timeIn(m, "at"); ok && at <= nowMs()+aheadMost {
 			out.events = append(out.events, c.takeReaction(&reaction{id: id, by: writer, emoji: e, on: on, at: at, packet: packet})...)
+		}
+	case "pins":
+		// Signed only, as reactions: who pinned is never the relay's word.
+		ids, ok := pinIDsOf(m.Get("ids"))
+		at, okAt := timeIn(m, "at")
+		if !signed || !ok || !okAt || at > nowMs()+aheadMost {
+			break
+		}
+		out.events = append(out.events, c.takePins(&pinList{by: writer, ids: ids, at: at, packet: packet})...)
+	case "cmts":
+		id, _ := m.Str("id")
+		on, isBool := m.Get("on").(bool)
+		at, okAt := timeIn(m, "at")
+		if !signed || !isMessageID(m.Get("id")) || !isBool || !okAt || at > nowMs()+aheadMost {
+			break
+		}
+		out.events = append(out.events, c.takeSwitch(&commentSwitch{id: id, by: writer, on: on, at: at, packet: packet})...)
+	case "marks":
+		// Pin lists and comment switches handed on with a history: each read by its own signature, whoever passes it.
+		list, _ := m.Get("p").([]any)
+		if len(list) > answerMost {
+			list = list[:answerMost]
+		}
+		for _, x := range list {
+			p, ok := x.(string)
+			if !ok {
+				continue
+			}
+			v, err := ParseJSON([]byte(p))
+			if err != nil {
+				continue
+			}
+			if inner, ok := v.(Obj); ok && inner.Has("sg") {
+				if t, _ := inner.Str("t"); t == "pins" || t == "cmts" {
+					c.read(inner, p, sender, out)
+				}
+			}
 		}
 	case "reacts":
 		// Reactions handed on with a history: each read by its own signature, whoever passes it.
@@ -2335,6 +2434,20 @@ func (c *SpaceChat) answerSync(asker string, m Obj, roster *Roster) []Obj {
 		}
 		for i := 0; i < len(reactions); i += reactionsLot {
 			says = append(says, Obj{{"t", "reacts"}, {"to", asker}, {"r", reactions[i:min(i+reactionsLot, len(reactions))]}})
+		}
+		// And the pin list that counts, and the comment switches on what was handed on: "marks", passed over by older
+		// builds.
+		var marks []any
+		if l := c.pinBook.current(roster); l != nil {
+			marks = append(marks, l.packet)
+		}
+		for _, x := range all {
+			for _, s := range c.switches.of[x.ID] {
+				marks = append(marks, s.packet)
+			}
+		}
+		for i := 0; i < len(marks); i += marksLot {
+			says = append(says, Obj{{"t", "marks"}, {"to", asker}, {"p", marks[i:min(i+marksLot, len(marks))]}})
 		}
 	}
 	if am := c.automod; am != nil {

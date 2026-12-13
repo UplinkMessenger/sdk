@@ -34,6 +34,9 @@ import {
   boxesOwed, frameEpoch, historyPolicy, owedEpochs, openBox, openFrame, openInvite, planUpdate, sealFrame, sealInvite,
 } from './members.ts';
 import { type PushRegistration, PushKeys, askRelay, hintFor, hintFrame, parentOf, regFrame, sealHint, unregFrame } from './push.ts';
+import {
+  type CommentSwitch, type PinList, PINS_MOST, PinBook, SwitchBook, commentsOpenAt, isMessageId, mayPin, mayTurnComments, pinIdsOf,
+} from './pins.ts';
 
 /** The most messages kept here and handed to someone catching up. */
 export const KEEP = 5000;
@@ -52,6 +55,10 @@ const BOTH_MOST = 24_000;
 const ENTRY_MOST = 64_000;
 /** The most messages waiting for the post their thread hangs from. */
 const WAITING_MOST = 1000;
+/** The most comments kept aside while comments on their post are off. */
+const CLOSED_MOST = 1000;
+/** Pin lists and comment switches handed on in one packet with a history. */
+const MARKS_AT_ONCE = 100;
 /**
  * How deep comments nest: a post is 0, a comment on it 1, a reply to the comment 2, a reply to that 3. A message one
  * deeper is refused at the writer and dropped by readers.
@@ -139,6 +146,8 @@ export interface Message {
   depth: number;
   /** Its cards ({@link Embed}): what an app built on Uplink put in it. */
   embeds: Embed[];
+  /** A post sent with comments off (`nc`): comments under it aren't taken until its writer or a moderator turns them on. */
+  noComments?: boolean;
   /**
    * Everything it said, for what this library doesn't read yet (files, stickers, polls…). A whole number written `1.0`
    * is a `Number` object in it ({@link parse}).
@@ -196,6 +205,7 @@ export function messageJson(m: Message): Json {
   if (m.replyTo != null) j.rp = { id: m.replyTo };
   if (m.thread != null) j.th = m.thread;
   if (m.thread != null && m.parent != null && m.parent !== m.thread) j.pa = m.parent;
+  if (m.thread == null && m.noComments === true) j.nc = true;
   return j;
 }
 
@@ -228,6 +238,7 @@ export function messageOf(j: unknown, from: string): Message | null {
     parent,
     depth: thread === null ? 0 : parent === thread ? 1 : 2,
     embeds,
+    ...(thread === null && j.nc === true ? { noComments: true } : {}),
     raw: j,
     signed: false,
     packet: null,
@@ -369,6 +380,10 @@ export type ChatEvent =
   | { type: 'reaction'; id: string; from: string; emoji: string; on: boolean }
   /** The space's automod rules changed. */
   | { type: 'automod'; rules: AutomodRules }
+  /** The pinned messages changed: their ids, pinned message #1 first ({@link SpaceChat.pins}). */
+  | { type: 'pins'; ids: string[] }
+  /** Comments on post `id` were turned on or off ({@link SpaceChat.commentsOpen}). */
+  | { type: 'comments'; id: string; open: boolean }
   /** This install was put out of the space. */
   | { type: 'removed'; banned: boolean }
   /** A members-only space's member list changed ({@link SpaceChat.memberList}). */
@@ -421,6 +436,14 @@ export class SpaceChat {
   /** The keys of {@link #reactions} by message. */
   #reactionsOf = new Map<string, Set<string>>();
   #waitingCount = 0;
+  /** Pin lists heard, each signer's newest ({@link PinBook}). */
+  #pinBook = new PinBook();
+  /** The pins last told of, to tell only of a change. */
+  #pinsSaid: string[] = [];
+  /** Comment switches heard, each post's and signer's newest. */
+  #switches = new SwitchBook();
+  /** Comments not taken while comments on their post are off, by id, the one set aside longest ago first. */
+  #closed = new Map<string, Message>();
   /** When each asker's catching up was last answered. */
   #answered = new Map<string, number[]>();
   /** The space's automod rules as signed; null: none yet, so the default's. */
@@ -802,7 +825,11 @@ export class SpaceChat {
     if (parent && ((parent.thread ?? parent.id) !== m.thread || parent.depth >= THREAD_DEPTH_MOST)) return;
     if (shown) {
       m.depth = shown.depth + 1;
-      if (this.#roster.can(m.from, 'comment')) this.#consider(m);
+      if (!this.#roster.can(m.from, 'comment')) return;
+      // Written while comments on its post were off: kept aside, and taken if they are turned on.
+      const post = this.#byId.get(m.thread);
+      if (post && !this.#openAt(post, m.at)) return this.#setAside(m);
+      this.#consider(m);
       return;
     }
     // What it answers isn't here yet, or the automod holds it: it waits.
@@ -854,9 +881,10 @@ export class SpaceChat {
    * Writes `text` in the chat. Answers the message as sent. `options.thread` is what it answers: a post (a comment), a
    * comment or a reply (a reply under it), down to {@link THREAD_DEPTH_MOST}. `options.embeds` are cards under the
    * words ({@link EmbedInput}); with them `text` may be empty. A card a reader would leave off is refused, as is a
-   * message too big for one of the hub's packets.
+   * message too big for one of the hub's packets. `options.comments` false sends a post with comments off; a comment
+   * under a post whose comments are off is refused.
    */
-  async send(text: string, options: { replyTo?: string; thread?: string; embeds?: EmbedInput[] } = {}): Promise<Message> {
+  async send(text: string, options: { replyTo?: string; thread?: string; embeds?: EmbedInput[]; comments?: boolean } = {}): Promise<Message> {
     const t = trim(text);
     const given = options.embeds ?? [];
     if (!t && !given.length) throw new Error('nothing to send');
@@ -879,6 +907,7 @@ export class SpaceChat {
           ? "not allowed: this space's roles let you comment, not post"
           : "not allowed: this space's roles don't let you write",
       );
+    if (thread !== null && !this.commentsOpen(thread)) throw new Error('not allowed: comments are turned off on this post');
     const draft: Message = { id: '', from: this.#me, name: this.#name, text: first(t, WORDS_MOST), at: 0, edited: null, replyTo: null, thread: null, parent: null, depth: 0, embeds, raw: {}, signed: true, packet: null, editPacket: null };
     // What the automod would block isn't sent at all; what it would hold goes, and waits for a moderator.
     const verdict = this.#exempt(this.#me) ? null : automodCheck(automodText(draft), this.automod);
@@ -895,6 +924,7 @@ export class SpaceChat {
       parent: options.thread ?? null,
       depth: deep,
       embeds,
+      ...(thread === null && options.comments === false ? { noComments: true } : {}),
       raw: {},
       signed: true,
       packet: null,
@@ -1040,6 +1070,123 @@ export class SpaceChat {
       if (lot && !lot.size) this.#reactionsOf.delete(old.id);
     }
     if ((had?.on ?? false) !== r.on) this.#events.emit({ type: 'reaction', id: r.id, from: r.by, emoji: r.emoji, on: r.on });
+  }
+
+  // --- pinned messages and comments turned off (pins.ts) -------------------------------------------------------------
+
+  /** The ids of the pinned messages, pinned message #1 first: the newest list from someone who may pin. */
+  get pins(): string[] {
+    return [...(this.#pinBook.current(this.#roster)?.ids ?? [])];
+  }
+
+  /** The pinned messages held here, in order: an id whose message isn't held (yet) is left out. */
+  get pinned(): Message[] {
+    return this.pins.map((id) => this.#byId.get(id)).filter((m): m is Message => m !== undefined);
+  }
+
+  /** Whether this install may pin: the owner, or someone who may manage messages. */
+  get mayPin(): boolean {
+    return mayPin(this.#roster, this.#me);
+  }
+
+  /** Pins message `id` as pinned message #1; the rest move down, the last going past {@link PINS_MOST}. */
+  pin(id: string): void {
+    if (!this.#byId.has(id)) throw new Error('no such message');
+    this.setPins([id, ...this.pins.filter((x) => x !== id)].slice(0, PINS_MOST));
+  }
+
+  /** Unpins message `id`. */
+  unpin(id: string): void {
+    this.setPins(this.pins.filter((x) => x !== id));
+  }
+
+  /** Sets the whole list of pinned messages, #1 first, signed: {@link PINS_MOST} at most, each once. */
+  setPins(ids: string[]): void {
+    if (!this.mayPin) throw new Error('not allowed: only the owner and those who manage messages pin');
+    const list = pinIdsOf(ids);
+    if (!list) throw new Error(`not a pin list: ${PINS_MOST} message ids at most, each once`);
+    // Later than the list that counts, or no reader would take it in its place.
+    const held = this.#pinBook.current(this.#roster);
+    const at = Math.max(Date.now(), held ? held.at + 1 : 0);
+    const packet = this.#saySigned('pins', { ids: list, at }, true);
+    this.#takePins({ by: this.#me, ids: list, at, packet });
+  }
+
+  #takePins(l: PinList): void {
+    if (this.#pinBook.take(l, this.#roster)) this.#pinsMayHaveChanged();
+  }
+
+  #pinsMayHaveChanged(): void {
+    const now = this.pins;
+    if (now.length === this.#pinsSaid.length && now.every((id, i) => id === this.#pinsSaid[i])) return;
+    this.#pinsSaid = now;
+    this.#events.emit({ type: 'pins', ids: [...now] });
+  }
+
+  /** Whether comments on post `id` are on, by the newest switch that counts. True for a post not held. */
+  commentsOpen(id: string): boolean {
+    const post = this.#byId.get(id);
+    return !post || this.#openAt(post, Number.MAX_SAFE_INTEGER);
+  }
+
+  /** Whether this install may turn comments on post `id` on or off: its writer, the owner, or a moderator above them. */
+  mayTurnComments(id: string): boolean {
+    const post = this.#byId.get(id);
+    return post !== undefined && post.thread === null && mayTurnComments(this.#roster, this.#me, post.from);
+  }
+
+  /** Turns comments on post `id` on (`open`) or off, for everyone, signed. */
+  setComments(id: string, open: boolean): void {
+    const post = this.#byId.get(id);
+    if (!post || post.thread !== null) throw new Error('no such post');
+    if (!mayTurnComments(this.#roster, this.#me, post.from))
+      throw new Error("not allowed: only its writer and those above them who manage messages turn a post's comments on or off");
+    // Later than every switch on it, so this one is the newest.
+    let at = Math.max(Date.now(), post.noComments ? post.at + 1 : 0);
+    for (const s of this.#switches.of(id)) at = Math.max(at, s.at + 1);
+    const packet = this.#saySigned('cmts', { id, on: open, at }, true);
+    this.#takeSwitch({ id, by: this.#me, on: open, at, packet });
+  }
+
+  #openAt(post: Message, at: number): boolean {
+    return commentsOpenAt(post, this.#switches.of(post.id), this.#roster, at);
+  }
+
+  #takeSwitch(s: CommentSwitch): void {
+    const was = this.commentsOpen(s.id);
+    if (!this.#switches.take(s)) return;
+    this.#lookAgainUnder(s.id, was);
+  }
+
+  /** Keeps aside a comment written while comments on its post were off. */
+  #setAside(m: Message): void {
+    this.#closed.delete(m.id);
+    this.#closed.set(m.id, m);
+    while (this.#closed.size > CLOSED_MOST) this.#closed.delete(this.#closed.keys().next().value!);
+  }
+
+  /**
+   * Looks again at what is under post `id` after its switches or the roster changed: what is now closed is taken out of
+   * sight (deepest and latest first, so no placeholder is left), and what is now open is taken again. Tells of a change
+   * from `was`.
+   */
+  #lookAgainUnder(id: string, was: boolean): void {
+    const post = this.#byId.get(id);
+    if (!post) return;
+    const under = [...this.#messages, ...[...this.#held.values()].map((h) => h.message)];
+    const shut = under.filter((x) => x.thread === id && !this.#openAt(post, x.at)).sort((a, b) => b.depth - a.depth || order(b, a));
+    for (const x of shut) {
+      this.#drop(x.id);
+      delete x.automod;
+      this.#setAside(x);
+    }
+    const back = [...this.#closed.values()].filter((x) => x.thread === id && this.#openAt(post, x.at)).sort((a, b) => a.depth - b.depth || order(a, b));
+    for (const x of back) {
+      this.#closed.delete(x.id);
+      this.#take(x);
+    }
+    const open = this.commentsOpen(id);
+    if (open !== was) this.#events.emit({ type: 'comments', id, open });
   }
 
   /** Edits one of this install's own messages. */
@@ -1446,6 +1593,8 @@ export class SpaceChat {
   }
 
   #takeRoster(r: Roster): void {
+    // Who may turn comments off may have changed: as they stood before it, to tell of a change.
+    const switched = this.#switches.posts().map((id) => [id, this.commentsOpen(id)] as const);
     this.#roster = r;
     this.#events.emit({ type: 'roster', roster: r.clone() });
     // Deletions heard before it from who it lets delete, before anything held is let through.
@@ -1471,6 +1620,9 @@ export class SpaceChat {
       if (gone) this.#events.emit({ type: 'automod', rules: this.automod });
       if (this.#held.size) this.#lookAgain(r.by ?? '');
     }
+    // Who may pin, and who may turn comments off, as this roster says.
+    this.#pinsMayHaveChanged();
+    for (const [id, was] of switched) this.#lookAgainUnder(id, was);
   }
 
   /** Whether this install answers `asker`'s catching up: the lowest name of those here besides them. */
@@ -1677,6 +1829,27 @@ export class SpaceChat {
         this.#takeReaction({ id: m.id, by: writer, emoji: m.e, on: m.on, at, packet: clear });
         break;
       }
+      case 'pins': {
+        // Signed only, as reactions: who pinned is never the relay's word.
+        const ids = pinIdsOf(m.ids);
+        const at = timeOf(m.at);
+        if (!signed || ids === null || at === null || at > Date.now() + AHEAD_MOST_MS) break;
+        this.#takePins({ by: writer, ids, at, packet: clear });
+        break;
+      }
+      case 'cmts': {
+        const at = timeOf(m.at);
+        if (!signed || !isMessageId(m.id) || typeof m.on !== 'boolean' || at === null || at > Date.now() + AHEAD_MOST_MS) break;
+        this.#takeSwitch({ id: m.id, by: writer, on: m.on, at, packet: clear });
+        break;
+      }
+      case 'marks':
+        // Pin lists and comment switches handed on with a history: each read by its own signature, whoever passes it.
+        for (const p of Array.isArray(m.p) ? m.p.slice(0, ANSWER_MOST) : []) {
+          const inner = typeof p === 'string' ? objectOf(p) : null;
+          if (inner && (inner.t === 'pins' || inner.t === 'cmts') && 'sg' in inner) this.#read(inner, p as string, from);
+        }
+        break;
       case 'reacts':
         // Reactions handed on with a history: each read by its own signature, whoever passes it.
         for (const p of Array.isArray(m.r) ? m.r.slice(0, ANSWER_MOST) : []) {
@@ -1730,6 +1903,10 @@ export class SpaceChat {
       // And their reactions, each its latest packet: an older build passes over `reacts` too.
       const reactions = [...ids].flatMap((id) => [...(this.#reactionsOf.get(id) ?? [])].map((k) => this.#reactions.get(k)!.packet));
       for (let i = 0; i < reactions.length; i += REACTIONS_AT_ONCE) this.#say({ t: 'reacts', to: from, r: reactions.slice(i, i + REACTIONS_AT_ONCE) }, false, from);
+      // And the pin list that counts, and the comment switches on what was handed on: `marks`, passed over by older builds.
+      const pins = this.#pinBook.current(roster);
+      const marks = [...(pins ? [pins.packet] : []), ...[...ids].flatMap((id) => this.#switches.of(id).map((s) => s.packet))];
+      for (let i = 0; i < marks.length; i += MARKS_AT_ONCE) this.#say({ t: 'marks', to: from, p: marks.slice(i, i + MARKS_AT_ONCE) }, false, from);
     }
     const am = this.#automod;
     const [ame, amv] = [timeOf(m.ame) ?? 0, timeOf(m.amv) ?? 0];

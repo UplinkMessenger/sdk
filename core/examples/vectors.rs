@@ -122,6 +122,7 @@ fn main() {
         parent: None,
         depth: 0,
         embeds: vec![card.clone()],
+        no_comments: false,
         raw: serde_json::Value::Null,
         signed: false,
         packet: None,
