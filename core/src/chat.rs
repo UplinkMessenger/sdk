@@ -27,6 +27,10 @@ use crate::automod::{
 use crate::crypto;
 use crate::embed::{self, Embed};
 use crate::hub::{Hub, HubEvent};
+use crate::pins::{
+    comments_open_at, is_message_id, may_pin, may_turn_comments, pin_ids_of, CommentSwitch,
+    PinBook, PinList, SwitchBook, PINS_MOST,
+};
 use crate::push::{self, PushKeys, PushRegistration};
 use crate::refused::{Refusal, Refused};
 use crate::roster::{Perm, Roster};
@@ -58,6 +62,10 @@ const BOTH_MOST: usize = 24_000;
 const ENTRY_MOST: usize = 64_000;
 /// The most messages waiting for the post their thread hangs from.
 const WAITING_MOST: usize = 1000;
+/// The most comments kept aside while comments on their post are off.
+const CLOSED_MOST: usize = 1000;
+/// Pin lists and comment switches handed on in one `marks`.
+const MARKS_LOT: usize = 100;
 /// How deep comments nest: a post is 0, a comment on it 1, a reply to the comment 2, a reply to that 3. A message one
 /// deeper is refused at the writer and dropped by readers.
 pub const THREAD_DEPTH_MOST: usize = 3;
@@ -144,6 +152,9 @@ pub struct Message {
     pub depth: usize,
     /// Its cards ([crate::embed]): what an app built on Uplink put in it.
     pub embeds: Vec<Embed>,
+    /// A post sent with comments off (`nc`): comments under it aren't taken until its writer or a moderator turns them
+    /// on.
+    pub no_comments: bool,
     /// Everything it said, for what this crate doesn't read yet (files, stickers, polls…).
     pub raw: Value,
     /// Where the automod held or blocked it ([SpaceChat::held]): why. On this install's own message, held: the others
@@ -293,6 +304,8 @@ impl Message {
             if let Some(p) = self.parent.as_ref().filter(|p| *p != t) {
                 m["pa"] = p.clone().into();
             }
+        } else if self.no_comments {
+            m["nc"] = true.into();
         }
         m
     }
@@ -338,6 +351,7 @@ impl Message {
             at,
             edited: time_of(j.get("ed")),
             reply_to: j["rp"]["id"].as_str().map(String::from),
+            no_comments: thread.is_none() && j["nc"] == true,
             thread,
             parent,
             depth,
@@ -435,6 +449,10 @@ pub enum ChatEvent {
     Released { id: String, by: String },
     /// The space's automod rules changed.
     Automod(AutomodRules),
+    /// The pinned messages changed: their ids, pinned message #1 first ([SpaceChat::pins]).
+    Pins(Vec<String>),
+    /// Comments on post `id` were turned on or off ([SpaceChat::comments_open]).
+    Comments { id: String, open: bool },
     /// A members-only space's member list changed ([SpaceChat::member_list]).
     Members(MemberList),
     /// This install was put out of the space.
@@ -465,6 +483,14 @@ struct State {
     reaction_count: u64,
     /// The writers and emoji of [State::reactions] by message.
     reactions_of: HashMap<String, BTreeSet<(String, String)>>,
+    /// Pin lists heard, each signer's newest ([PinBook]).
+    pin_book: PinBook,
+    /// The pins last told of, to tell only of a change.
+    pins_said: Vec<String>,
+    /// Comment switches heard, each post's and signer's newest.
+    switches: SwitchBook,
+    /// Comments not taken while comments on their post are off, the one set aside longest ago first.
+    closed: Vec<Message>,
     /// When each asker's catching up was last answered.
     answered: HashMap<String, Vec<Instant>>,
     /// The space's automod rules as signed; `None`: none yet, so the default's.
@@ -522,6 +548,10 @@ impl State {
             reaction_order: BTreeMap::new(),
             reaction_count: 0,
             reactions_of: HashMap::new(),
+            pin_book: PinBook::default(),
+            pins_said: vec![],
+            switches: SwitchBook::default(),
+            closed: vec![],
             answered: HashMap::new(),
             mo: None,
             push_reg: None,
@@ -669,9 +699,15 @@ impl State {
         }
         if let Some((_, d)) = shown {
             m.depth = d + 1;
-            if self.roster.can(&m.from, Perm::Comment) {
-                self.consider(m, ev);
+            if !self.roster.can(&m.from, Perm::Comment) {
+                return;
             }
+            // Written while comments on its post were off: kept aside, and taken if they are turned on.
+            if self.get(&post).is_some_and(|p| !self.open_at(p, m.at)) {
+                self.set_aside(m);
+                return;
+            }
+            self.consider(m, ev);
             return;
         }
         // What it answers isn't here yet, or the automod holds it: it waits.
@@ -855,6 +891,16 @@ impl State {
     /// A newer roster, believed: rules waiting on it are taken where it lets their signer set them, and what is held
     /// is looked at again.
     fn take_roster(&mut self, r: Roster, ev: &broadcast::Sender<ChatEvent>) {
+        // Who may turn comments off may have changed: as they stood before it, to tell of a change.
+        let switched: Vec<(String, bool)> = self
+            .switches
+            .posts()
+            .into_iter()
+            .map(|id| {
+                let open = self.comments_open(&id);
+                (id, open)
+            })
+            .collect();
         self.roster = r.clone();
         let by = r.by.clone().unwrap_or_default();
         let _ = ev.send(ChatEvent::Roster(r));
@@ -896,14 +942,130 @@ impl State {
             .cloned()
         {
             self.take_automod(w, ev);
+        } else {
+            if gone {
+                let _ = ev.send(ChatEvent::Automod(self.rules().clone()));
+            }
+            if !self.held.is_empty() {
+                self.look_again(&by, ev);
+            }
+        }
+        // Who may pin, and who may turn comments off, as this roster says.
+        self.pins_may_have_changed(ev);
+        for (id, was) in switched {
+            self.look_again_under(&id, was, ev);
+        }
+    }
+
+    // --- pinned messages and comments turned off (pins.rs) -----------------------------------------------------
+
+    /// The ids of the pinned messages, pinned message #1 first.
+    fn pins(&self) -> Vec<String> {
+        self.pin_book
+            .current(&self.roster)
+            .map(|l| l.ids.clone())
+            .unwrap_or_default()
+    }
+
+    fn take_pins(&mut self, l: PinList, ev: &broadcast::Sender<ChatEvent>) {
+        if self.pin_book.take(l, &self.roster) {
+            self.pins_may_have_changed(ev);
+        }
+    }
+
+    fn pins_may_have_changed(&mut self, ev: &broadcast::Sender<ChatEvent>) {
+        let now = self.pins();
+        if now != self.pins_said {
+            self.pins_said = now.clone();
+            let _ = ev.send(ChatEvent::Pins(now));
+        }
+    }
+
+    fn open_at(&self, post: &Message, at: u64) -> bool {
+        comments_open_at(
+            &post.from,
+            post.at,
+            post.no_comments,
+            self.switches.of(&post.id),
+            &self.roster,
+            at,
+        )
+    }
+
+    /// Whether comments on post `id` are on, by the newest switch that counts. True for a post not held.
+    fn comments_open(&self, id: &str) -> bool {
+        self.get(id).is_none_or(|p| self.open_at(p, u64::MAX))
+    }
+
+    fn take_switch(&mut self, s: CommentSwitch, ev: &broadcast::Sender<ChatEvent>) {
+        let id = s.id.clone();
+        let was = self.comments_open(&id);
+        if self.switches.take(s) {
+            self.look_again_under(&id, was, ev);
+        }
+    }
+
+    /// Keeps aside a comment written while comments on its post were off.
+    fn set_aside(&mut self, m: Message) {
+        self.closed.retain(|x| x.id != m.id);
+        self.closed.push(m);
+        while self.closed.len() > CLOSED_MOST {
+            self.closed.remove(0);
+        }
+    }
+
+    /// Looks again at what is under post `id` after its switches or the roster changed: what is now closed is taken
+    /// out of sight (deepest and latest first, so no placeholder is left), and what is now open is taken again. Tells
+    /// of a change from `was`.
+    fn look_again_under(&mut self, id: &str, was: bool, ev: &broadcast::Sender<ChatEvent>) {
+        let Some(post) = self.get(id).cloned() else {
             return;
+        };
+        let mut shut: Vec<Message> = self
+            .messages
+            .values()
+            .chain(self.held.values().map(|(_, h)| &h.message))
+            .filter(|x| x.thread.as_deref() == Some(id) && !self.open_at(&post, x.at))
+            .cloned()
+            .collect();
+        shut.sort_by(|a, b| (b.depth, b.at, &b.id).cmp(&(a.depth, a.at, &a.id)));
+        for mut x in shut {
+            self.drop_id(&x.id, ev);
+            x.automod = None;
+            self.set_aside(x);
         }
-        if gone {
-            let _ = ev.send(ChatEvent::Automod(self.rules().clone()));
+        let (mut back, keep): (Vec<Message>, Vec<Message>) = std::mem::take(&mut self.closed)
+            .into_iter()
+            .partition(|x| x.thread.as_deref() == Some(id) && self.open_at(&post, x.at));
+        self.closed = keep;
+        back.sort_by(|a, b| (a.depth, a.at, &a.id).cmp(&(b.depth, b.at, &b.id)));
+        for x in back {
+            self.take(x, ev);
         }
-        if !self.held.is_empty() {
-            self.look_again(&by, ev);
+        let open = self.comments_open(id);
+        if open != was {
+            let _ = ev.send(ChatEvent::Comments {
+                id: id.into(),
+                open,
+            });
         }
+    }
+
+    /// The pin list that counts, and the switches on the messages `ids`: to hand on with a history.
+    fn mark_packets<'a>(&self, ids: impl IntoIterator<Item = &'a str>) -> Vec<Value> {
+        let mut out: Vec<Value> = vec![];
+        if let Some(l) = self.pin_book.current(&self.roster) {
+            out.push(l.packet.clone().into());
+        }
+        for id in ids {
+            out.extend(
+                self.switches
+                    .of(id)
+                    .iter()
+                    .map(|s| Value::from(s.packet.clone())),
+            );
+        }
+        out
     }
 
     /// Takes a message away, held or shown.
@@ -1308,6 +1470,51 @@ impl State {
                 };
                 self.take_reaction(r, ev);
             }
+            "pins" => {
+                // Signed only, as reactions: who pinned is never the relay's word.
+                let ids = pin_ids_of(&m["ids"])?;
+                let at = time_of(m.get("at"))?;
+                if !signed || at > now_ms() + AHEAD_MOST_MS {
+                    return None;
+                }
+                let l = PinList {
+                    by: writer,
+                    ids,
+                    at,
+                    packet: clear.into(),
+                };
+                self.take_pins(l, ev);
+            }
+            "cmts" => {
+                let on = m["on"].as_bool()?;
+                let at = time_of(m.get("at"))?;
+                if !signed || !is_message_id(&m["id"]) || at > now_ms() + AHEAD_MOST_MS {
+                    return None;
+                }
+                let s = CommentSwitch {
+                    id: m["id"].as_str()?.into(),
+                    by: writer,
+                    on,
+                    at,
+                    packet: clear.into(),
+                };
+                self.take_switch(s, ev);
+            }
+            "marks" => {
+                // Pin lists and comment switches handed on with a history: each read by its own signature, whoever
+                // passes it.
+                for p in m["p"].as_array().into_iter().flatten().take(ANSWER_MOST) {
+                    let Some(p) = p.as_str() else { continue };
+                    let Some(inner) = text::read_json(p).filter(Value::is_object) else {
+                        continue;
+                    };
+                    if matches!(inner["t"].as_str(), Some("pins" | "cmts"))
+                        && inner.get("sg").is_some()
+                    {
+                        self.read(&inner, p, from, sender, ev);
+                    }
+                }
+            }
             "reacts" => {
                 // Reactions handed on with a history: each read by its own signature, whoever passes it.
                 for p in m["r"].as_array().into_iter().flatten().take(ANSWER_MOST) {
@@ -1396,6 +1603,19 @@ impl State {
             });
         }
     }
+}
+
+/// What [SpaceChat::send_options] sends besides the words.
+#[derive(Clone, Debug, Default)]
+pub struct SendOptions {
+    /// Cards under the words ([Embed]); with them the words may be empty.
+    pub embeds: Vec<Embed>,
+    /// The message it replies to.
+    pub reply_to: Option<String>,
+    /// What it answers in a thread: a post (a comment), a comment or a reply, down to [THREAD_DEPTH_MOST].
+    pub thread: Option<String>,
+    /// A post sent with comments off (`nc`). Passed over in a thread.
+    pub comments_off: bool,
 }
 
 /// A space's chat, open: joined on the hub, hearing and saying.
@@ -1760,6 +1980,24 @@ impl SpaceChat {
         reply_to: Option<&str>,
         thread: Option<&str>,
     ) -> Result<Message, Error> {
+        let o = SendOptions {
+            embeds: embeds.to_vec(),
+            reply_to: reply_to.map(String::from),
+            thread: thread.map(String::from),
+            ..SendOptions::default()
+        };
+        self.send_options(text, &o).await
+    }
+
+    /// Writes `text` with any of [SendOptions]: cards, a reply, a thread, or a post with comments off. A comment under a
+    /// post whose comments are off is refused.
+    pub async fn send_options(&self, text: &str, o: &SendOptions) -> Result<Message, Error> {
+        let (embeds, reply_to, thread, comments_off) = (
+            o.embeds.as_slice(),
+            o.reply_to.as_deref(),
+            o.thread.as_deref(),
+            o.comments_off,
+        );
         let text = text.trim();
         if text.is_empty() && embeds.is_empty() {
             return Err(Error::Other("nothing to send".into()));
@@ -1781,6 +2019,11 @@ impl SpaceChat {
         let (me, name, may, comments, exempt, rules, (post, deep)) = {
             let s = self.state.lock().unwrap();
             let place = s.thread_for(thread)?;
+            if let Some(p) = &place.0 {
+                if !s.comments_open(p) {
+                    return Err(Error::NotAllowed("comments are turned off on this post"));
+                }
+            }
             (
                 s.me.clone(),
                 s.name.clone(),
@@ -1814,6 +2057,7 @@ impl SpaceChat {
                 parent: None,
                 depth: 0,
                 embeds: embeds.clone(),
+                no_comments: false,
                 raw: Value::Null,
                 signed: true,
                 packet: None,
@@ -1841,6 +2085,7 @@ impl SpaceChat {
             parent: thread.map(String::from),
             depth: deep,
             embeds,
+            no_comments: thread.is_none() && comments_off,
             raw: Value::Null,
             signed: true,
             packet: None,
@@ -2218,6 +2463,122 @@ impl SpaceChat {
         Ok(())
     }
 
+    // --- pinned messages and comments turned off (pins.rs) -----------------------------------------------------
+
+    /// The ids of the pinned messages, pinned message #1 first: the newest list from someone who may pin.
+    pub fn pins(&self) -> Vec<String> {
+        self.state.lock().unwrap().pins()
+    }
+
+    /// The pinned messages held here, in order: an id whose message isn't held (yet) is left out.
+    pub fn pinned(&self) -> Vec<Message> {
+        let s = self.state.lock().unwrap();
+        s.pins()
+            .iter()
+            .filter_map(|id| s.get(id).cloned())
+            .collect()
+    }
+
+    /// Whether this install may pin: the owner, or someone who may manage messages.
+    pub fn may_pin(&self) -> bool {
+        let s = self.state.lock().unwrap();
+        may_pin(&s.roster, &s.me)
+    }
+
+    /// Pins message `id` as pinned message #1; the rest move down, the last going past [PINS_MOST].
+    pub fn pin(&self, id: &str) -> Result<(), Error> {
+        let ids = {
+            let s = self.state.lock().unwrap();
+            if s.get(id).is_none() {
+                return Err(Error::Other("no such message".into()));
+            }
+            let mut ids = vec![id.to_string()];
+            ids.extend(s.pins().into_iter().filter(|x| x != id));
+            ids.truncate(PINS_MOST);
+            ids
+        };
+        self.set_pins(&ids)
+    }
+
+    /// Unpins message `id`.
+    pub fn unpin(&self, id: &str) -> Result<(), Error> {
+        let ids: Vec<String> = self.pins().into_iter().filter(|x| x != id).collect();
+        self.set_pins(&ids)
+    }
+
+    /// Sets the whole list of pinned messages, #1 first, signed: [PINS_MOST] at most, each once.
+    pub fn set_pins(&self, ids: &[String]) -> Result<(), Error> {
+        let (me, at) = {
+            let s = self.state.lock().unwrap();
+            if !may_pin(&s.roster, &s.me) {
+                return Err(Error::NotAllowed(
+                    "only the owner and those who manage messages pin",
+                ));
+            }
+            // Later than the list that counts, or no reader would take it in its place.
+            let held = s.pin_book.current(&s.roster).map_or(0, |l| l.at + 1);
+            (s.me.clone(), now_ms().max(held))
+        };
+        let list = pin_ids_of(&json!(ids)).ok_or_else(|| {
+            Error::Other(format!(
+                "not a pin list: {PINS_MOST} message ids at most, each once"
+            ))
+        })?;
+        let packet = self.say_signed("pins", json!({"ids": list, "at": at}), true, None)?;
+        let l = PinList {
+            by: me,
+            ids: list,
+            at,
+            packet,
+        };
+        self.state.lock().unwrap().take_pins(l, &self.events);
+        Ok(())
+    }
+
+    /// Whether comments on post `id` are on, by the newest switch that counts. True for a post not held.
+    pub fn comments_open(&self, id: &str) -> bool {
+        self.state.lock().unwrap().comments_open(id)
+    }
+
+    /// Whether this install may turn comments on post `id` on or off: its writer, the owner, or a moderator above them.
+    pub fn may_turn_comments(&self, id: &str) -> bool {
+        let s = self.state.lock().unwrap();
+        s.get(id)
+            .is_some_and(|p| p.thread.is_none() && may_turn_comments(&s.roster, &s.me, &p.from))
+    }
+
+    /// Turns comments on post `id` on (`open`) or off, for everyone, signed.
+    pub fn set_comments(&self, id: &str, open: bool) -> Result<(), Error> {
+        let (me, at) = {
+            let s = self.state.lock().unwrap();
+            let Some(post) = s.get(id).filter(|p| p.thread.is_none()) else {
+                return Err(Error::Other("no such post".into()));
+            };
+            if !may_turn_comments(&s.roster, &s.me, &post.from) {
+                return Err(Error::NotAllowed(
+                    "only its writer and those above them who manage messages turn a post's comments on or off",
+                ));
+            }
+            // Later than every switch on it, so this one is the newest.
+            let mut at = now_ms().max(if post.no_comments { post.at + 1 } else { 0 });
+            for sw in s.switches.of(id) {
+                at = at.max(sw.at + 1);
+            }
+            (s.me.clone(), at)
+        };
+        let packet =
+            self.say_signed("cmts", json!({"id": id, "on": open, "at": at}), true, None)?;
+        let sw = CommentSwitch {
+            id: id.into(),
+            by: me,
+            on: open,
+            at,
+            packet,
+        };
+        self.state.lock().unwrap().take_switch(sw, &self.events);
+        Ok(())
+    }
+
     /// Leaves the chat's room.
     pub fn close(&self) {
         let _ = self.hub.leave(&self.room());
@@ -2361,7 +2722,12 @@ impl SpaceChat {
                     let from_at = time_of(m.get("from")).unwrap_or(0);
                     // In a members-only space, only what was said in the epochs the asker is owed.
                     let cutoff = self.history_from(&writer);
-                    let (missed, approvals, reactions): (Vec<Value>, Vec<Value>, Vec<Value>) = {
+                    let (missed, approvals, reactions, marks): (
+                        Vec<Value>,
+                        Vec<Value>,
+                        Vec<Value>,
+                        Vec<Value>,
+                    ) = {
                         let s = self.state.lock().unwrap();
                         // What the automod held is handed on with the rest: the asker's own automod decides.
                         let mut known: Vec<&Message> = s
@@ -2394,10 +2760,12 @@ impl SpaceChat {
                             .map(AutomodApproval::to_json)
                             .collect();
                         let reactions = s.reaction_packets(missed.iter().map(|x| x.id.as_str()));
+                        let marks = s.mark_packets(missed.iter().map(|x| x.id.as_str()));
                         (
                             missed.iter().flat_map(|x| x.stored()).collect(),
                             approvals,
                             reactions,
+                            marks,
                         )
                     };
                     // In lots that fit one packet of the relay's 64 KB.
@@ -2436,6 +2804,15 @@ impl SpaceChat {
                     for chunk in reactions.chunks(REACTS_LOT) {
                         let _ = self.say(
                             json!({"t": "reacts", "to": writer, "r": chunk}),
+                            false,
+                            Some(&writer),
+                        );
+                    }
+                    // And the pin list that counts, and the comment switches on what was handed on: `marks`, passed
+                    // over by older builds.
+                    for chunk in marks.chunks(MARKS_LOT) {
+                        let _ = self.say(
+                            json!({"t": "marks", "to": writer, "p": chunk}),
                             false,
                             Some(&writer),
                         );
@@ -3145,6 +3522,67 @@ mod thread_tests {
             assert_eq!(&Value::Array(got), want, "reactions on {id}");
         }
         assert_eq!(THREAD_DEPTH_MOST, 3);
+    }
+
+    #[test]
+    fn the_vectors_pins_and_comment_switches_judged_by_the_roster_held_at_each_point() {
+        let v: Value = serde_json::from_str(include_str!("../../vectors/pins.json")).unwrap();
+        let space = Space::from_link(v["link"].as_str().unwrap()).unwrap();
+        let room = space.chat_room();
+        let roster = Roster::first_in(&space.owner, space.kind, &room);
+        let mut s = State::new(&Keys::generate().id(), "Reader", space, roster);
+        let ev = broadcast::channel(4096).0;
+        let packets = v["packets"].as_array().unwrap();
+        let mut next = 0;
+        for c in v["checks"].as_array().unwrap() {
+            let after = c["after"].as_u64().unwrap() as usize;
+            while next <= after {
+                let p = &packets[next];
+                hear(
+                    &mut s,
+                    p["from"].as_str().unwrap(),
+                    p["text"].as_str().unwrap(),
+                    &ev,
+                );
+                next += 1;
+            }
+            let about = c["about"].as_str().unwrap();
+            if let Some(pins) = c.get("pins") {
+                assert_eq!(&json!(s.pins()), pins, "pins: {about}");
+            }
+            for id in c["shown"].as_array().into_iter().flatten() {
+                assert!(s.get(id.as_str().unwrap()).is_some(), "{id} shown: {about}");
+            }
+            for id in c["hidden"].as_array().into_iter().flatten() {
+                assert!(
+                    s.get(id.as_str().unwrap()).is_none(),
+                    "{id} not shown: {about}"
+                );
+            }
+            for (id, open) in c["open"].as_object().into_iter().flatten() {
+                assert_eq!(
+                    &json!(s.comments_open(id)),
+                    open,
+                    "comments on {id}: {about}"
+                );
+            }
+        }
+        for (id, nc) in v["noComments"].as_object().unwrap() {
+            assert_eq!(&json!(s.get(id).unwrap().no_comments), nc, "nc of {id}");
+        }
+        // A post with comments off says so; one in a thread never does.
+        let mut post = said("p2", "w", "a post", 1, None, None);
+        post.no_comments = true;
+        assert_eq!(post.to_json()["nc"], true);
+        let mut comment = said("c9", "w", "a comment", 2, Some("p2"), None);
+        comment.no_comments = true;
+        assert!(comment.to_json().get("nc").is_none());
+        // Handed on with a history: the pin list that counts, and the switches on what is handed on.
+        let marks = s.mark_packets(["p", "q"]);
+        assert_eq!(
+            marks.len(),
+            1 + s.switches.of("p").len() + s.switches.of("q").len()
+        );
     }
 
     #[test]
