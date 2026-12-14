@@ -195,6 +195,10 @@ class Roster {
   /// Name → the owner's signature naming them admin (128 hex).
   Map<String, String> adminGrants;
   Set<String> banned;
+
+  /// Those banned by a signed `ban` packet that counts (`PROTOCOL.md`, "Moderation"), as the chat holding this roster
+  /// found them: banned as those in [banned] are. Never signed or written: not part of the roster.
+  Set<String> alsoBanned = {};
   Set<String> muted;
 
   /// The role of anyone not assigned one.
@@ -216,8 +220,14 @@ class Roster {
   /// A new space's roster: the default roles, nobody assigned.
   factory Roster.first(String owner, SpaceKind kind) => Roster(owner: owner, roles: Role.defaultsFor(kind));
 
-  /// A new space's roster in form 2, bound to its chat [room]: what every library writes from now on.
-  factory Roster.firstIn(String owner, SpaceKind kind, String room) => Roster.first(owner, kind)..room = room;
+  /// A new space's roster in form 2, bound to its chat [room]: what every library writes from now on. Its moderators may
+  /// ban too (a `ban` packet, as they can't sign the roster: `PROTOCOL.md`, "Moderation"); a roster that names no roles
+  /// still reads as [Role.defaultsFor].
+  factory Roster.firstIn(String owner, SpaceKind kind, String room) {
+    final r = Roster.first(owner, kind)..room = room;
+    r.roles.firstWhere((x) => x.id == Role.moderator).perms.add(Perm.ban);
+    return r;
+  }
 
   String get _ownerId {
     try {
@@ -278,18 +288,21 @@ class Roster {
     return roleById(named) ?? roleById(Role.member) ?? defaults[2];
   }
 
+  /// Whether [id] is banned: in the roster, or by a `ban` packet ([alsoBanned]). Never the owner.
+  bool isBanned(String id) => !isOwner(id) && (banned.contains(id) || alsoBanned.contains(id));
+
   /// Whether [id] may do [p].
   bool can(String id, Perm p) {
     if (isOwner(id)) return true;
-    if (banned.contains(id)) return false;
+    if (isBanned(id)) return false;
     if (p == Perm.speak && muted.contains(id)) return false;
     final perms = hasOwner ? roleOf(id).perms : Role.defaultsFor(SpaceKind.voice)[2].perms;
     // Whoever may send messages may comment.
     return perms.contains(p) || (p == Perm.comment && perms.contains(Perm.chat));
   }
 
-  /// Whether [id] may change the roster.
-  bool canManage(String id) => isOwner(id) || (hasOwner && !banned.contains(id) && roleOf(id).id == Role.admin);
+  /// Whether [id] may change the roster: the owner, or an admin who isn't banned.
+  bool canManage(String id) => isOwner(id) || (hasOwner && !isBanned(id) && roleOf(id).id == Role.admin);
 
   /// Whether [actor] is above [target].
   bool outranks(String actor, String target) {
@@ -480,7 +493,7 @@ class Roster {
         room: room,
         epoch: epoch,
         epochSig: epochSig,
-      );
+      )..alsoBanned = {...alsoBanned};
 
   /// The next version, unsigned: change what you like, then [signedBy]. Stays at [versionMost] there: [nextBy] says
   /// whether going on is allowed. Not for an owner to sign in form 2: an owner's roster starts an epoch ([nextBy]), and
