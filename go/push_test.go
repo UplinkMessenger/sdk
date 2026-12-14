@@ -165,6 +165,29 @@ func TestWhatShowsIsTheVectors(t *testing.T) {
 	}
 }
 
+func TestKeptPushKeysAreTheVectors(t *testing.T) {
+	v := pushVectors(t)
+	key, _ := hex.DecodeString(v.Get("key").(string))
+	p := PushKeysOf(key)
+	k := v.Get("kept").(Obj)
+	if got := string(JSON(p.JSON())); got != k.Get("text").(string) {
+		t.Fatalf("kept as %s", got)
+	}
+	if !reflect.DeepEqual(plain(t, p.JSON()), plain(t, k.Get("json"))) {
+		t.Fatal("the kept JSON isn't the vectors'")
+	}
+	for _, j := range []any{k.Get("json"), func() any { j, _ := ParseJSON([]byte(k.Get("text").(string))); return j }()} {
+		if back, ok := PushKeysFromJSON(j); !ok || !reflect.DeepEqual(back, p) {
+			t.Fatalf("read back as %+v, %v", back, ok)
+		}
+	}
+	for _, c := range k.Get("refused").([]any) {
+		if _, ok := PushKeysFromJSON(c.(Obj).Get("json")); ok {
+			t.Fatalf("took %s", c.(Obj).Get("about"))
+		}
+	}
+}
+
 func TestPushFramesAreTheVectors(t *testing.T) {
 	v := pushVectors(t)
 	p := pushKeysOfVectors(t, v)

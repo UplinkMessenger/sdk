@@ -280,16 +280,27 @@ the message. The relay's side is in `PROTOCOL.md` ("Push"); the hosted relay is 
 
 ```ts
 await chat.registerPush({ platform: 'fcm', token, wants: ['leaderPost', 'replyToMe'] });   // again when it changes
-// In the app's push handler, with the space's push keys and roster kept where it can read them:
-const hint = openHint(chat.pushKeys, data.h);
-const why = hint && hintShows(hint, { me: hub.id, roster: chat.roster, wants: ['leaderPost', 'replyToMe'] });
+// Keep the push keys (not the space's key) and roster where the push handler can read them: at open, and again
+// whenever they change. In a members-only space the keys turn when someone is put out.
+const keep = () => secureStore.set(chat.room, JSON.stringify({ keys: chat.pushKeys, roster: chat.roster }));
+keep();
+chat.on((e) => { if (e.type === 'pushKeys' || e.type === 'roster' || e.type === 'members') keep(); });
+// In the app's push handler, with the chat closed:
+const kept = JSON.parse(await secureStore.get(room));
+const hint = openHint(PushKeys.fromJson(kept.keys)!, data.h);
+const why = hint && hintShows(hint, { me, roster: Roster.fromJson(kept.roster)!, wants: ['leaderPost', 'replyToMe'] });
 if (why) notify(hint.id, why === 'replyToMe' ? `${hint.name} replied to you` : `${hint.name} posted`);
 await unregisterAllPush(hub);  // signing out; a chat unregisters by itself when its install is put out
 ```
 
-Rust: `uplink_core::push`, `chat.register_push`; Go: `RegisterPush`, `OpenHintBase64`, `HintShows`; Dart:
-`registerPush`, `openHintBase64`, `hintShows`. Examples: `js/examples/react-native-push.ts` (React Native, with
-Firebase Messaging and Notifee) and `dart/example/push.dart` (Flutter). Held to `vectors/push.json`.
+The kept keys (`{"v":1,"s":…,"t":…,"h":…,"r":…}`) open hints and nothing else: no message. Keep them in the device's
+secure store all the same.
+
+Rust: `uplink_core::push`, `chat.register_push`, `PushKeys::to_json` / `from_json`, `ChatEvent::PushKeys`; Go:
+`RegisterPush`, `OpenHintBase64`, `HintShows`, `PushKeys.JSON` / `PushKeysFromJSON`, `PushKeysEvent`; Dart:
+`registerPush`, `openHintBase64`, `hintShows`, `PushKeys.toJson` / `fromJson`, `PushKeysEvent`. Examples:
+`js/examples/react-native-push.ts` (React Native, with Firebase Messaging and Notifee) and `dart/example/push.dart`
+(Flutter). Held to `vectors/push.json`.
 
 ## From the command line
 

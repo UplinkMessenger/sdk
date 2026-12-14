@@ -8,17 +8,19 @@
  * of whoever is answered, and wakes every device in it that wants replies. Each opens the hint ({@link openHint}) and
  * shows it only where {@link hintShows} says so.
  *
- * Every name here comes from one key ({@link PushKeys.of}): the space's key today. A space whose members' key turns
- * when someone is put out (members-only spaces) moves its pushes with it, and the removed device is left registered
- * where nobody hints any more.
+ * Every name here comes from one key ({@link PushKeys.of}): the space's key, or in a members-only space the members'
+ * key, which turns when someone is put out: the pushes move with it, and the removed device is left registered where
+ * nobody hints any more. An app keeps the keys ({@link PushKeys.toJSON}), not the space's key, for its background
+ * handler, and keeps them again on the chat's `pushKeys` event.
  *
  * Nothing here needs Node: it runs under Hermes (React Native) as the rest of the library does.
  */
-import { type Keys, derive, hmac, open as openSealed, seal, sealWithNonce, toHex, utf8 } from './crypto.ts';
+import { type Keys, derive, fromHex, hmac, open as openSealed, seal, sealWithNonce, toHex, utf8 } from './crypto.ts';
 import type { Hub } from './hub.ts';
 import type { Roster } from './roster.ts';
 import { openSigned, signPacket } from './signed.ts';
-import { AHEAD_MOST_MS, NAME_MOST, cut, isId, timeOf } from './text.ts';
+import { AHEAD_MOST_MS, NAME_MOST, cut, isHex, isId, timeOf } from './text.ts';
+import { isObject } from './json.ts';
 import { base64 } from './space.ts';
 
 /** The packet kind a hint is signed as. */
@@ -40,6 +42,22 @@ const KINDS: readonly PushKind[] = ['leaderPost', 'replyToMe'];
 /** Each once, in the order first given. */
 const once = <T>(xs: readonly T[]): T[] => [...new Set(xs)];
 
+/** {@link PushKeys} as an app keeps them ({@link PushKeys.toJSON}). */
+export interface KeptPushKeys {
+  /** The form's version: 1. */
+  v: 1;
+  /** The scope (16 bytes as hex). */
+  s: string;
+  /** The token (32 bytes as hex). */
+  t: string;
+  /** The hint key (32 bytes as hex). */
+  h: string;
+  /** The reply key (32 bytes as hex). */
+  r: string;
+}
+
+const KEPT_FIELDS = ['v', 's', 't', 'h', 'r'];
+
 /** Everything a space's pushes are named and sealed with, made from one key. */
 export class PushKeys {
   /** What the relay knows the registrations and hints of this key by (16 bytes as hex). */
@@ -51,16 +69,47 @@ export class PushKeys {
   /** What a reply's bucket is a keyed hash under. */
   readonly replyKey: Uint8Array;
 
-  private constructor(key: Uint8Array) {
-    this.scope = toHex(derive(key, 'push scope').slice(0, 16));
-    this.token = toHex(derive(key, 'push token'));
-    this.hintKey = derive(key, 'push hint');
-    this.replyKey = derive(key, 'push reply');
+  private constructor(scope: string, token: string, hintKey: Uint8Array, replyKey: Uint8Array) {
+    this.scope = scope;
+    this.token = token;
+    this.hintKey = hintKey;
+    this.replyKey = replyKey;
   }
 
   /** The names made from `key` (a space's key, or the members' key where a space has one). */
   static of(key: Uint8Array): PushKeys {
-    return new PushKeys(key);
+    return new PushKeys(
+      toHex(derive(key, 'push scope').slice(0, 16)),
+      toHex(derive(key, 'push token')),
+      derive(key, 'push hint'),
+      derive(key, 'push reply'),
+    );
+  }
+
+  /**
+   * The keys as an app keeps them, to open hints where the chat isn't open (a background push handler):
+   * `{"v":1,"s":scope,"t":token,"h":hint key,"r":reply key}`, all lowercase hex, in that order. `JSON.stringify` writes
+   * it; {@link PushKeys.fromJson} reads it back.
+   *
+   * It holds no message key: the hint key opens only hints, and the token only registers. Keep it in place of the
+   * space's key, which opens every message; it is still a secret, so keep it in the device's secure store (Keychain,
+   * Keystore). In a members-only space it changes when the members' key turns (the chat's `pushKeys` event): keep the
+   * newest.
+   */
+  toJSON(): KeptPushKeys {
+    return { v: 1, s: this.scope, t: this.token, h: toHex(this.hintKey), r: toHex(this.replyKey) };
+  }
+
+  /**
+   * The keys {@link PushKeys.toJSON} kept (parsed, not the text); null where `j` isn't exactly that: `v` 1, `s` 32
+   * lowercase hex digits, `t`, `h` and `r` 64 each, and nothing else.
+   */
+  static fromJson(j: unknown): PushKeys | null {
+    if (!isObject(j)) return null;
+    const ks = Object.keys(j);
+    if (ks.length !== KEPT_FIELDS.length || !KEPT_FIELDS.every((k) => ks.includes(k))) return null;
+    if (j.v !== 1 || !isHex(j.s, 32) || !isHex(j.t, 64) || !isHex(j.h, 64) || !isHex(j.r, 64)) return null;
+    return new PushKeys(j.s, j.t, fromHex(j.h), fromHex(j.r));
   }
 
   /** The bucket `id`'s replies are pushed to: the first byte of HMAC-SHA256 of the id under the reply key. */

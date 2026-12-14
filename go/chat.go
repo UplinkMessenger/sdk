@@ -505,6 +505,10 @@ type (
 	AutomodEvent struct{ Rules AutomodRules }
 	// MembersEvent is a members-only space's member list changing ([SpaceChat.MemberList]).
 	MembersEvent struct{ List *MemberList }
+	// PushKeysEvent is a members-only space's push keys changing ([SpaceChat.PushKeys]): its members' key turned, or
+	// the first came. An app that keeps them for a background push handler ([PushKeys.JSON]) keeps these now. Never
+	// said in a space that isn't members-only, nor at open.
+	PushKeysEvent struct{ Keys PushKeys }
 	// ReactionEvent is someone reacting to message ID with Emoji (On), or taking their reaction back.
 	ReactionEvent struct {
 		ID, From, Emoji string
@@ -574,6 +578,7 @@ func (HeldEvent) chatEvent()     {}
 func (ReleasedEvent) chatEvent() {}
 func (AutomodEvent) chatEvent()  {}
 func (MembersEvent) chatEvent()  {}
+func (PushKeysEvent) chatEvent() {}
 func (ReactionEvent) chatEvent() {}
 func (PinsEvent) chatEvent()     {}
 func (CommentsEvent) chatEvent() {}
@@ -680,6 +685,9 @@ type SpaceChat struct {
 	// This device's push registration, to follow a members-only space's key.
 	pushMu  sync.Mutex
 	pushReg *pushRegistered
+	// pushScope is, in a members-only space, the scope of the push keys last told of ([PushKeysEvent]), whether or not
+	// this device registered; "" in any other space, which never tells of them. Held under pushMu.
+	pushScope string
 	// In a channel, its group's chat, which holds the roster, the list of channels and the members; and the channel as
 	// the group's list says it now (nil where the list no longer names it).
 	group   *SpaceChat
@@ -718,7 +726,7 @@ func WithRoster(r *Roster) ChatOption { return func(o *chatOptions) { o.roster =
 // OpenChat joins space's chat on hub, as name, and asks for what was missed.
 func OpenChat(ctx context.Context, hub *Hub, space Space, name string, options ...ChatOption) (*SpaceChat, error) {
 	if space.IsChannel() {
-		return nil, errors.New("uplink: a channel is opened from its group's chat: OpenChannel(id)")
+		return nil, errors.New("uplink: a channel is opened from its group's chat: group.OpenChannel(id)")
 	}
 	var o chatOptions
 	for _, opt := range options {
@@ -757,6 +765,9 @@ func openSpaceChat(ctx context.Context, hub *Hub, space Space, name string, o ch
 			group.forget(c)
 		}
 		return nil, err
+	}
+	if c.mo != nil {
+		c.pushScope = c.PushKeys().Scope
 	}
 	// Listen before joining: the room's kept packets come right after the join's answer.
 	c.off = hub.On(c.hubSaid)

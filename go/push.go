@@ -91,6 +91,40 @@ func PushKeysOf(key []byte) PushKeys {
 	}
 }
 
+// JSON answers the keys as an app keeps them, to open hints where the chat isn't open (a background push handler):
+// {"v":1,"s":scope,"t":token,"h":hint key,"r":reply key}, all lowercase hex, in that order. Read back with
+// [PushKeysFromJSON].
+//
+// It holds no message key: the hint key opens only hints, and the token only registers. Keep it in place of the
+// space's key, which opens every message; it is still a secret, so keep it in the device's secure store (Keychain,
+// Keystore). In a members-only space it changes when the members' key turns ([PushKeysEvent]): keep the newest.
+func (p PushKeys) JSON() Obj {
+	return Obj{{"v", int64(1)}, {"s", p.Scope}, {"t", p.Token}, {"h", hex.EncodeToString(p.HintKey)},
+		{"r", hex.EncodeToString(p.ReplyKey)}}
+}
+
+// PushKeysFromJSON reads the keys [PushKeys.JSON] kept ([ParseJSON]); false where j isn't exactly that: v 1, s 32
+// lowercase hex digits, t, h and r 64 each, and nothing else.
+func PushKeysFromJSON(j any) (PushKeys, bool) {
+	o, ok := j.(Obj)
+	if !ok || len(o) != 5 {
+		return PushKeys{}, false
+	}
+	if v, ok := o.Int("v"); !ok || v != 1 {
+		return PushKeys{}, false
+	}
+	s, _ := o.Str("s")
+	t, _ := o.Str("t")
+	h, _ := o.Str("h")
+	r, _ := o.Str("r")
+	if !isHex(s, 32) || !isHex(t, 64) || !isHex(h, 64) || !isHex(r, 64) {
+		return PushKeys{}, false
+	}
+	hk, _ := hex.DecodeString(h)
+	rk, _ := hex.DecodeString(r)
+	return PushKeys{Scope: s, Token: t, HintKey: hk, ReplyKey: rk}, true
+}
+
 // Bucket answers the bucket id's replies are pushed to: the first byte of HMAC-SHA256 of the id under the reply key.
 func (p PushKeys) Bucket(id string) int { return int(HMAC(p.ReplyKey, []byte(id))[0]) }
 
@@ -460,13 +494,23 @@ type pushRegistered struct {
 	scope string
 }
 
-// followPushKey registers this device in the new scope, and takes it out of the old, where a members-only space's key
-// turned since it registered for the space's pushes.
+// followPushKey tells of the new push keys ([PushKeysEvent]) where a members-only space's key turned and, where this
+// device registered for the space's pushes, registers it in the new scope and takes it out of the old, where nobody
+// hints any more.
 func (c *SpaceChat) followPushKey() {
+	p := c.PushKeys()
+	c.pushMu.Lock()
+	turned := c.pushScope != "" && c.pushScope != p.Scope
+	if turned {
+		c.pushScope = p.Scope
+	}
+	c.pushMu.Unlock()
+	if turned {
+		c.events.emit(PushKeysEvent{p})
+	}
 	if c.hub == nil || !c.hub.Info().Push {
 		return
 	}
-	p := c.PushKeys()
 	c.pushMu.Lock()
 	defer c.pushMu.Unlock()
 	if c.pushReg == nil || c.pushReg.scope == p.Scope {

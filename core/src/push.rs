@@ -99,6 +99,47 @@ impl PushKeys {
         }
     }
 
+    /// The keys as an app keeps them, to open hints where the chat isn't open (a background push handler):
+    /// `{"v":1,"s":scope,"t":token,"h":hint key,"r":reply key}`, all lowercase hex, in that order. Read back with
+    /// [PushKeys::from_json].
+    ///
+    /// It holds no message key: the hint key opens only hints, and the token only registers. Keep it in place of the
+    /// space's key, which opens every message; it is still a secret, so keep it in the device's secure store
+    /// (Keychain, Keystore). In a members-only space it changes when the members' key turns
+    /// ([crate::ChatEvent::PushKeys]): keep the newest.
+    pub fn to_json(&self) -> Value {
+        json!({
+            "v": 1,
+            "s": self.scope,
+            "t": self.token,
+            "h": hex::encode(self.hint_key),
+            "r": hex::encode(self.reply_key),
+        })
+    }
+
+    /// The keys [PushKeys::to_json] kept; `None` where `j` isn't exactly that: `v` 1, `s` 32 lowercase hex digits,
+    /// `t`, `h` and `r` 64 each, and nothing else.
+    pub fn from_json(j: &Value) -> Option<PushKeys> {
+        let o = j.as_object()?;
+        if o.len() != 5 || o.get("v")?.as_u64()? != 1 {
+            return None;
+        }
+        let hex_of = |k: &str, n: usize| {
+            o.get(k)
+                .and_then(Value::as_str)
+                .filter(|s| text::is_hex(s, n))
+                .map(String::from)
+        };
+        let key =
+            |k: &str| -> Option<[u8; 32]> { hex::decode(hex_of(k, 64)?).ok()?.try_into().ok() };
+        Some(PushKeys {
+            scope: hex_of("s", 32)?,
+            token: hex_of("t", 64)?,
+            hint_key: key("h")?,
+            reply_key: key("r")?,
+        })
+    }
+
     /// The bucket `id`'s replies are pushed to: the first byte of HMAC-SHA256 of the id under the reply key.
     pub fn bucket(&self, id: &str) -> u8 {
         crypto::hmac(&self.reply_key, id.as_bytes())[0]
@@ -533,6 +574,22 @@ mod tests {
                 hint_json(&open_hint_b64(&p, c["h"].as_str().unwrap()).unwrap()),
                 c["opened"]
             );
+        }
+    }
+
+    #[test]
+    fn kept_push_keys_are_the_vectors() {
+        let v = vectors();
+        let p = keys(&v);
+        let k = &v["kept"];
+        assert_eq!(p.to_json(), k["json"]);
+        assert_eq!(serde_json::to_string(&p.to_json()).unwrap(), k["text"]);
+        let back = PushKeys::from_json(&k["json"]).unwrap();
+        assert_eq!(back, p);
+        let text: Value = serde_json::from_str(k["text"].as_str().unwrap()).unwrap();
+        assert_eq!(PushKeys::from_json(&text), Some(p));
+        for c in k["refused"].as_array().unwrap() {
+            assert_eq!(PushKeys::from_json(&c["json"]), None, "{}", c["about"]);
         }
     }
 

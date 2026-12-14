@@ -482,6 +482,10 @@ pub enum ChatEvent {
     Profile(GroupProfile),
     /// A members-only space's member list changed ([SpaceChat::member_list]).
     Members(MemberList),
+    /// A members-only space's push keys changed ([SpaceChat::push_keys]): its members' key turned, or the first came.
+    /// An app that keeps them for a background push handler ([PushKeys::to_json]) keeps these now. Never said in a
+    /// space that isn't members-only, nor at open.
+    PushKeys(PushKeys),
     /// A moderator hid message `id` (by `from`) for review, or showed it again (`on` false). For everyone but its writer a
     /// [ChatEvent::Held] or [ChatEvent::Released] comes with it.
     Hidden {
@@ -565,6 +569,9 @@ struct State {
     /// This device's push registration and the scope it was made in, to make again when a members-only space's key
     /// turns.
     push_reg: Option<(PushRegistration, String)>,
+    /// In a members-only space, the scope of the push keys last told of ([ChatEvent::PushKeys]), whether or not this
+    /// device registered; `None` in any other space, which never tells of them.
+    push_scope: Option<String>,
     /// In a channel, its group's chat, which holds the roster, the list of channels and the members.
     group: Option<SpaceChat>,
     /// In a channel, the channel as its group's list says it now: the group hands it on whenever the list changes,
@@ -687,6 +694,7 @@ impl State {
             answered: HashMap::new(),
             mo: None,
             push_reg: None,
+            push_scope: None,
             group: None,
             channel: None,
             roster_out: vec![],
@@ -2376,7 +2384,7 @@ impl SpaceChat {
     ) -> Result<SpaceChat, Error> {
         if space.channel_of.is_some() {
             return Err(Error::Other(
-                "a channel is opened from its group's chat: open_channel(id)".into(),
+                "a channel is opened from its group's chat: group.open_channel(id)".into(),
             ));
         }
         Self::start(hub, space, name, held, members, None).await
@@ -2413,6 +2421,7 @@ impl SpaceChat {
                 .filter(|m| m.room == st_room && m.owner == space.owner)
                 .unwrap_or_else(|| MembersState::new(&space.owner, &st_room));
             state.mo = Some(members_chat::ChatMembers::new(st, channel));
+            state.push_scope = Some(PushKeys::of(&state.push_key()).scope);
         }
         if let Some((g, entry)) = &group {
             state.group = Some(g.clone());
@@ -2946,11 +2955,26 @@ impl SpaceChat {
         Ok(())
     }
 
-    /// Where a members-only space's key turned since this device registered for its pushes: registers it in the new
-    /// scope and takes it out of the old, where nobody hints any more.
+    /// Where a members-only space's key turned: tells of the new push keys ([ChatEvent::PushKeys]) and, where this
+    /// device registered for the space's pushes, registers it in the new scope and takes it out of the old, where
+    /// nobody hints any more.
     pub(crate) fn follow_push_key(&self) {
         let keys = self.push_keys();
-        let Some((reg, scope)) = self.state.lock().unwrap().push_reg.clone() else {
+        let (turned, reg) = {
+            let mut s = self.state.lock().unwrap();
+            let turned = match &s.push_scope {
+                Some(was) if *was != keys.scope => {
+                    s.push_scope = Some(keys.scope.clone());
+                    true
+                }
+                _ => false,
+            };
+            (turned, s.push_reg.clone())
+        };
+        if turned {
+            let _ = self.events.send(ChatEvent::PushKeys(keys.clone()));
+        }
+        let Some((reg, scope)) = reg else {
             return;
         };
         if scope == keys.scope || !self.hub.info().push {

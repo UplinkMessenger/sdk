@@ -419,6 +419,12 @@ export type ChatEvent =
   | { type: 'report'; report: Report }
   /** A members-only space's member list changed ({@link SpaceChat.memberList}). */
   | { type: 'members'; list: MemberList }
+  /**
+   * A members-only space's push keys changed ({@link SpaceChat.pushKeys}): its members' key turned, or the first came.
+   * An app that keeps them for a background push handler ({@link PushKeys.toJSON}) keeps these now. Never said in a
+   * space that isn't members-only, nor at open.
+   */
+  | { type: 'pushKeys'; keys: PushKeys }
   /** The relay connection closed (`code` as the hub's {@link HubEvent} said it). */
   | { type: 'closed'; code: number | null };
 
@@ -543,7 +549,7 @@ export class SpaceChat {
    * stays its first writer's, and what was edited or deleted meanwhile is heard for them.
    */
   static async open(hub: Hub, space: Space, name: string, options: { roster?: Roster | null; messages?: readonly Message[]; members?: MembersState | unknown } = {}): Promise<SpaceChat> {
-    if (space.channelOf) throw new Error("a channel is opened from its group's chat: group.channel(id)");
+    if (space.channelOf) throw new Error("a channel is opened from its group's chat: group.openChannel(id)");
     return SpaceChat.#start(new SpaceChat(hub, space, name), options, null);
   }
 
@@ -566,6 +572,8 @@ export class SpaceChat {
       const st = options.members;
       chat.#members = st instanceof MembersState ? st : MembersState.fromJson(st ?? null, space.owner, chat.room);
     }
+    // Pushes are told of from here on, when they change: the keys held at open are the app's to keep as it opens.
+    if (chat.#members) chat.#pushScope = chat.pushKeys.scope;
     try {
       if (mo) chat.#relayChecks = (await hub.joinRoom(chat.room, space.chatToken, { mo })).mo === true;
       else await hub.join(chat.room, space.chatToken);
@@ -809,11 +817,24 @@ export class SpaceChat {
   /** This device's push registration and the scope it was made in, to make again when a members-only key turns. */
   #pushReg: { reg: PushRegistration; scope: string } | null = null;
 
-  /** Where the key turned since this device registered for pushes: registers it in the new scope, out of the old. */
+  /**
+   * In a members-only space, the scope of the push keys last told of (a `pushKeys` event), whether or not this device
+   * registered; null in any other space, which never tells of them.
+   */
+  #pushScope: string | null = null;
+
+  /**
+   * Where a members-only space's key turned: tells of the new push keys (a `pushKeys` event) and, where this device
+   * registered for the space's pushes, registers it in the new scope, out of the old.
+   */
   #followPushKey(): void {
+    const keys = this.pushKeys;
+    if (this.#pushScope !== null && this.#pushScope !== keys.scope) {
+      this.#pushScope = keys.scope;
+      this.#events.emit({ type: 'pushKeys', keys });
+    }
     const was = this.#pushReg;
     if (!was || !this.hub.info?.push) return;
-    const keys = this.pushKeys;
     if (keys.scope === was.scope) return;
     try {
       this.hub.sendJson(unregFrame(was.scope));
@@ -2005,7 +2026,10 @@ export class SpaceChat {
     this.#sayList(u.list, u.pages, null);
     this.#sayBoxes(u.issuer, u.boxes, null);
     for (const m of u.added) this.#invite(m, u);
-    if (u.newKey) this.#followPushKey();
+    if (u.newKey) {
+      this.#followPushKey();
+      for (const c of this.#channelChats) c.#followPushKey();
+    }
     this.#events.emit({ type: 'members', list: u.list });
     return u;
   }

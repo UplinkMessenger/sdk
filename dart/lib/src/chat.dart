@@ -784,6 +784,8 @@ class SpaceChat {
           : MembersState(space.owner, chat.room);
       chat._mo = _MembersChat(st);
     }
+    // Members-only: the push keys told of from here on are those that differ from these.
+    if (chat._mo != null) chat._pushScope = chat.pushKeys.scope;
     try {
       final mo = space.membersJoin;
       if (mo != null) {
@@ -1022,12 +1024,22 @@ class SpaceChat {
   /// This device's push registration and the scope it was made in, to make again when a members-only key turns.
   (PushRegistration, String)? _pushReg;
 
-  /// Where a members-only space's key turned since this device registered for its pushes: registers it in the new
-  /// scope and takes it out of the old, where nobody hints any more.
+  /// In a members-only space, the scope of the push keys last told of ([PushKeysEvent]), whether or not this device
+  /// registered; null in any other space, which never tells of them.
+  String? _pushScope;
+
+  /// Where a members-only space's key turned: tells of the new push keys ([PushKeysEvent]) and, where this device
+  /// registered for the space's pushes, registers it in the new scope and takes it out of the old, where nobody hints
+  /// any more.
   void _followPushKey() {
+    final keys = pushKeys;
+    final told = _pushScope;
+    if (told != null && told != keys.scope) {
+      _pushScope = keys.scope;
+      _emit(PushKeysEvent(keys));
+    }
     final was = _pushReg;
     if (was == null || !hub.info.push) return;
-    final keys = pushKeys;
     if (keys.scope == was.$2) return;
     try {
       hub.sendJson(unregFrame(was.$2));

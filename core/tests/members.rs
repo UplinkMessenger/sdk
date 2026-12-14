@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 
 use serde_json::{json, Value};
 use uplink_core::members::{self, *};
-use uplink_core::{crypto, Keys, Platform, PushKind, PushRegistration, Space};
+use uplink_core::{crypto, ChatEvent, Keys, Platform, PushKeys, PushKind, PushRegistration, Space};
 
 mod common;
 use common::*;
@@ -163,6 +163,66 @@ fn members_are_as_the_vectors_say() {
             .is_some();
         assert_eq!(got, c["read"] == true, "{}", s(c, "why"));
     }
+}
+
+/// The push keys a chat told of ([ChatEvent::PushKeys]), oldest first.
+fn push_keys_told(t: &Tester) -> Vec<PushKeys> {
+    t.events
+        .lock()
+        .unwrap()
+        .iter()
+        .filter_map(|e| match e {
+            ChatEvent::PushKeys(k) => Some(k.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn kept_push_keys_follow_the_members_key() {
+    let (url, r) = relay().await;
+    let owner_keys = Keys::generate();
+    let space = Space::create_members_only("Paid", &owner_keys);
+    let mut owner = Tester::new(&url, Some(owner_keys)).await;
+    owner.open(space.clone(), None).await;
+    let (mut alice, bob) = (Tester::new(&url, None).await, Tester::new(&url, None).await);
+    owner
+        .chat()
+        .add_members(&[alice.keys.public_hex(), bob.keys.public_hex()])
+        .unwrap();
+    alice.open_invite().await;
+    settle().await;
+    // What Alice's app keeps, with no registration: the keys, not the space's key.
+    let before = alice.chat().push_keys().to_json();
+    let text = serde_json::to_string(&before).unwrap();
+    assert!(!text.contains(&hex::encode(space.key())));
+    assert!(push_keys_told(&alice).is_empty(), "told of at open");
+
+    owner.chat().remove_member(&bob.keys.id()).unwrap();
+    eventually(|| !push_keys_told(&alice).is_empty() && push_keys_told(&owner).len() == 2).await;
+    let told = push_keys_told(&alice);
+    assert_eq!(told.len(), 1);
+    assert_ne!(told[0].scope, before["s"]);
+    assert_eq!(told[0], alice.chat().push_keys());
+    // The owner made the first key with the first members, then the next: told of each.
+    assert_eq!(push_keys_told(&owner).len(), 2);
+    assert_eq!(push_keys_told(&owner).last(), Some(&told[0]));
+
+    // Kept as text, read back in a background handler, they open a hint said after the turn; those kept before don't.
+    let kept = serde_json::to_string(&told[0].to_json()).unwrap();
+    let after = PushKeys::from_json(&serde_json::from_str(&kept).unwrap()).unwrap();
+    let old = PushKeys::from_json(&serde_json::from_str(&text).unwrap()).unwrap();
+    let hints_from = r.lock().unwrap().hints.len();
+    owner.chat().send("after").await.unwrap();
+    eventually(|| r.lock().unwrap().hints.len() > hints_from).await;
+    let (scope, h, _) = r.lock().unwrap().hints[hints_from].clone();
+    assert_eq!(scope, after.scope);
+    let hint = uplink_core::push::open_hint_b64(&after, &h).expect("opens with the kept keys");
+    assert_eq!(hint.from, owner.keys.id());
+    assert!(
+        uplink_core::push::open_hint_b64(&old, &h).is_none(),
+        "opens with keys kept before"
+    );
 }
 
 #[tokio::test]
