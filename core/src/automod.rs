@@ -254,6 +254,7 @@ pub(crate) static DEFAULT_RULES: AutomodRules = AutomodRules::DEFAULT;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AutomodReason {
     /// `slur`, `hate`, `threat`, `selfharm`, `harassment`, `sexual`, `profanity`, `spam` or `custom` (the lexicon's).
+    /// `moderator` where a moderator hid the message for review ([crate::chat::SpaceChat::hide]).
     pub category: String,
     /// 1 to 4.
     pub severity: u8,

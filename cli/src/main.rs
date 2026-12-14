@@ -528,6 +528,16 @@ fn event_json(e: &ChatEvent) -> Option<serde_json::Value> {
             json!({"type": "roster", "epoch": r.epoch, "version": r.version})
         }
         ChatEvent::Removed { banned } => json!({"type": "removed", "banned": banned}),
+        ChatEvent::Hidden { id, from, on, by } => {
+            json!({"type": "hidden", "id": id, "from": from, "on": on, "by": by})
+        }
+        ChatEvent::Timeout {
+            member,
+            until,
+            channel,
+        } => json!({"type": "timeout", "member": member, "until": until, "channel": channel}),
+        ChatEvent::Banned { member, on } => json!({"type": "banned", "member": member, "on": on}),
+        ChatEvent::Report(_) => return None,
         ChatEvent::Closed { code } => json!({"type": "closed", "code": code}),
         ChatEvent::Members(l) => {
             json!({"type": "members", "version": l.version, "epoch": l.epoch, "count": l.count})

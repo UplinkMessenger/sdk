@@ -129,6 +129,7 @@ fn main() {
         packet: None,
         edit_packet: None,
         automod: None,
+        hidden: None,
     };
     let card_only = Message {
         text: String::new(),
@@ -174,9 +175,13 @@ fn main() {
     .map(|(packet, kind, room, reads)| json!({"packet": packet, "kind": kind, "room": room, "reads": reads}));
 
     // Rosters of form 2: the owner's first (epoch 1) and an admin's after it, each good in this space alone.
-    let mut two = Roster::first_in(&a.public_hex(), SpaceKind::Text, &room)
-        .next_by(&a.id())
-        .unwrap();
+    // With the roles a new space had before its moderators could ban, as these vectors were written.
+    let mut two = Roster {
+        roles: Role::defaults_for(SpaceKind::Text),
+        ..Roster::first_in(&a.public_hex(), SpaceKind::Text, &room)
+    }
+    .next_by(&a.id())
+    .unwrap();
     two.banned.insert("cd".repeat(16));
     two.grant_admin(&a, &b.id());
     let two = two.signed_by(&a);
