@@ -32,6 +32,19 @@ test('hints seal byte for byte, and open', () => {
   }
 });
 
+test('kept push keys are the vectors: written byte for byte, read back, and what is refused', () => {
+  const k = v.kept;
+  assert.deepEqual(keys.toJSON(), k.json);
+  assert.equal(JSON.stringify(keys), k.text);
+  for (const j of [k.json, JSON.parse(k.text)]) {
+    const back = PushKeys.fromJson(j)!;
+    assert.deepEqual([back.scope, back.token, back.hintKey, back.replyKey], [keys.scope, keys.token, keys.hintKey, keys.replyKey]);
+    assert.notEqual(openHint(back, v.sealed[0].h), null);
+  }
+  for (const c of k.refused) assert.equal(PushKeys.fromJson(c.json), null, c.about);
+  assert.equal(PushKeys.fromJson(k.text), null, 'the text, not parsed');
+});
+
 test('what opens is the vectors', () => {
   for (const c of v.opens) {
     const h = openHint(keys, c.h);

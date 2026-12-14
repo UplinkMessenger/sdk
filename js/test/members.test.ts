@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  type ChatEvent, type HubEvent, type Invite, type Message, DAY_MS, Keys, MemberList, MembersAdmin, MembersState, Space,
+  type ChatEvent, type HubEvent, type Invite, type Message, DAY_MS, Keys, MemberList, MembersAdmin, MembersState, PushKeys, Space,
   type PushKind, SpaceChat, frameEpoch, openHint, membersRoom, open, openBox, openFrame, owedEpochs, parse, planUpdate, stringify,
 } from '../src/index.ts';
 import type { Hub } from '../src/hub.ts';
@@ -101,6 +101,44 @@ test('members let in by public key read each other; a stranger with the seed rea
   }
   // An open space's sealing, tried on a members-only room's packets, opens nothing.
   assert.ok(relay.frames.every((f) => open(space.key, f.payload) === null));
+});
+
+test("kept push keys follow the members' key: the new ones open what is said after the turn, the old ones don't", async () => {
+  const { relay, space, admin } = await setup();
+  const ownerTold: PushKeys[] = [];
+  admin.chat.on((e) => void (e.type === 'pushKeys' && ownerTold.push(e.keys)));
+  const alice = person(relay, 'Alice');
+  const bob = person(relay, 'Bob');
+  admin.addMembers([alice.keys.publicHex, bob.keys.publicHex]);
+  await settle();
+  await alice.openFrom();
+  await settle();
+  // What Alice's app keeps, with no registration: the push keys as text, not the space's key.
+  const before = JSON.stringify(alice.chat.pushKeys);
+  assert.ok(!before.includes(Buffer.from(space.key).toString('hex')));
+  const told = () => alice.events.flatMap((e) => (e.type === 'pushKeys' ? [e.keys] : []));
+  assert.deepEqual(told(), [], 'told of at open');
+
+  admin.removeMember(bob.keys.id);
+  await settle();
+  assert.equal(told().length, 1);
+  const turned = told()[0]!;
+  assert.notEqual(turned.scope, JSON.parse(before).s);
+  assert.deepEqual(turned.toJSON(), alice.chat.pushKeys.toJSON());
+  // The owner made the first key with the first members, then the next: told of each.
+  assert.equal(ownerTold.length, 2);
+  assert.deepEqual(ownerTold.at(-1)!.toJSON(), turned.toJSON());
+
+  // Kept as text, read back in a background handler, they open a hint said after the turn; those kept before don't.
+  const after = PushKeys.fromJson(JSON.parse(JSON.stringify(turned)))!;
+  const old = PushKeys.fromJson(JSON.parse(before))!;
+  const hintsFrom = relay.hints.length;
+  await admin.chat.send('after');
+  await settle();
+  const hint = relay.hints[hintsFrom]!;
+  assert.equal(hint.scope, after.scope);
+  assert.equal(openHint(after, hint.h)?.from, admin.chat.hub.id);
+  assert.equal(openHint(old, hint.h), null, 'opens with keys kept before');
 });
 
 test('a removed member is told, and can open nothing said after, with every key they ever held', async () => {

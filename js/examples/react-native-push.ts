@@ -12,14 +12,18 @@
  * messaging().setBackgroundMessageHandler((m) => handleBackgroundPush(m, notifee, loadState));
  * // Once signed in and the space's chat is open:
  * const stop = await startPushes(chat, messaging(), notifee, Platform.OS === 'ios' ? 'apns' : 'fcm');
+ * const stopKeeping = await keepPushState(chat, loadState, saveState);
  * ```
+ *
+ * `loadState` and `saveState` read and write {@link PushState} as JSON in the device's secure store (react-native-keychain,
+ * expo-secure-store): it holds each space's push keys, which open hints, though not messages.
  *
  * On iOS a background push (`content-available`) wakes the app only now and then; for every one to be seen, register
  * with `ios: 'nse'` and open the hint in a notification service extension (in Swift, with the same steps as
  * {@link handleBackgroundPush}). On Android a data message always comes to the handler.
  */
 import {
-  type Hint, type PushKind, PushKeys, Roster, type SpaceChat, fromHex, hintShows, openHint, unregisterAllPush,
+  type Hint, type KeptPushKeys, type PushKind, PushKeys, Roster, type SpaceChat, hintShows, openHint, unregisterAllPush,
 } from '../src/index.ts';
 
 /** The part of `@react-native-firebase/messaging` used here. */
@@ -89,22 +93,56 @@ export async function signOut(chat: SpaceChat, messaging: Messaging): Promise<vo
 }
 
 /**
- * What a background push needs, kept by the app where its JS can read it without the chat open (an encrypted store):
- * each space's push key and roster, as `{ [scope]: { key, roster } }`, and this install's id.
+ * What a background push needs, kept by the app where its JS can read it without the chat open (the device's secure
+ * store): each space's push keys as kept ({@link PushKeys.toJSON}) and roster, by the scope a push names, with the chat
+ * room they came from; and this install's id. Never the space's key: the push keys open hints and nothing else.
  */
 export interface PushState {
   me: string;
-  spaces: Record<string, { key: string; roster: unknown }>;
+  spaces: Record<string, { room: string; keys: KeptPushKeys; roster: unknown }>;
 }
 
 /**
- * Keeps what {@link handleBackgroundPush} needs for `chat`'s space. Call it when the chat opens and on each `roster`
- * event, so the roster a hint is judged by is the newest held.
+ * Keeps what {@link handleBackgroundPush} needs for `chat`'s space: its push keys and roster, in place of what was kept
+ * from the same chat before. Call it when the chat opens, and on each `roster`, `pushKeys` and `members` event
+ * ({@link keepPushState} does), so the keys are the newest (in a members-only space they turn when someone is put out,
+ * and the old scope is dropped) and the roster a hint is judged by is too.
  */
 export function pushStateOf(chat: SpaceChat, state: PushState): PushState {
   const keys = chat.pushKeys;
-  const key = Array.from(chat.space.key, (b) => b.toString(16).padStart(2, '0')).join('');
-  return { me: chat.hub.id, spaces: { ...state.spaces, [keys.scope]: { key, roster: chat.roster.toJSON() } } };
+  const spaces = Object.fromEntries(Object.entries(state.spaces).filter(([, s]) => s.room !== chat.room));
+  spaces[keys.scope] = { room: chat.room, keys: keys.toJSON(), roster: chat.roster.toJSON() };
+  return { me: chat.hub.id, spaces };
+}
+
+/**
+ * Keeps `chat`'s part of the {@link PushState} now and whenever it changes: on `roster`, `pushKeys` and `members`
+ * events. Put out of the space, its part is dropped. Answers the function that stops it.
+ */
+export async function keepPushState(
+  chat: SpaceChat,
+  load: () => Promise<PushState>,
+  save: (s: PushState) => Promise<void>,
+): Promise<() => void> {
+  // One save at a time, in order, so an older state never lands after a newer one.
+  let saving = Promise.resolve();
+  const keep = (drop = false) => {
+    saving = saving
+      .then(async () => {
+        const st = await load();
+        const next = drop
+          ? { ...st, spaces: Object.fromEntries(Object.entries(st.spaces).filter(([, s]) => s.room !== chat.room)) }
+          : pushStateOf(chat, st);
+        await save(next);
+      })
+      .catch((err) => console.warn('pushes:', (err as Error).message));
+    return saving;
+  };
+  await keep();
+  return chat.on((e) => {
+    if (e.type === 'roster' || e.type === 'pushKeys' || e.type === 'members') void keep();
+    else if (e.type === 'removed') void keep(true);
+  });
 }
 
 /** A push that came while the app was in the background: opened and shown, or dropped. */
@@ -112,9 +150,11 @@ export async function handleBackgroundPush(m: RemoteMessage, notifee: Notifee, l
   const state = await loadState();
   const scope = typeof m.data?.s === 'string' ? m.data.s : '';
   const space = state.spaces[scope];
+  const keys = space && PushKeys.fromJson(space.keys);
   const roster = space && Roster.fromJson(space.roster);
-  if (!space || !roster) return;
-  await show(m, notifee, { keys: PushKeys.of(fromHex(space.key)), me: state.me, roster });
+  // Keys kept from before a members-only key turned name another scope, and open nothing said since.
+  if (!keys || keys.scope !== scope || !roster) return;
+  await show(m, notifee, { keys, me: state.me, roster });
 }
 
 /** Opens the push's hint and shows it where it is for this device; drops it otherwise. */

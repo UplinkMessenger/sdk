@@ -450,6 +450,23 @@ one), says `unreg` for the old scope and `reg` for the new; a device told it is 
 - the **reply key** `derive(K, "push reply")`. An install's **bucket** is the first byte of HMAC-SHA256 of its id
   (32 hex, as UTF-8) under the reply key: 0 to 255.
 
+**Kept keys.** An app opens hints where the chat isn't open (a background push handler, a notification service
+extension), so it keeps these four where that code can read them, in this form, the keys in this order:
+
+```json
+{"v":1,"s":<scope, 32 hex>,"t":<token, 64 hex>,"h":<hint key, 64 hex>,"r":<reply key, 64 hex>}
+```
+
+All hex is lowercase. A reader takes it only where it is an object with exactly these five fields, `v` the number 1,
+`s` 32 hex digits and `t`, `h` and `r` 64 each; anything else is refused, not read in part. It holds no key that opens a
+message: the hint key opens only hints, and the token only registers and hints. An app keeps this, **not the space's
+key** (or an epoch's), which opens everything said; it is still a secret, kept in the device's secure store (Keychain,
+Keystore). In a members-only space the keys change when the epoch key turns, or when the first comes: the chat says so
+(`pushKeys` in JavaScript, `ChatEvent::PushKeys` in Rust, `PushKeysEvent` in Go and Dart) whenever its push keys' scope
+is no longer the last it told of, never at open and never in a space that isn't members-only. The app keeps the new keys
+in place of the old, which name a scope nobody hints in and open nothing said since. `vectors/push.json` (`kept`) holds
+the form, byte for byte, and forms that must be refused.
+
 ### The hint
 
 Sent beside each message that may wake someone, never instead of it:
