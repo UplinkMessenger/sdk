@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -405,6 +406,84 @@ func mustList(t *testing.T) func(*MemberList, error) *MemberList {
 			t.Fatal(err)
 		}
 		return l
+	}
+}
+
+// pushKeysTold answers the push keys p's chat told of ([PushKeysEvent]), oldest first.
+func (p *tester) pushKeysTold() []PushKeys {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	var out []PushKeys
+	for _, e := range p.events {
+		if k, ok := e.(PushKeysEvent); ok {
+			out = append(out, k.Keys)
+		}
+	}
+	return out
+}
+
+func TestKeptPushKeysFollowTheMembersKey(t *testing.T) {
+	r := newTestRelay(t)
+	ownerKeys, _ := GenerateKeys()
+	space := CreateMembersOnlySpace("Paid", ownerKeys)
+	owner := newTester(t, r, ownerKeys)
+	owner.open(t, space, nil)
+	alice, bob := newTester(t, r, nil), newTester(t, r, nil)
+	must := mustList(t)
+	must(owner.chat.AddMembers([]string{alice.keys.PublicHex(), bob.keys.PublicHex()}))
+	alice.openInvite(t)
+	settleGo()
+	// What Alice's app keeps, with no registration: the keys, not the space's key.
+	before := string(JSON(alice.chat.PushKeys().JSON()))
+	if strings.Contains(before, hex.EncodeToString(space.Key())) {
+		t.Fatal("the space's key is kept")
+	}
+	if len(alice.pushKeysTold()) != 0 {
+		t.Fatal("told of at open")
+	}
+
+	must(owner.chat.RemoveMember(bob.keys.ID()))
+	eventuallyIn(t, func() bool { return len(alice.pushKeysTold()) > 0 && len(owner.pushKeysTold()) == 2 })
+	told := alice.pushKeysTold()
+	if len(told) != 1 || !reflect.DeepEqual(told[0], alice.chat.PushKeys()) {
+		t.Fatalf("told of %+v", told)
+	}
+	read := func(s string) PushKeys {
+		j, err := ParseJSON([]byte(s))
+		if err != nil {
+			t.Fatal(err)
+		}
+		k, ok := PushKeysFromJSON(j)
+		if !ok {
+			t.Fatalf("can't read %s", s)
+		}
+		return k
+	}
+	old := read(before)
+	if told[0].Scope == old.Scope {
+		t.Fatal("the push scope didn't move")
+	}
+	// The owner made the first key with the first members, then the next: told of each.
+	if o := owner.pushKeysTold(); !reflect.DeepEqual(o[1], told[0]) {
+		t.Fatalf("the owner was told of %+v", o)
+	}
+
+	// Kept as text, read back in a background handler, they open a hint said after the turn; those kept before don't.
+	after := read(string(JSON(told[0].JSON())))
+	hintsFrom := len(r.hintsFrom(0))
+	if _, err := owner.chat.Send("after"); err != nil {
+		t.Fatal(err)
+	}
+	eventuallyIn(t, func() bool { return len(r.hintsFrom(hintsFrom)) > 0 })
+	h := r.hintsFrom(hintsFrom)[0]
+	if h.scope != after.Scope {
+		t.Fatalf("hinted in %s", h.scope)
+	}
+	if hint, ok := OpenHintBase64(after, h.h); !ok || hint.From != owner.keys.ID() {
+		t.Fatal("the kept keys don't open the hint")
+	}
+	if _, ok := OpenHintBase64(old, h.h); ok {
+		t.Fatal("keys kept before open the hint")
 	}
 }
 
