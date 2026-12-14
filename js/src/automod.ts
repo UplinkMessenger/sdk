@@ -15,7 +15,7 @@ export type AutomodLevel = 'off' | 'relaxed' | 'standard' | 'strict';
 export type AutomodAction = 'allow' | 'hold' | 'block';
 
 /** Why. */
-export type AutomodCategory = 'slur' | 'hate' | 'threat' | 'selfharm' | 'harassment' | 'sexual' | 'profanity' | 'spam' | 'custom';
+export type AutomodCategory = 'slur' | 'hate' | 'threat' | 'selfharm' | 'harassment' | 'sexual' | 'profanity' | 'spam' | 'custom' | 'moderator';
 
 /** What a local model reviewing held messages may do: nothing, say what it thinks, or let through and take away. */
 export type AutomodAi = 'off' | 'suggest' | 'act';

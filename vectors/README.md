@@ -43,3 +43,8 @@ hidden, and whether each post's comments are open, by the roster held then. Writ
 profiles): what is made from a group's seed for it and its channels (members-only too), signed packets a reader hears
 in the group's room and its channels' in order, with checks of the channels, the profile and what each channel shows,
 and profile packets read alone. Written by `node vectors/groups.ts > vectors/groups.json`.
+
+`moderation.json` holds moderation ([PROTOCOL.md](../PROTOCOL.md), Moderation): signed `hide`, `tmo`, `ban` and `rkeys`
+packets a reader hears in order with the messages they act on, and what it then shows, holds for review, takes as banned
+and sends reports to, by the roster held then; who may do what to whom (`may`); evidence that checks out and evidence
+that doesn't; and a sealed report with what it opens to. Written by `node vectors/moderation.ts > vectors/moderation.json`.

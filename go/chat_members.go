@@ -429,7 +429,7 @@ func (c *SpaceChat) askList() {
 
 func (c *SpaceChat) removedFromList() {
 	c.mu.Lock()
-	banned := c.roster.Banned[c.me]
+	banned := c.roster.IsBanned(c.me)
 	c.mu.Unlock()
 	// Put out: no more pushes of the space to this device.
 	if c.hub != nil && c.hub.Info().Push {

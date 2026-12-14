@@ -101,7 +101,8 @@ func TestAnEmojiIsAReactions(t *testing.T) {
 	}
 }
 
-// relay is a hub in memory: what one chat says reaches every other in the room once settle is called, in order.
+// relay is a hub in memory: what one chat says reaches every other in the room once settle is called, in order; a
+// packet to one person reaches their chats.
 type relay struct{ chats []*SpaceChat }
 
 // open opens space's chat as keys, as OpenChat does, on a hub that only queues what is said.
@@ -129,6 +130,17 @@ func (r *relay) settle() {
 			for _, f := range q {
 				b, ok := f[1].([]byte)
 				if !ok || f[0] != any(websocket.MessageBinary) || len(b) < 17 {
+					continue
+				}
+				// A packet to one person (a report): to every chat of theirs.
+				if b[0] == KindToPeer && len(b) > 21 {
+					moved = true
+					to := hex.EncodeToString(b[5:21])
+					for _, o := range r.chats {
+						if o.me == to {
+							o.hubSaid(PacketEvent{From: c.hub.id, Payload: b[21:]})
+						}
+					}
 					continue
 				}
 				if b[0] != KindToRoom && b[0] != KindToRoomKept && b[0] != KindToRoomReaction {

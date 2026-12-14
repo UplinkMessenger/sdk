@@ -24,6 +24,8 @@ import 'groups.dart';
 import 'hub.dart';
 import 'json.dart';
 import 'members.dart';
+import 'moderation.dart' hide verifyEvidence;
+import 'moderation.dart' as moderation show verifyEvidence;
 import 'pins.dart' hide mayPin, mayTurnComments;
 import 'pins.dart' as rules show mayPin, mayTurnComments;
 import 'push.dart';
@@ -66,8 +68,14 @@ const _waitingMost = 1000;
 const _asideMost = 1000;
 const _marksLot = 100;
 
-/// What `marks` hands on: pin lists, comment switches, a group's channels and its profile.
-const _markKinds = {'pins', 'cmts', 'group', 'gprof'};
+/// What `marks` hands on: pin lists, comment switches, a group's channels and its profile, and the moderation packets.
+const _markKinds = {'pins', 'cmts', 'group', 'gprof', 'hide', 'tmo', 'ban', 'rkeys'};
+
+/// Why a message a moderator hid is held.
+const _hiddenVerdict = AutomodVerdict(AutomodAction.hold, 0, [AutomodReason(moderatorCategory, 0, '')]);
+
+/// The signer of the last of [l], or nobody.
+String _lastBy(List<HideSwitch> l) => l.isEmpty ? '' : l.last.by;
 
 /// How deep comments nest: a post is 0, a comment on it 1, a reply to the comment 2, a reply to that 3. A message one
 /// deeper is refused at the writer and dropped by readers.
@@ -217,6 +225,10 @@ class Message {
   /// Where the automod held or blocked it ([SpaceChat.held]): why. On this install's own message, held: the others see
   /// it only once a moderator lets it through.
   AutomodVerdict? automod;
+
+  /// On this install's own message, where a moderator hid it for review ([SpaceChat.hide]): who, and when. The others
+  /// see it only once it is shown again.
+  ({String by, int at})? hidden;
 
   /// The message as said in the room: who wrote it is not in it, since the hub says who sent it.
   Map<String, Object?> toJson() => {
@@ -546,6 +558,67 @@ final class ProfileEvent extends ChatEvent {
   final GroupProfile profile;
 }
 
+/// A moderator hid message [id] (by [from]) for review, or showed it again ([on] false). For everyone but its writer a
+/// [HeldEvent] or [ReleasedEvent] comes with it.
+final class HiddenEvent extends ChatEvent {
+  const HiddenEvent(this.id, this.from, {required this.on, required this.by});
+  final String id;
+  final String from;
+  final bool on;
+  final String by;
+}
+
+/// [member]'s timeout changed: until when they are timed out now (null: they aren't), everywhere or in [channel].
+final class TimeoutEvent extends ChatEvent {
+  const TimeoutEvent(this.member, this.until, this.channel);
+  final String member;
+  final int? until;
+  final String? channel;
+}
+
+/// [member] was banned by a `ban` packet, or the ban was lifted ([on] false). A roster's bans come in [RosterEvent].
+final class BannedEvent extends ChatEvent {
+  const BannedEvent(this.member, {required this.on});
+  final String member;
+  final bool on;
+}
+
+/// A report reached this install, one of the keys reports go to ([SpaceChat.reportKeys]).
+final class ReportEvent extends ChatEvent {
+  const ReportEvent(this.report);
+  final Report report;
+}
+
+/// What [SpaceChat.ban] did: whether they are off the member list now (null in a space that has none).
+class BanResult {
+  const BanResult(this.removedFromList);
+  final bool? removedFromList;
+
+  @override
+  bool operator ==(Object other) => other is BanResult && other.removedFromList == removedFromList;
+
+  @override
+  int get hashCode => removedFromList.hashCode;
+
+  @override
+  String toString() => 'BanResult(removedFromList: $removedFromList)';
+}
+
+/// What [SpaceChat.kick] did: whether they are off the member list now (false in a space that has none).
+class KickResult {
+  const KickResult(this.removedFromList);
+  final bool removedFromList;
+
+  @override
+  bool operator ==(Object other) => other is KickResult && other.removedFromList == removedFromList;
+
+  @override
+  int get hashCode => removedFromList.hashCode;
+
+  @override
+  String toString() => 'KickResult(removedFromList: $removedFromList)';
+}
+
 /// This install was put out of the space.
 final class RemovedEvent extends ChatEvent {
   const RemovedEvent({required this.banned});
@@ -663,6 +736,20 @@ class SpaceChat {
   GroupList? _groupList;
   HeldProfile? _profile;
 
+  /// Hide switches on this room's messages; and, in the group (or a space with no channels), timeouts, bans and where
+  /// reports go.
+  final _hides = HideBook();
+  final _timeouts = TimeoutBook();
+  final _bans = BanBook();
+  final _reportKeysBook = ReportKeysBook();
+
+  /// Messages kept aside because their writer was timed out when they wrote them, the one set aside longest ago first.
+  final _timedAside = <String, Message>{};
+
+  /// When this install sent its latest reports; and the reports that reached it, one for each reporter and target.
+  var _reportsSent = <int>[];
+  final _reportsHeard = <String, Report>{};
+
   /// Joins [space]'s chat on [hub], as [name], and asks for what was missed.
   ///
   /// [roster] is one held from before (kept from a [RosterEvent], say), believed where it is signed for the space's
@@ -766,11 +853,30 @@ class SpaceChat {
   void approve(String id) {
     final h = _held[id];
     if (h == null) throw ArgumentError('no such held message');
+    if (!mayApprove(id)) throw const NotAllowed("you can't let their messages through");
+    // Hidden by a moderator: shown again first, so the approval lets it through.
+    if (_hiddenBy(h.message) != null) _sayHide(h.message, false);
+    if (!_held.containsKey(id)) return;
     final a = AutomodApproval.sign(room, id, h.message.edited ?? 0, automodText(h.message), hub.keys);
-    if (!a.countsFor(h.message.from, _roster)) throw const NotAllowed("you can't let their messages through");
     _say({'t': 'amok', 'a': a.toJson()}, keep: true);
     _takeApproval(a);
   }
+
+  /// Whether this install may let held message [id] through: the owner, or one who manages messages above its writer.
+  bool mayApprove(String id) {
+    final h = _held[id];
+    return h != null &&
+        (_roster.isOwner(_me) || (_roster.can(_me, Perm.manageMessages) && _roster.outranks(_me, h.message.from)));
+  }
+
+  /// Takes held message [id] away, for everyone: [delete] of a held message.
+  void reject(String id) {
+    if (!_held.containsKey(id)) throw ArgumentError('no such held message');
+    delete(id);
+  }
+
+  /// How many messages are held for review here: for a badge.
+  int get heldCount => _held.length;
 
   /// Whose messages the automod doesn't look at: the owner's, and those of whoever may manage messages.
   bool _exempt(String id) => _roster.isOwner(id) || _roster.can(id, Perm.manageMessages);
@@ -819,7 +925,10 @@ class SpaceChat {
 
   /// Why [msg] is held or blocked; null where it is shown (its writer's own, a moderator's, let through, or fine).
   AutomodVerdict? _verdict(Message msg) {
-    if (msg.from == _me || _exempt(msg.from)) return null;
+    if (msg.from == _me) return null;
+    // Hidden by a moderator: held, whoever wrote it, until it is shown again.
+    if (_hiddenBy(msg) != null) return _hiddenVerdict;
+    if (_exempt(msg.from)) return null;
     if (_letThrough(msg)) return null;
     final v = automodCheck(automodText(msg), automod);
     return v.action == AutomodAction.allow ? null : v;
@@ -979,6 +1088,10 @@ class SpaceChat {
       // The hub put this install out of a members-only room: it is no longer on the list.
       case TextFrame(:final json) when _mo != null && json['room'] == room && json['out'] == 'members':
         _removedFromList();
+      // A report sealed to this install, about this room.
+      case PeerPacket(:final from, :final payload):
+        final r = openReport(hub.keys, from, payload);
+        if (r != null && r.room == room) _takeReport(r);
       case HubClosed(:final code):
         _emit(ChatClosed(code));
         _sub.cancel();
@@ -1016,6 +1129,8 @@ class SpaceChat {
   /// later where that isn't shown yet): shown, or held for review.
   void _take(Message m) {
     if (_byId.containsKey(m.id) || _held.containsKey(m.id) || m.at > _now() + aheadMostMs) return;
+    // Written while its writer was timed out: kept aside, looked at again when their timeouts change.
+    if (_timedOutAt(m.from, m.at) != null) return _asideTimedOut(m);
     final thread = m.thread;
     if (thread == null) {
       m.depth = 0;
@@ -1038,8 +1153,12 @@ class SpaceChat {
       _consider(m);
       return;
     }
-    // What it answers isn't here yet, or the automod holds it: it waits. Where they are full, nothing is kept of it,
-    // its parent's id either.
+    // What it answers isn't here yet, or the automod holds it: it waits.
+    _wait(parentId, m);
+  }
+
+  /// Keeps [m] until [parentId] is shown. Where they are full, nothing is kept of it, its parent's id either.
+  void _wait(String parentId, Message m) {
     if (_waitingCount < _waitingMost) {
       final lot = _waiting[parentId] ??= [];
       if (lot.every((w) => w.id != m.id)) {
@@ -1140,6 +1259,7 @@ class SpaceChat {
     }
     if (thread == null && !_mayPost(_me)) throw const NotAllowed('only hosts of the group post in this channel');
     if (post != null && !commentsOpen(post)) throw const NotAllowed('comments are turned off on this post');
+    _mustNotBeTimedOut();
     // What the automod would block isn't sent at all; what it would hold goes, and waits for a moderator.
     final draft = Message(id: '', from: _me, name: _name, text: t, at: 0, embeds: read);
     final verdict = _exempt(_me) ? null : automodCheck(automodText(draft), automod);
@@ -1339,7 +1459,7 @@ class SpaceChat {
     final by = <String, List<_Reaction>>{};
     for (final k in _reactionsOf[id] ?? const <String>{}) {
       final r = _reactions[k]!;
-      if (!r.on || _roster.banned.contains(r.by)) continue;
+      if (!r.on || _roster.isBanned(r.by)) continue;
       (by[r.emoji] ??= []).add(r);
     }
     int early(_Reaction a, _Reaction b) {
@@ -1375,6 +1495,7 @@ class SpaceChat {
     if (!isEmoji(emoji)) throw ArgumentError('not a reaction: an emoji is 1 to $emojiMost characters, with no spaces');
     if (!_byId.containsKey(id) && !_held.containsKey(id)) throw ArgumentError('no such message');
     if (!_roster.can(_me, Perm.comment)) throw const NotAllowed("this space's roles don't let you react");
+    _mustNotBeTimedOut();
     final had = _reactions[_reactionKey(id, _me, emoji)];
     if ((had?.on ?? false) == on) return;
     if (on && _reactedWith(id, _me) >= reactionsPerPerson) {
@@ -1400,7 +1521,7 @@ class SpaceChat {
   /// Keeps a signed reaction where it is the newest of its writer's with its emoji on its message (of two as new, the
   /// packet that sorts last), and its writer may comment. It may come before its message, so it is kept for it.
   void _takeReaction(_Reaction r) {
-    if (!_roster.can(r.by, Perm.comment)) return;
+    if (!_roster.can(r.by, Perm.comment) || _timedOutAt(r.by, r.at) != null) return;
     final key = _reactionKey(r.id, r.by, r.emoji);
     final had = _reactions[key];
     if (had != null && (had.at > r.at || (had.at == r.at && _byUnits(had.packet, r.packet) >= 0))) return;
@@ -1553,6 +1674,7 @@ class SpaceChat {
     if (m == null) throw ArgumentError('no such message');
     if (m.from != _me) throw const NotAllowed('only its writer edits a message');
     if (!m.editable) throw const NotAllowed("only a message's words can be edited");
+    _mustNotBeTimedOut();
     final words = cutText(text, wordsMost);
     // As a message is sent: what the automod would block isn't, what it would hold is marked held.
     final draft = Message(id: id, from: _me, name: _name, text: words, at: m.at, embeds: m.embeds);
@@ -1572,11 +1694,7 @@ class SpaceChat {
   /// Takes a message away: one's own, or anyone's below one with the right to manage messages.
   void delete(String id) {
     final m = _byId[id] ?? _held[id]?.message;
-    final r = _roster;
-    if (m != null &&
-        !(m.from == _me || r.isOwner(_me) || (r.can(_me, Perm.manageMessages) && r.outranks(_me, m.from)))) {
-      throw const NotAllowed("you can't delete that message");
-    }
+    if (m != null && !mayDelete(id)) throw const NotAllowed("you can't delete that message");
     _saySigned('del', {'id': id}, keep: true);
     _drop(id);
   }
@@ -1607,27 +1725,56 @@ class SpaceChat {
     return signed;
   }
 
-  /// Bans [id] for good and puts them out now. An admin is one no longer, also once the ban is lifted.
-  void ban(String id) {
-    if (!_roster.can(_me, Perm.ban) || !_roster.outranks(_me, id)) throw const NotAllowed("you can't ban them");
-    updateRoster((r) {
-      r.banned.add(id);
-      r.dropAdmin(id);
-    });
+  /// Bans [id] for good and puts them out now. An admin is one no longer, also once the ban is lifted. Where this install
+  /// may change the roster the ban is written in it; where not (a moderator), it goes as a signed `ban` packet, which
+  /// every library takes as the roster's own. Answers whether they are off the member list now (null in a space that
+  /// has none): a ban takes them off it only where this install may change it, or a backend that may does.
+  BanResult ban(String id, {String? reason}) {
+    if (!mayBan(id)) throw const NotAllowed("you can't ban them");
+    if (_roster.canManage(_me)) {
+      updateRoster((r) {
+        r.banned.add(id);
+        r.dropAdmin(id);
+      });
+    } else {
+      _sayBan(id, true, reason);
+    }
     _saySigned('kick', {'to': id});
-    // In a members-only space a ban takes their keys away too, where this install may change the list.
-    final mo = _mo;
-    if (mo != null && (mo.st.members?.containsKey(id) ?? false) && mo.st.mayManage(_me)) removeMember(id);
+    return BanResult(_offTheList(id));
   }
 
-  /// Lets [id] back in, as an admin only where the owner lifts a ban that left them one.
-  void unban(String id) => updateRoster((r) {
+  /// Takes [id] off the member list where this install may; answers whether they are off it now (null: no list).
+  bool? _offTheList(String id) {
+    final st = _mo?.st;
+    if (st == null) return null;
+    final members = st.members;
+    if (members == null || !members.containsKey(id)) return members != null;
+    if (!st.mayManage(_me)) return false;
+    removeMembers([id]);
+    return true;
+  }
+
+  /// Lets [id] back in, as an admin only where the owner lifts a ban that left them one. A ban in the roster is lifted by
+  /// those who may change it; a `ban` packet's, by anyone who may ban them.
+  void unban(String id) {
+    final root = _root;
+    final byPacket = root._bans.current(root._roster, id) != null;
+    if (_roster.canManage(_me)) {
+      updateRoster((r) {
         r.banned.remove(id);
         if (!r.isOwner(_me)) r.dropAdmin(id);
       });
+      if (byPacket) _sayBan(id, false, null);
+      return;
+    }
+    if (_roster.banned.contains(id) || !byPacket || !mayBanBy(_roster, _me, id)) {
+      throw const NotAllowed("you can't lift that ban");
+    }
+    _sayBan(id, false, null);
+  }
 
   /// Mutes [id] in the space's calls, for everyone (`on: false` lifts it). Written in the roster, so only the owner
-  /// and admins can.
+  /// and admins can. It mutes calls only: [timeout] stops someone writing.
   void mute(String id, {bool on = true}) {
     if (!_roster.can(_me, Perm.muteOthers) || !_roster.outranks(_me, id)) throw const NotAllowed("you can't mute them");
     updateRoster((r) => on ? r.muted.add(id) : r.muted.remove(id));
@@ -1654,6 +1801,7 @@ class SpaceChat {
 
   /// Gives [id] a role (`moderator`, `member`, or one of the space's own). Admin is [grantAdmin].
   void setRole(String id, String role) {
+    if (!maySetRole(id, role)) throw const NotAllowed("you can't give them that role");
     if (role == Role.admin) return grantAdmin(id);
     updateRoster((r) {
       r.assigned[id] = role;
@@ -1667,11 +1815,392 @@ class SpaceChat {
     updateRoster((r) => r.grantAdmin(hub.keys, id));
   }
 
-  /// Puts [id] out now; they can come back.
-  void remove(String id) {
-    if (!_roster.can(_me, Perm.removeMembers) || !_roster.outranks(_me, id)) {
-      throw const NotAllowed("you can't remove them");
+  // --- moderation (moderation.dart) ---------------------------------------------------------------------------------
+
+  /// The group this is a channel of, or this chat: where timeouts, bans and where reports go are said.
+  SpaceChat get _root => _group ?? this;
+
+  /// The role [memberId] holds, by the roster held: for a badge.
+  Role roleOf(String memberId) => _roster.roleOf(memberId).clone();
+
+  /// Whether this install may delete message [id]: its own, or the owner, or one who manages messages above its writer.
+  bool mayDelete(String id) {
+    final m = _byId[id] ?? _held[id]?.message;
+    return m != null && mayDeleteBy(_roster, _me, m.from);
+  }
+
+  /// Whether this install may hide message [id] for review: as [mayDelete], never its own.
+  bool mayHide(String id) {
+    final m = _byId[id] ?? _held[id]?.message;
+    return m != null && mayHideBy(_roster, _me, m.from);
+  }
+
+  /// Whether this install may time [memberId] out: the owner, or one above them who may mute others.
+  bool mayTimeout(String memberId) => mayTimeoutBy(_roster, _me, memberId);
+
+  /// Whether this install may put [memberId] out ([kick]): one above them who may remove members, and in a members-only
+  /// space one who may change the member list too.
+  bool mayRemove(String memberId) {
+    if (!mayRemoveBy(_roster, _me, memberId)) return false;
+    final mo = _mo;
+    return mo == null || mo.st.mayManage(_me);
+  }
+
+  /// Whether this install may ban [memberId]: the owner, or one above them who may ban.
+  bool mayBan(String memberId) =>
+      mayBanBy(_roster, _me, memberId) && (_roster.isOwner(_me) || !_roster.isBanned(_me));
+
+  /// Whether this install may give [memberId] role [role] ([setRole]): the owner, or an admin; admin only the owner
+  /// gives. Nobody changes the owner's.
+  bool maySetRole(String memberId, String role) => maySetRoleBy(_roster, _me, memberId, role);
+
+  /// The roles this install may give [memberId], highest first.
+  List<Role> assignableRoles(String memberId) {
+    final all = _roster.roles.isNotEmpty ? _roster.roles : Role.defaultsFor(space.kind);
+    final may = [for (final (i, x) in all.indexed) if (maySetRole(memberId, x.id)) (i, x)]
+      ..sort((a, b) => a.$2.rank != b.$2.rank ? b.$2.rank - a.$2.rank : a.$1 - b.$1);
+    return [for (final (_, x) in may) x.clone()];
+  }
+
+  /// Puts [memberId] out now; they may be invited again, or ask again. In a space open to anyone with its link they are
+  /// put out of the room; in a members-only space they are taken off the member list too, so only the owner and the
+  /// list's admins may. Answers whether they are off the list (false in a space with none).
+  KickResult kick(String memberId) {
+    if (!mayRemoveBy(_roster, _me, memberId)) throw const NotAllowed("you can't remove them");
+    final mo = _mo;
+    if (mo != null && !mo.st.mayManage(_me)) {
+      throw const NotAllowed("only the owner and the list's admins remove members");
     }
+    final off = _offTheList(memberId);
+    _saySigned('kick', {'to': memberId});
+    return KickResult(off == true);
+  }
+
+  /// Everyone banned here: by the roster, and by `ban` packets that count. Sorted.
+  List<String> get banned => ({..._roster.banned, ..._roster.alsoBanned}.toList()..sort());
+
+  /// Hides message [id] for review, for everyone but its writer, until it is shown again ([unhide]).
+  void hide(String id) {
+    final m = _byId[id] ?? _held[id]?.message;
+    if (m == null) throw ArgumentError('no such message');
+    if (!mayHideBy(_roster, _me, m.from)) throw const NotAllowed("you can't hide that message");
+    _sayHide(m, true);
+  }
+
+  /// Shows message [id] again after [hide]. The automod may still hold it.
+  void unhide(String id) {
+    final m = _byId[id] ?? _held[id]?.message;
+    if (m == null) throw ArgumentError('no such message');
+    if (!mayHideBy(_roster, _me, m.from)) throw const NotAllowed("you can't hide that message");
+    _sayHide(m, false);
+  }
+
+  void _sayHide(Message m, bool on) {
+    // Later than every switch on it, so this one is the newest.
+    var at = _now();
+    for (final s in _hides.of(m.id)) {
+      if (s.at + 1 > at) at = s.at + 1;
+    }
+    final packet = _saySigned('hide', {'id': m.id, 'on': on, 'at': at}, keep: true);
+    _takeHide(HideSwitch(m.id, _me, on, at, packet));
+  }
+
+  /// The switch that hides [m] now, where one does.
+  HideSwitch? _hiddenBy(Message m) {
+    final s = _hides.current(_roster, m.id, m.from);
+    return s != null && s.on ? s : null;
+  }
+
+  void _takeHide(HideSwitch s) {
+    if (_hides.take(s)) _lookAgainHidden(s.id);
+  }
+
+  /// Looks again at whether message [id] is hidden: taken out of sight (what is under it waiting for it), or shown again.
+  void _lookAgainHidden(String id) {
+    final shown = _byId[id];
+    final held = _held[id];
+    final m = shown ?? held?.message;
+    if (m == null) return;
+    final h = _hiddenBy(m);
+    if (m.from == _me) {
+      // The writer's own: still shown to them, marked.
+      final was = m.hidden != null;
+      m.hidden = h == null ? null : (by: h.by, at: h.at);
+      if (was != (h != null)) _emit(HiddenEvent(id, m.from, on: h != null, by: h?.by ?? _lastBy(_hides.of(id))));
+      return;
+    }
+    if (shown != null && h != null) {
+      // Replies under it wait for it, as under a held message: deepest first, so no placeholder is left.
+      final under = [
+        for (final x in _messages)
+          if (_hangsFrom(x, id)) x
+      ]..sort((a, b) => a.depth != b.depth ? b.depth - a.depth : _order(b, a));
+      for (final x in under) {
+        _drop(x.id);
+        _wait(x.parent ?? x.thread!, x);
+      }
+      _drop(id);
+      _hold(m, _hiddenVerdict);
+      _emit(HiddenEvent(id, m.from, on: true, by: h.by));
+    } else if (held != null) {
+      final was = identical(held._verdict, _hiddenVerdict);
+      final v = _verdict(m);
+      if (v == null) {
+        _release(id, h?.by ?? _lastBy(_hides.of(id)));
+      } else {
+        held._verdict = v;
+        m.automod = v;
+      }
+      if (was != (h != null)) _emit(HiddenEvent(id, m.from, on: h != null, by: h?.by ?? _lastBy(_hides.of(id))));
+    }
+  }
+
+  /// Whether [x] is under message [id] in its thread, at any depth.
+  bool _hangsFrom(Message x, String id) {
+    var p = x.parent ?? x.thread;
+    for (var i = 0; p != null && i <= threadDepthMost; i++) {
+      if (p == id) return true;
+      final up = _byId[p];
+      final gone = _gone[p];
+      p = up != null ? (up.parent ?? up.thread) : (gone != null ? (gone.parent ?? gone.thread) : null);
+    }
+    return false;
+  }
+
+  /// Times [memberId] out until [until] (milliseconds since 1970, or [timeoutForever]): what they write, react or edit
+  /// from now until then isn't taken, everywhere in the group or in one [channel] of it. In a channel, said through its
+  /// group. Only the owner, and those above them who may mute others, can.
+  void timeout(String memberId, {required int until, String? channel, String? reason}) {
+    if (!mayTimeout(memberId)) throw const NotAllowed("you can't time them out");
+    _sayTimeout(memberId, until, channel, reason);
+  }
+
+  /// Ends [memberId]'s timeout, everywhere or in [channel]. What they wrote while it lasted stays out.
+  void endTimeout(String memberId, {String? channel}) {
+    if (!mayTimeout(memberId)) throw const NotAllowed("you can't time them out");
+    _sayTimeout(memberId, 0, channel, null);
+  }
+
+  /// [memberId]'s timeout now, where they have one: until when, and who said it. In [channel] (in a channel chat, its
+  /// own by default), one of the whole group or of that channel.
+  MemberTimeout? timedOut(String memberId, {String? channel}) =>
+      _root._timeouts.at(_roster, memberId, channel ?? space.channelOf?.id, _now());
+
+  void _sayTimeout(String to, int until, String? ch, String? reason) {
+    final root = _root;
+    if (ch != null && !(root._groupList?.channels.any((c) => c.id == ch) ?? false)) {
+      throw ArgumentError('no such channel');
+    }
+    final newest = root._timeouts.newest(to, ch);
+    final now = _now(), after = newest == null ? 0 : newest.at + 1;
+    final at = now > after ? now : after;
+    if (until != 0 && (until < 0 || until > timeoutForever || until <= at)) {
+      throw ArgumentError('not a timeout: it ends after it starts');
+    }
+    final rs = reasonOf(reason);
+    // `mb`, not `to`: a packet with a `to` is for that one reader alone.
+    final fields = <String, Object?>{'mb': to, 'u': until, 'at': at, if (ch != null) 'ch': ch, if (rs != null) 'rs': rs};
+    final packet = root._saySigned('tmo', fields, keep: true);
+    root._takeTimeout(MemberTimeout(to, ch, until, at, _me, rs, packet));
+  }
+
+  /// The timeout that held [who] at time [at] here, where one did.
+  MemberTimeout? _timedOutAt(String who, int at) => _root._timeouts.at(_roster, who, space.channelOf?.id, at);
+
+  void _mustNotBeTimedOut() {
+    final t = _timedOutAt(_me, _now());
+    if (t == null) return;
+    final until = t.until >= timeoutForever || t.until > 8640000000000000
+        ? 'it is lifted'
+        : DateTime.fromMillisecondsSinceEpoch(t.until, isUtc: true).toIso8601String();
+    throw NotAllowed('you are timed out until $until');
+  }
+
+  /// In the group: keeps timeout [t], and looks again at what its member wrote, here and in every channel open.
+  void _takeTimeout(MemberTimeout t) {
+    if (!_timeouts.take(t)) return;
+    for (final c in [this, ..._channelChats]) {
+      c._lookAgainTimedOut(t.to);
+      final ch = c.space.channelOf?.id;
+      if (t.channel != null && t.channel != ch) continue;
+      final now = _timeouts.at(c._roster, t.to, ch, _now());
+      c._emit(TimeoutEvent(t.to, now?.until, ch));
+    }
+  }
+
+  void _asideTimedOut(Message m) {
+    _timedAside
+      ..remove(m.id)
+      ..[m.id] = m;
+    while (_timedAside.length > timedOutAsideMost) {
+      _timedAside.remove(_timedAside.keys.first);
+    }
+  }
+
+  /// Takes out of sight what [to] wrote while timed out, deepest and latest first, and takes again what no timeout holds
+  /// now.
+  void _lookAgainTimedOut(String to) {
+    final out = [
+      for (final x in [..._messages, for (final h in _held.values) h.message])
+        if (x.from == to && _timedOutAt(to, x.at) != null) x,
+    ]..sort((a, b) => a.depth != b.depth ? b.depth - a.depth : _order(b, a));
+    for (final x in out) {
+      _drop(x.id);
+      x.automod = null;
+      _asideTimedOut(x);
+    }
+    final back = [
+      for (final x in _timedAside.values)
+        if (x.from == to && _timedOutAt(to, x.at) == null) x,
+    ]..sort((a, b) => a.depth != b.depth ? a.depth - b.depth : _order(a, b));
+    for (final x in back) {
+      _timedAside.remove(x.id);
+      _take(x);
+    }
+  }
+
+  void _sayBan(String to, bool on, String? reason) {
+    final root = _root;
+    final newest = root._bans.newest(to);
+    final now = _now(), after = newest == null ? 0 : newest.at + 1;
+    final at = now > after ? now : after;
+    final rs = reasonOf(reason);
+    final fields = <String, Object?>{'mb': to, 'on': on, 'at': at, if (rs != null) 'rs': rs};
+    final packet = root._saySigned('ban', fields, keep: true);
+    root._takeBan(BanSwitch(to, on, at, _me, rs, packet));
+  }
+
+  /// In the group: keeps `ban` packet [b], and bans by it whoever it bans now.
+  void _takeBan(BanSwitch b) {
+    if (_bans.take(b)) _applyBans();
+  }
+
+  /// In the group: who the `ban` packets ban by the roster held, here and in every channel open.
+  void _applyBans() {
+    final now = _bans.banned(_roster);
+    final was = _roster.alsoBanned;
+    for (final c in [this, ..._channelChats]) {
+      c._roster.alsoBanned = {...now};
+    }
+    for (final id in now) {
+      if (!was.contains(id)) _emit(BannedEvent(id, on: true));
+    }
+    for (final id in was) {
+      if (!now.contains(id)) _emit(BannedEvent(id, on: false));
+    }
+  }
+
+  /// The keys (66 hex) reports here go to: the newest list the owner or an admin said ([setReportKeys]), else the
+  /// owner's key. Empty in a space with no owner.
+  List<String> get reportKeys {
+    final root = _root;
+    final l = root._reportKeysBook.current(root._roster);
+    return l != null ? [...l.keys] : [if (space.owner.isNotEmpty) space.owner];
+  }
+
+  /// Says, signed, where reports here go: [reportKeysMost] keys at most. Only the owner and admins can.
+  void setReportKeys(List<String> keys) {
+    final root = _root;
+    if (!maySetReportKeysBy(_roster, _me)) throw const NotAllowed('only the owner and admins say where reports go');
+    final list = reportKeysOf(keys);
+    if (list == null) throw ArgumentError('not a list of report keys: $reportKeysMost public keys at most, each once');
+    final held = root._reportKeysBook.current(root._roster);
+    final now = _now(), after = held == null ? 0 : held.at + 1;
+    final at = now > after ? now : after;
+    final packet = root._saySigned('rkeys', {'ks': list, 'at': at}, keep: true);
+    root._reportKeysBook.take(ReportKeys(list, at, _me, packet));
+  }
+
+  /// Reports a message or a member to those reports here go to ([reportKeys]), sealed to each, so nobody else reads it.
+  /// A message's report carries what it said, signed by its writer ([reportEvidence]). [reason] is one of
+  /// [reportReasons]. [reportsPerMinute] a minute at most.
+  Future<void> report(ReportTarget target, {required String reason, String? note}) async {
+    final keys = reportKeys.where((k) => k != hub.keys.publicHex).toList();
+    if (keys.isEmpty) throw StateError('no one takes reports here');
+    if (!reportReasons.contains(reason)) throw ArgumentError('not a reason: one of ${reportReasons.join(', ')}');
+    String? ev;
+    final Map<String, Object?> tg;
+    final message = target.message;
+    if (message != null) {
+      final m = _byId[message] ?? _held[message]?.message;
+      if (m == null) throw ArgumentError('no such message');
+      ev = evidenceOf(m);
+      tg = {'m': message};
+    } else {
+      final member = target.member;
+      if (member == null || !isId(member)) throw ArgumentError('no such member');
+      tg = {'u': member};
+    }
+    final now = _now();
+    _reportsSent = [for (final t in _reportsSent) if (now - t < 60000) t];
+    if (_reportsSent.length >= reportsPerMinute) throw StateError('too many reports');
+    _reportsSent.add(now);
+    final nt = reasonOf(note, noteMost);
+    final json = <String, Object?>{
+      't': 'report',
+      'rm': room,
+      if (space.channelOf != null) 'ch': space.channelOf!.id,
+      'tg': tg,
+      'r': reason,
+      if (nt != null) 'nt': nt,
+      if (ev != null) 'ev': ev,
+      'at': now,
+    };
+    for (final k in keys) {
+      hub.sendTo(idOf(fromHex(k)), sealReport(hub.keys, k, json));
+    }
+  }
+
+  /// What message [id] said, signed by its writer: its packet and latest edit, as a report carries it. Null where unsigned
+  /// or not held.
+  String? reportEvidence(String id) {
+    final m = _byId[id] ?? _held[id]?.message;
+    return m == null ? null : evidenceOf(m);
+  }
+
+  /// Checks a report's evidence for room [room]: who wrote the message, its id and its words. Null where it doesn't check
+  /// out.
+  static Evidence? verifyEvidence(String text, String room) => moderation.verifyEvidence(text, room);
+
+  /// The reports that reached this install about this room, newest first: one for each reporter and target.
+  List<Report> get reports {
+    final all = [..._reportsHeard.values.indexed]
+      ..sort((a, b) => a.$2.at != b.$2.at ? b.$2.at - a.$2.at : a.$1 - b.$1);
+    return [for (final (_, r) in all) r];
+  }
+
+  void _takeReport(Report r) {
+    final key = reportDedupeKey(r);
+    if (_reportsHeard.containsKey(key)) return;
+    _reportsHeard[key] = r;
+    while (_reportsHeard.length > reportsKeptMost) {
+      _reportsHeard.remove(_reportsHeard.keys.first);
+    }
+    _emit(ReportEvent(r));
+  }
+
+  /// [memberId]'s messages held here, newest first: [limit] at most, with what is held for review where [includeHeld],
+  /// and in a group, across the group's room and its channels open here where [acrossChannels]. Only what this device
+  /// holds: the hub keeps a room's newest packets.
+  List<Message> messagesBy(String memberId, {int limit = 50, bool includeHeld = false, bool acrossChannels = false}) {
+    final root = _root;
+    final chats = acrossChannels ? [root, ...root._channelChats] : [this];
+    final out = <Message>[
+      for (final c in chats) ...[
+        for (final m in c._messages)
+          if (m.from == memberId) m,
+        if (includeHeld)
+          for (final h in c._held.values)
+            if (h.message.from == memberId) h.message,
+      ],
+    ]..sort((a, b) => _order(b, a));
+    return out.take(limit < 0 ? 0 : limit).toList();
+  }
+
+  /// Deprecated: [kick], which in a members-only space takes them off the list too. Puts [id] out now; they can come
+  /// back.
+  void remove(String id) {
+    if (!mayRemoveBy(_roster, _me, id)) throw const NotAllowed("you can't remove them");
     _saySigned('kick', {'to': id});
   }
 
@@ -1708,6 +2237,8 @@ class SpaceChat {
   void _takeRoster(Roster r) {
     // Who may turn comments off may have changed: as they stood before it, to tell of a change.
     final switched = [for (final id in _switches.posts) (id, commentsOpen(id))];
+    // Those `ban` packets ban, as found so far, until they are found again by this roster.
+    if (_group == null) r.alsoBanned = {..._roster.alsoBanned};
     _roster = r;
     _emit(RosterEvent(r.clone()));
     // Deletions heard before it from who it lets delete, before anything held is let through.
@@ -1739,6 +2270,14 @@ class SpaceChat {
     _pinsMayHaveChanged();
     for (final (id, was) in switched) {
       _lookAgainUnder(id, was);
+    }
+    // Who is banned by a `ban` packet, who may hide and who may time out, as this roster says.
+    if (_group == null) _applyBans();
+    for (final id in _hides.ids) {
+      _lookAgainHidden(id);
+    }
+    for (final to in _root._timeouts.members()) {
+      _lookAgainTimedOut(to);
     }
     // A group hands its roster to its channels.
     for (final c in [..._channelChats]) {
@@ -1806,7 +2345,7 @@ class SpaceChat {
       }
       if (about || mo.st.admits(from) == false) return;
     }
-    if (_roster.banned.contains(from)) return;
+    if (_roster.isBanned(from)) return;
     try {
       _readPacket(m, clear, from);
     } catch (_) {
@@ -1830,7 +2369,7 @@ class SpaceChat {
     final me = _me;
     final roster = _roster;
     // Banned, whoever hands on what they signed.
-    if (signed && roster.banned.contains(writer)) return;
+    if (signed && roster.isBanned(writer)) return;
     switch (kind) {
       case 'typing':
         if (writer != me) _emit(TypingEvent(writer, m['on'] == true));
@@ -1888,6 +2427,7 @@ class SpaceChat {
         final msg = held?.message ?? _byId[id];
         // Only a later edit by its writer, of words, and only a signed one of a signed message.
         if (msg == null || msg.from != writer || !msg.editable || (msg.signed && !signed) || at <= (msg.edited ?? 0)) break;
+        if (_timedOutAt(writer, at) != null) break;
         msg
           ..text = cutText(x, wordsMost)
           ..edited = at
@@ -1936,7 +2476,7 @@ class SpaceChat {
               // closed
             }
           }
-          _emit(RemovedEvent(banned: roster.banned.contains(me)));
+          _emit(RemovedEvent(banned: roster.isBanned(me)));
           close();
         }
       case 'sync?':
@@ -1974,6 +2514,26 @@ class SpaceChat {
         final id = m['id'], on = m['on'], at = timeOf(m['at']);
         if (!signed || !isMessageId(id) || on is! bool || at == null || at > _now() + aheadMostMs) break;
         _takeSwitch(CommentSwitch(id as String, writer, on, at, clear));
+      case 'hide':
+        // Signed only, as pins: who hid a message is never the relay's word.
+        final id = m['id'], on = m['on'], at = timeOf(m['at']);
+        if (!signed || !isMessageId(id) || on is! bool || at == null || at > _now() + aheadMostMs) break;
+        _takeHide(HideSwitch(id as String, writer, on, at, clear));
+      case 'tmo':
+        final mb = m['mb'], at = timeOf(m['at']), until = timeOf(m['u']), ch = m['ch'];
+        if (!signed || mb is! String || !isId(mb) || until == null || at == null || at > _now() + aheadMostMs) break;
+        if (m.containsKey('ch') && !isChannelId(ch)) break;
+        if (until != 0 && until <= at) break;
+        // Said in the group's room, for every channel: one heard in a channel is the group's.
+        _root._takeTimeout(MemberTimeout(mb, ch as String?, until, at, writer, reasonOf(m['rs']), clear));
+      case 'ban':
+        final mb = m['mb'], on = m['on'], at = timeOf(m['at']);
+        if (!signed || mb is! String || !isId(mb) || on is! bool || at == null || at > _now() + aheadMostMs) break;
+        _root._takeBan(BanSwitch(mb, on, at, writer, reasonOf(m['rs']), clear));
+      case 'rkeys':
+        final at = timeOf(m['at']), keys = reportKeysOf(m['ks']);
+        if (!signed || keys == null || at == null || at > _now() + aheadMostMs) break;
+        _root._reportKeysBook.take(ReportKeys(keys, at, writer, clear));
       case 'group':
         // A group's channels: the owner's, signed, in the group's own room.
         final va = versionOf(m), channels = channelsOf(m['ch']);
@@ -2083,6 +2643,13 @@ class SpaceChat {
         if (_groupList case final l?) l.packet,
         if (_profile case final p?) p.packet,
         for (final id in ids) ...[for (final s in _switches.of(id)) s.packet],
+        // Hide switches on what was handed on; and, in the group's room, timeouts, bans and where reports go.
+        for (final id in ids) ...[for (final s in _hides.of(id)) s.packet],
+        if (_group == null) ...[
+          for (final t in _timeouts.all()) t.packet,
+          for (final b in _bans.all()) b.packet,
+          if (_reportKeysBook.current(roster) case final l?) l.packet,
+        ],
       ];
       for (var i = 0; i < marks.length; i += _marksLot) {
         final end = i + _marksLot < marks.length ? i + _marksLot : marks.length;
@@ -2118,4 +2685,4 @@ bool _above(Roster r, String by, String writer) =>
 
 /// The owner, and who isn't banned and may manage messages, changes the roster or ranks with a moderator or above.
 bool _runsChat(Roster r, String id) =>
-    r.isOwner(id) || (!r.banned.contains(id) && (r.can(id, Perm.manageMessages) || r.canManage(id) || r.roleOf(id).rank >= 20));
+    r.isOwner(id) || (!r.isBanned(id) && (r.can(id, Perm.manageMessages) || r.canManage(id) || r.roleOf(id).rank >= 20));

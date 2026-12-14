@@ -155,7 +155,8 @@ String _trim(String s) {
 }
 
 /// One thing found. [match] is the word found with its middle letters hidden, or the phrase as written. [category] is
-/// one of `slur`, `hate`, `threat`, `selfharm`, `harassment`, `sexual`, `profanity`, `spam`, `custom`.
+/// one of `slur`, `hate`, `threat`, `selfharm`, `harassment`, `sexual`, `profanity`, `spam`, `custom`, or `moderator`
+/// for a message a moderator hid for review ([SpaceChat.hide]).
 class AutomodReason {
   const AutomodReason(this.category, this.severity, this.match);
   final String category;

@@ -1,0 +1,1222 @@
+{
+  "about": "Moderation (PROTOCOL.md): hiding for review, timeouts, `ban` packets, where reports go, who may, evidence and reports. A reader whose name is none of these, in `link`, hears `packets` in order, each sent by `from` (sealed with the space's key). After the packet at index `after` of each of `checks`, it holds: `shown`, messages it shows; `hidden`, messages it doesn't show; `held`, the ids held for review, in any order; `banned`, everyone banned, sorted; `reportKeys`, the keys reports go to, in order; `reactions`, how many reactions each message has. `may` is who may do what to whom by `mayRoster` (believed for `link`). `evidence` is what checks out (`reads`, or null) in `room`. `reports.sealed` (hex) opens for `owner` from `member` to `reports.opened`, and for nobody else; `reports.reads` are report JSON with whether it is read, and its reason as read.",
+  "link": "https://satellite.im/join/#5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c.TW9kZXJhdGlvbg.03c00aac349effd31a0ff2d6ecd4426b5907919dccf65b2ee383b37ba254143559.text",
+  "keys": {
+    "owner": {
+      "id": "06487cd0aacbf7f6b064664476fb8feb",
+      "key": "03c00aac349effd31a0ff2d6ecd4426b5907919dccf65b2ee383b37ba254143559",
+      "scalar": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
+    },
+    "admin": {
+      "id": "d6125d44dbdd9b022985e692de7c9a36",
+      "key": "02bef2c29172c903bb7d9c954384935bcdf519c1625350cb750f1c810037d961d1",
+      "scalar": "f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6"
+    },
+    "mod": {
+      "id": "498e3b4a33766e037c40441310972baf",
+      "key": "037893728d3f564923a95a948d5004f86d8cf8ab8362bd14bf0fb47b5eb06515df",
+      "scalar": "d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4"
+    },
+    "mod2": {
+      "id": "eb1f06fa79d9674ccceac1a299ebcce1",
+      "key": "028ca057f12d6d664190468e512e51b9f9b4041f75529a376540855b140b6d615a",
+      "scalar": "c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3"
+    },
+    "member": {
+      "id": "76099246c2b6060711914b51c43721df",
+      "key": "03f6b9611005b21f0e5ca6e0d7f6565c5a781475558e5a57095dda10dda0eb7bf2",
+      "scalar": "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2"
+    },
+    "spammer": {
+      "id": "ffabc80fadd1a78d360829b68a1e1f87",
+      "key": "035ae8002c59fcaa2ab752d0e648976e3ad6c303c6c18a33cc66bdd1ce5d6a009c",
+      "scalar": "9797979797979797979797979797979797979797979797979797979797979797"
+    }
+  },
+  "packets": [
+    {
+      "about": "a post by a member",
+      "from": "76099246c2b6060711914b51c43721df",
+      "text": "{\"t\":\"msg\",\"sg\":\"bdb63eda80b07e58f2f9de6bf013e5c4d84a9724bc7955b11291975842eb2cba0fb56541055c4d408ef84929bdbb4c2306d6864d531419a0ae6a1eba492285d5\",\"id\":\"p1\",\"x\":\"hello\",\"at\":1765000001000,\"n\":\"Someone\",\"k\":\"03f6b9611005b21f0e5ca6e0d7f6565c5a781475558e5a57095dda10dda0eb7bf2\"}"
+    },
+    {
+      "about": "a post by another",
+      "from": "a89777f3a2ac708b0ec517a7ae4fb3a2",
+      "text": "{\"t\":\"msg\",\"sg\":\"3e86e655c3134e711a31b7a354118e2bf37f52a70668a7cd8035fef721119247e87075acc27124fa07ed06d3ee7d76e331d6d28f1a953d2e60da4fb2be46d5ec\",\"id\":\"p2\",\"x\":\"hi there\",\"at\":1765000001100,\"n\":\"Someone\",\"k\":\"033bb91001a52587b5a1dbb94006df9af61fa8d4e89da16fe406e45f1371eb27df\"}"
+    },
+    {
+      "about": "the moderator hides p1, heard before the roster that makes them one: kept, not counted",
+      "from": "498e3b4a33766e037c40441310972baf",
+      "text": "{\"t\":\"hide\",\"sg\":\"a7c9726538c2d5051a5944e5389f7bcabedee23b2adacc503cd3292b9e24a01562170f40b8269d729144b9eb66c1dc5e78133df08168df3431e7f45821727e28\",\"id\":\"p1\",\"on\":true,\"at\":1765000001200,\"k\":\"037893728d3f564923a95a948d5004f86d8cf8ab8362bd14bf0fb47b5eb06515df\"}"
+    },
+    {
+      "about": "the roster: an admin and two moderators",
+      "from": "06487cd0aacbf7f6b064664476fb8feb",
+      "text": "{\"t\":\"roster\",\"r\":{\"o\":\"03c00aac349effd31a0ff2d6ecd4426b5907919dccf65b2ee383b37ba254143559\",\"v\":1,\"roles\":[{\"id\":\"admin\",\"n\":\"Admin\",\"p\":[\"speak\",\"video\",\"chat\",\"invite\",\"muteOthers\",\"removeMembers\",\"ban\",\"manageMessages\"],\"r\":30},{\"id\":\"moderator\",\"n\":\"Moderator\",\"p\":[\"speak\",\"video\",\"chat\",\"invite\",\"muteOthers\",\"removeMembers\",\"ban\",\"manageMessages\"],\"r\":20},{\"id\":\"member\",\"n\":\"Member\",\"p\":[\"speak\",\"video\",\"chat\",\"invite\"],\"r\":10}],\"a\":{\"498e3b4a33766e037c40441310972baf\":\"moderator\",\"d6125d44dbdd9b022985e692de7c9a36\":\"admin\",\"eb1f06fa79d9674ccceac1a299ebcce1\":\"moderator\"},\"g\":{\"d6125d44dbdd9b022985e692de7c9a36\":\"892ab899a35c69d389570913dfb12950a277f3b5aa012fcff8608f5aee8202ac53a33cf3905de5d1911ab3a46119059351ba9fa0c574c6923705c7ac79c703d6\"},\"b\":[],\"m\":[],\"n\":\"member\",\"rm\":\"38de010e1b3bf51e66c58fac10e86251\",\"sv\":2,\"e\":1,\"es\":\"14161dd798c18afc238b7d86804431b44e9729b1d8ba8080572dff573815704ab6bc275df1f8c700600b128297ea9d02e0533f40acafffcfe9051518e567f544\",\"by\":\"06487cd0aacbf7f6b064664476fb8feb\",\"k\":\"03c00aac349effd31a0ff2d6ecd4426b5907919dccf65b2ee383b37ba254143559\",\"s\":\"5b3ef2ae8d18faeaaa8a15769f1b0ae304790fbb957e1031c1959983f1e92aa657d0be9f4e78c76719e2f564b16ebd62117cc4f85ad36ad3fcdf5e86100c9052\"}}"
+    },
+    {
+      "about": "a comment under p1 while it is held: it waits for it",
+      "from": "a89777f3a2ac708b0ec517a7ae4fb3a2",
+      "text": "{\"t\":\"msg\",\"sg\":\"731899528aa90455d7ee78852be0812bd37558a2b2ca4a2aaf1d696970d681070016ce5b34ca17e6e5801876ee3022aa67ae0b642b087642d9d10ee7a38b151d\",\"id\":\"c1\",\"x\":\"a comment\",\"at\":1765000001300,\"n\":\"Someone\",\"th\":\"p1\",\"k\":\"033bb91001a52587b5a1dbb94006df9af61fa8d4e89da16fe406e45f1371eb27df\"}"
+    },
+    {
+      "about": "the other moderator shows p1 again, later",
+      "from": "eb1f06fa79d9674ccceac1a299ebcce1",
+      "text": "{\"t\":\"hide\",\"sg\":\"5a8ac51cf3900800643f8cd8b9afe35beb53e2b2bdde03f5b9f645ac6282f9f99072f0211f399f25dfee0ab17fed5e34512d8de11e1886e83c7e686140921114\",\"id\":\"p1\",\"on\":false,\"at\":1765000001250,\"k\":\"028ca057f12d6d664190468e512e51b9f9b4041f75529a376540855b140b6d615a\"}"
+    },
+    {
+      "about": "p1's own writer hides it: never counted",
+      "from": "76099246c2b6060711914b51c43721df",
+      "text": "{\"t\":\"hide\",\"sg\":\"f6309bcf3cddc0e03cffc3c5e26b53008943227fd7124903263237057ddefb7c66b35ae6a0e2f888cd3bad9617b975966ffca0f6b44572066d51e5d9e63189ff\",\"id\":\"p1\",\"on\":true,\"at\":1765000001400,\"k\":\"03f6b9611005b21f0e5ca6e0d7f6565c5a781475558e5a57095dda10dda0eb7bf2\"}"
+    },
+    {
+      "about": "a hide whose `on` is not true or false: not read",
+      "from": "498e3b4a33766e037c40441310972baf",
+      "text": "{\"t\":\"hide\",\"sg\":\"1d59d6a0601392a99bda610a1697013ca850e42a6f15b89b00d5d5c423f0c2eb7252e117a684ac85854e860ee3aa855f27d6d78b8d5843bb9ba8f6ac2d0841bc\",\"id\":\"p1\",\"on\":1,\"at\":1765000001500,\"k\":\"037893728d3f564923a95a948d5004f86d8cf8ab8362bd14bf0fb47b5eb06515df\"}"
+    },
+    {
+      "about": "a hide with no id: not read",
+      "from": "498e3b4a33766e037c40441310972baf",
+      "text": "{\"t\":\"hide\",\"sg\":\"46466bb5145e927a1bff1e50b79aaac3abf1fda6ebdb2a7247ef1a6f6219882a81c6c7258dd0717ec325b43a81a89da382eb877c04f9fa042f14688545b90a04\",\"id\":\"\",\"on\":true,\"at\":1765000001500,\"k\":\"037893728d3f564923a95a948d5004f86d8cf8ab8362bd14bf0fb47b5eb06515df\"}"
+    },
+    {
+      "about": "a moderator hides p2",
+      "from": "498e3b4a33766e037c40441310972baf",
+      "text": "{\"t\":\"hide\",\"sg\":\"632a65d30a0302447d363dd1600b99f9d916f2b6546870939d119d119c2bbfcd25356cb1fe8313d34fa9227b46169e46f6165f4f836481415fcfe5715df6592a\",\"id\":\"p2\",\"on\":true,\"at\":1765000001500,\"k\":\"037893728d3f564923a95a948d5004f86d8cf8ab8362bd14bf0fb47b5eb06515df\"}"
+    },
+    {
+      "about": "and the other shows it, as late: the packet whose text sorts last wins",
+      "from": "eb1f06fa79d9674ccceac1a299ebcce1",
+      "text": "{\"t\":\"hide\",\"sg\":\"45c5d11d6a99894983d06ebd69da31cc790038736e9d82cb2a1e854cdb23f15d409f76dd8af04118052f8a2a0395d26cc92f47387eea22ed84b1e148963cf68a\",\"id\":\"p2\",\"on\":false,\"at\":1765000001500,\"k\":\"028ca057f12d6d664190468e512e51b9f9b4041f75529a376540855b140b6d615a\"}"
+    },
+    {
+      "about": "a post by a moderator",
+      "from": "498e3b4a33766e037c40441310972baf",
+      "text": "{\"t\":\"msg\",\"sg\":\"256fdf31093a3ca28255eeadc04a1a52b1826699abacee243df10a83da278100594cd8d8562c2984463d67262fbbc1e1b1febf513317113a13d06857c7b0712b\",\"id\":\"p3\",\"x\":\"from a moderator\",\"at\":1765000001600,\"n\":\"Someone\",\"k\":\"037893728d3f564923a95a948d5004f86d8cf8ab8362bd14bf0fb47b5eb06515df\"}"
+    },
+    {
+      "about": "the other moderator hides it: not above its writer, not counted",
+      "from": "eb1f06fa79d9674ccceac1a299ebcce1",
+      "text": "{\"t\":\"hide\",\"sg\":\"d16190ac53c744f8202dc6107695ba38fe091628c605de94aa6b17e7c1d27aa38b0fdba355c0554efbb72fa8ec77fdf5bd1051572ea6ade66e55f1bc47093bfe\",\"id\":\"p3\",\"on\":true,\"at\":1765000001700,\"k\":\"028ca057f12d6d664190468e512e51b9f9b4041f75529a376540855b140b6d615a\"}"
+    },
+    {
+      "about": "the admin hides p3",
+      "from": "d6125d44dbdd9b022985e692de7c9a36",
+      "text": "{\"t\":\"hide\",\"sg\":\"ec53c3055d636d0a544e95a8e50b7c7a7e5a579154afc45a9348bb327d217e40bfa7ced4a4330ef6ceda90d54f6ecea86bcb578d65b6d0e2c7ca059e883b066e\",\"id\":\"p3\",\"on\":true,\"at\":1765000001800,\"k\":\"02bef2c29172c903bb7d9c954384935bcdf519c1625350cb750f1c810037d961d1\"}"
+    },
+    {
+      "about": "the admin deletes p3: a deletion wins",
+      "from": "d6125d44dbdd9b022985e692de7c9a36",
+      "text": "{\"t\":\"del\",\"sg\":\"e85997bd3623c17df4851511234efe2d5ea54ad8f522261f46b970cdfd76c8b4db6d65a4bd7a09b93b708238d105d54d55fa2f76c0a042a63fc3fe76245f1792\",\"id\":\"p3\",\"k\":\"02bef2c29172c903bb7d9c954384935bcdf519c1625350cb750f1c810037d961d1\"}"
+    },
+    {
+      "about": "a moderator times the member out, everywhere, from T+2000 to T+3000",
+      "from": "498e3b4a33766e037c40441310972baf",
+      "text": "{\"t\":\"tmo\",\"sg\":\"482f09eec6bfbbacf32d6daa6c0b154ed8ac2b8bd3f324990764093ab19d2098c64d179e7638cfadd7efe315a6230a363cf634269e4dfd2d54d73414afd5e385\",\"mb\":\"76099246c2b6060711914b51c43721df\",\"u\":1765000003000,\"at\":1765000002000,\"rs\":\"cool off\",\"k\":\"037893728d3f564923a95a948d5004f86d8cf8ab8362bd14bf0fb47b5eb06515df\"}"
+    },
+    {
+      "about": "the member writes while timed out: not taken",
+      "from": "76099246c2b6060711914b51c43721df",
+      "text": "{\"t\":\"msg\",\"sg\":\"701fb8cad2e617893c7065c0844b6fe4cc2386ed1c61145f939ec671d8f1d33bfa2ec3bdf2e1575271052ea7edc00a19434ccff36e018b4c0c632871af4615ed\",\"id\":\"m1\",\"x\":\"still here\",\"at\":1765000002500,\"n\":\"Someone\",\"k\":\"03f6b9611005b21f0e5ca6e0d7f6565c5a781475558e5a57095dda10dda0eb7bf2\"}"
+    },
+    {
+      "about": "and reacts while timed out: not taken",
+      "from": "76099246c2b6060711914b51c43721df",
+      "text": "{\"t\":\"react\",\"sg\":\"726a2ff780c5e36ec219a28d96cead1eee0ad4a31496b23dd82e7b28c3761bf63c0d396c1736cc4f19d246f2b8cbcc430857a0b6ab9225dde3bb78ae51f579cd\",\"id\":\"p2\",\"e\":\"👍\",\"on\":true,\"at\":1765000002550,\"k\":\"03f6b9611005b21f0e5ca6e0d7f6565c5a781475558e5a57095dda10dda0eb7bf2\"}"
+    },
+    {
+      "about": "and after it ended: taken",
+      "from": "76099246c2b6060711914b51c43721df",
+      "text": "{\"t\":\"msg\",\"sg\":\"192ccb44f17240167dc14efa2a2529d3f9460f67abfff730b43f6c1e3c05a6b54f5d0af85c6cdd391273be85ff87dc30e26637453200a88992d5fa936b30ac66\",\"id\":\"m2\",\"x\":\"back\",\"at\":1765000003500,\"n\":\"Someone\",\"k\":\"03f6b9611005b21f0e5ca6e0d7f6565c5a781475558e5a57095dda10dda0eb7bf2\"}"
+    },
+    {
+      "about": "a moderator times another out in one channel only",
+      "from": "498e3b4a33766e037c40441310972baf",
+      "text": "{\"t\":\"tmo\",\"sg\":\"a96368baa789c42ad292af7cf2b0441b1ed33d3166117da20add220975ebf4404c423ae887ee8e9757cb7b6cb8409a30050cee4a853375d7cd7edbb74211db27\",\"mb\":\"a89777f3a2ac708b0ec517a7ae4fb3a2\",\"ch\":\"c1\",\"u\":1765000009000,\"at\":1765000002000,\"k\":\"037893728d3f564923a95a948d5004f86d8cf8ab8362bd14bf0fb47b5eb06515df\"}"
+    },
+    {
+      "about": "who writes in the group room meanwhile: taken",
+      "from": "a89777f3a2ac708b0ec517a7ae4fb3a2",
+      "text": "{\"t\":\"msg\",\"sg\":\"26a076e99bb5ed05c1a1b12f64d3680d7632f91f6cfd45bc636d6348c018ae3a9233c6120b65130470165ec4288cb3efdab77c66ce0b9b0ee1f3eb7e4a7c851d\",\"id\":\"o1\",\"x\":\"in the group room\",\"at\":1765000002500,\"n\":\"Someone\",\"k\":\"033bb91001a52587b5a1dbb94006df9af61fa8d4e89da16fe406e45f1371eb27df\"}"
+    },
+    {
+      "about": "the other moderator times the first out: as high, not counted",
+      "from": "eb1f06fa79d9674ccceac1a299ebcce1",
+      "text": "{\"t\":\"tmo\",\"sg\":\"73c66adffe43ab7dfe0f691390f10971be2e01079236dc9b8113b91e32fa8917077953a1a550c161aa8f0ee535a43b751e0461b12f3dc88a3d5f15c184f3f457\",\"mb\":\"498e3b4a33766e037c40441310972baf\",\"u\":1765000009000,\"at\":1765000002000,\"k\":\"028ca057f12d6d664190468e512e51b9f9b4041f75529a376540855b140b6d615a\"}"
+    },
+    {
+      "about": "the member times themselves out: not counted",
+      "from": "76099246c2b6060711914b51c43721df",
+      "text": "{\"t\":\"tmo\",\"sg\":\"485d5cc44718f93be7ed3a89fdfb2926585d51b360154bb154f114d4b9ed34dd17498a5d69e69440609d10d47186e41fd502d2ecd6134cc85f5395d5e6f9cae4\",\"mb\":\"76099246c2b6060711914b51c43721df\",\"u\":1765000009000,\"at\":1765000004000,\"k\":\"03f6b9611005b21f0e5ca6e0d7f6565c5a781475558e5a57095dda10dda0eb7bf2\"}"
+    },
+    {
+      "about": "who writes meanwhile: taken",
+      "from": "498e3b4a33766e037c40441310972baf",
+      "text": "{\"t\":\"msg\",\"sg\":\"afd2325bbaec063f961c74112c44c80428757687de260443a299e08f96620e0fff3a7e14fa4a675c7b2e270459d3c9de57d129dd454106bf25b33557176c51e7\",\"id\":\"d1\",\"x\":\"a moderator writes\",\"at\":1765000002100,\"n\":\"Someone\",\"k\":\"037893728d3f564923a95a948d5004f86d8cf8ab8362bd14bf0fb47b5eb06515df\"}"
+    },
+    {
+      "about": "the moderator times the member out again, from T+3600 to T+5000",
+      "from": "498e3b4a33766e037c40441310972baf",
+      "text": "{\"t\":\"tmo\",\"sg\":\"79f083ef43b7803f88026ae2a11a1460d98bb6cedc5dfef87e7541887d7c19a6bc39fb5c5de0c56b5ccbe159b0392fd6c71886807b6ee8edd2b278b20da43602\",\"mb\":\"76099246c2b6060711914b51c43721df\",\"u\":1765000005000,\"at\":1765000003600,\"k\":\"037893728d3f564923a95a948d5004f86d8cf8ab8362bd14bf0fb47b5eb06515df\"}"
+    },
+    {
+      "about": "the member writes at T+3700: not taken",
+      "from": "76099246c2b6060711914b51c43721df",
+      "text": "{\"t\":\"msg\",\"sg\":\"99570f915e67eaafe697646224fe297fbd7884b77b559d945a73a087ceff1ec02dacdad3998df1097e348e0e1b24113a4b7f9cf280ce9ab4511c7cef9b34fa2f\",\"id\":\"m3\",\"x\":\"again\",\"at\":1765000003700,\"n\":\"Someone\",\"k\":\"03f6b9611005b21f0e5ca6e0d7f6565c5a781475558e5a57095dda10dda0eb7bf2\"}"
+    },
+    {
+      "about": "the moderator lifts it early, at T+3800 (`u` 0)",
+      "from": "498e3b4a33766e037c40441310972baf",
+      "text": "{\"t\":\"tmo\",\"sg\":\"10009c282b950b56f0da1732e9f43908c278762d0a39c28a863c00ca94616225acc13dad75ba591208916e2fcfca5502bfff474e43271460e1f9824dbff9e4f9\",\"mb\":\"76099246c2b6060711914b51c43721df\",\"u\":0,\"at\":1765000003800,\"k\":\"037893728d3f564923a95a948d5004f86d8cf8ab8362bd14bf0fb47b5eb06515df\"}"
+    },
+    {
+      "about": "the member writes at T+3900: taken",
+      "from": "76099246c2b6060711914b51c43721df",
+      "text": "{\"t\":\"msg\",\"sg\":\"f5d172f0ade5216eed7b5ebbfa1aff0f80df85b9a5fcd103beb4f178a62e9b6dab385ff6f175539c425214f29afb90a6c03528c3c1ee18330e1e3d55ba7e9c1f\",\"id\":\"m4\",\"x\":\"free\",\"at\":1765000003900,\"n\":\"Someone\",\"k\":\"03f6b9611005b21f0e5ca6e0d7f6565c5a781475558e5a57095dda10dda0eb7bf2\"}"
+    },
+    {
+      "about": "the owner times another out until it is lifted",
+      "from": "06487cd0aacbf7f6b064664476fb8feb",
+      "text": "{\"t\":\"tmo\",\"sg\":\"077f5af27b7cb1e3758c80d768d1dbbcbf61edd70e5eede110915b556d9abf41867fb5716a85536831d5f475ecc38fa4e6ed10fbdf868afee1e95c5889a61c92\",\"mb\":\"a89777f3a2ac708b0ec517a7ae4fb3a2\",\"u\":9007199254740991,\"at\":1765000004000,\"k\":\"03c00aac349effd31a0ff2d6ecd4426b5907919dccf65b2ee383b37ba254143559\"}"
+    },
+    {
+      "about": "who writes much later: not taken",
+      "from": "a89777f3a2ac708b0ec517a7ae4fb3a2",
+      "text": "{\"t\":\"msg\",\"sg\":\"970f8923b0bc42f6376f53474c798895c0060247abd7710f8c86be0623edf58f52026c10158bdf3e7bb83b5e94bf91dd5b71812c211ebe99658b1dfb8e783c74\",\"id\":\"o2\",\"x\":\"later\",\"at\":1765000900000,\"n\":\"Someone\",\"k\":\"033bb91001a52587b5a1dbb94006df9af61fa8d4e89da16fe406e45f1371eb27df\"}"
+    },
+    {
+      "about": "a timeout that ends before it starts: not read",
+      "from": "06487cd0aacbf7f6b064664476fb8feb",
+      "text": "{\"t\":\"tmo\",\"sg\":\"01b93a6eb1d1c9a434aa362dcb05058699b9d4b175f4f0f8b4720c047714ea9b2adc68fe9d335fa93b36015bda370a98d6c9b422c784cb3b824f17971d152e04\",\"mb\":\"ffabc80fadd1a78d360829b68a1e1f87\",\"u\":1765000005000,\"at\":1765000006000,\"k\":\"03c00aac349effd31a0ff2d6ecd4426b5907919dccf65b2ee383b37ba254143559\"}"
+    },
+    {
+      "about": "a timeout naming no member: not read",
+      "from": "06487cd0aacbf7f6b064664476fb8feb",
+      "text": "{\"t\":\"tmo\",\"sg\":\"c5da67734d9d027f9abf43721e4de0554e2c45d0c84a14883d7251401466237753831f89b2a8c79a175963aef6a4093750a8c37cfc0ce3397f9c1b4be498802f\",\"mb\":\"someone\",\"u\":1765000007000,\"at\":1765000006000,\"k\":\"03c00aac349effd31a0ff2d6ecd4426b5907919dccf65b2ee383b37ba254143559\"}"
+    },
+    {
+      "about": "a timeout with a bad channel id: not read",
+      "from": "06487cd0aacbf7f6b064664476fb8feb",
+      "text": "{\"t\":\"tmo\",\"sg\":\"6dafbb96089ac86bf3412ac9c42d24f81e32e91a24dde6f6bee20652296a72aa6b34b7a0f9336df025fceec3b69e3435caaadb792033e5ad000441bf9de06399\",\"mb\":\"ffabc80fadd1a78d360829b68a1e1f87\",\"ch\":\"Not A Channel\",\"u\":1765000007000,\"at\":1765000006000,\"k\":\"03c00aac349effd31a0ff2d6ecd4426b5907919dccf65b2ee383b37ba254143559\"}"
+    },
+    {
+      "about": "who those would time out writes: taken",
+      "from": "ffabc80fadd1a78d360829b68a1e1f87",
+      "text": "{\"t\":\"msg\",\"sg\":\"ece14a9afa3179582590f0c336dec97593d0619de233a680ee51310b8d4e4ddae160d49f91a6ffe3727f5bd03ff9abca7f5c621c160ce62aefb6c29726bdd637\",\"id\":\"s0\",\"x\":\"unaffected\",\"at\":1765000006500,\"n\":\"Someone\",\"k\":\"035ae8002c59fcaa2ab752d0e648976e3ad6c303c6c18a33cc66bdd1ce5d6a009c\"}"
+    },
+    {
+      "about": "the spammer writes",
+      "from": "ffabc80fadd1a78d360829b68a1e1f87",
+      "text": "{\"t\":\"msg\",\"sg\":\"4be78961675366ad4a44b02bd07414e516f625b66be08ce5b5580e53148967890e13f76717c6766a4a6c678d6e908fd0b83c79811f45014dcceaec76794944d8\",\"id\":\"s1\",\"x\":\"buy now\",\"at\":1765000007000,\"n\":\"Someone\",\"k\":\"035ae8002c59fcaa2ab752d0e648976e3ad6c303c6c18a33cc66bdd1ce5d6a009c\"}"
+    },
+    {
+      "about": "a moderator bans them with a `ban` packet",
+      "from": "498e3b4a33766e037c40441310972baf",
+      "text": "{\"t\":\"ban\",\"sg\":\"42001bf50cf9d8ccc01d04f7d9afe798456f62a3724c54b9b8c16248ac59e404b2004761929e544f9d537e7922d5913718f9d6f3a729b78da588d07576ac92ea\",\"mb\":\"ffabc80fadd1a78d360829b68a1e1f87\",\"on\":true,\"at\":1765000007100,\"rs\":\"spam\",\"k\":\"037893728d3f564923a95a948d5004f86d8cf8ab8362bd14bf0fb47b5eb06515df\"}"
+    },
+    {
+      "about": "they write again: not taken, as from one the roster bans",
+      "from": "ffabc80fadd1a78d360829b68a1e1f87",
+      "text": "{\"t\":\"msg\",\"sg\":\"3219778eaa126fdc22d44787538c89de15086e0a03205f21b30ca888241624dc9817ca1e673b2a83d69db24652cb6ee87896531f0a479d1bbe7a7e2adefee7aa\",\"id\":\"s2\",\"x\":\"buy again\",\"at\":1765000007200,\"n\":\"Someone\",\"k\":\"035ae8002c59fcaa2ab752d0e648976e3ad6c303c6c18a33cc66bdd1ce5d6a009c\"}"
+    },
+    {
+      "about": "a member bans a moderator: not counted",
+      "from": "76099246c2b6060711914b51c43721df",
+      "text": "{\"t\":\"ban\",\"sg\":\"48cce2fbcc25e67d638b161bbcc0922e434af35ecf7293ae35d5561553ddb3fc415cdfbb4b02459cbcffdff9dc48768b45b290a61a418b15479f8880bd89964c\",\"mb\":\"eb1f06fa79d9674ccceac1a299ebcce1\",\"on\":true,\"at\":1765000007150,\"k\":\"03f6b9611005b21f0e5ca6e0d7f6565c5a781475558e5a57095dda10dda0eb7bf2\"}"
+    },
+    {
+      "about": "a moderator bans the admin: not above them, not counted",
+      "from": "eb1f06fa79d9674ccceac1a299ebcce1",
+      "text": "{\"t\":\"ban\",\"sg\":\"a34b36ef45b4b2b15975607635b350b27b1feb9581598eef2fd608d88d2d4fe015d561439b24921cbee3239967067149663e4eadf8ca001f5a3cd9b7974e163b\",\"mb\":\"d6125d44dbdd9b022985e692de7c9a36\",\"on\":true,\"at\":1765000007150,\"k\":\"028ca057f12d6d664190468e512e51b9f9b4041f75529a376540855b140b6d615a\"}"
+    },
+    {
+      "about": "the other moderator lifts the ban",
+      "from": "eb1f06fa79d9674ccceac1a299ebcce1",
+      "text": "{\"t\":\"ban\",\"sg\":\"1364ab21e78ec5be8374bd02be04ef563bdb5bcc32c0646f266531ede4db803680c28fa9297047923d2814d73234b43e8c11b39640815509055d6bf6b4a36274\",\"mb\":\"ffabc80fadd1a78d360829b68a1e1f87\",\"on\":false,\"at\":1765000007300,\"k\":\"028ca057f12d6d664190468e512e51b9f9b4041f75529a376540855b140b6d615a\"}"
+    },
+    {
+      "about": "they write again: taken",
+      "from": "ffabc80fadd1a78d360829b68a1e1f87",
+      "text": "{\"t\":\"msg\",\"sg\":\"b207e1fb88b92785008ab851c3b22a905c8582cc28a32e543698813f46da6ce72002c58c1878d06e97670b50b97fac2dd611d8220801698f1c6a84b45545191a\",\"id\":\"s3\",\"x\":\"sorry\",\"at\":1765000007400,\"n\":\"Someone\",\"k\":\"035ae8002c59fcaa2ab752d0e648976e3ad6c303c6c18a33cc66bdd1ce5d6a009c\"}"
+    },
+    {
+      "about": "a moderator says where reports go: not counted",
+      "from": "498e3b4a33766e037c40441310972baf",
+      "text": "{\"t\":\"rkeys\",\"sg\":\"106fbcec4ef89a78bda3a0df30bd8b5ddd93c5cdc19584c656f479b0c4b657971cf64cb95ec3ebe19808763882bcb260ac6126adbdc65fd273aa127248fafbc0\",\"ks\":[\"037893728d3f564923a95a948d5004f86d8cf8ab8362bd14bf0fb47b5eb06515df\"],\"at\":1765000008000,\"k\":\"037893728d3f564923a95a948d5004f86d8cf8ab8362bd14bf0fb47b5eb06515df\"}"
+    },
+    {
+      "about": "the admin does",
+      "from": "d6125d44dbdd9b022985e692de7c9a36",
+      "text": "{\"t\":\"rkeys\",\"sg\":\"403fe46e3f35ee93ddce5756cb7533f1983295e2ce33a5580513b212d791148f7c1eb78ee18a1aa60e8478c6de1cb6751ed575eb02b9c153b7d6967731671ecb\",\"ks\":[\"02bef2c29172c903bb7d9c954384935bcdf519c1625350cb750f1c810037d961d1\",\"028ca057f12d6d664190468e512e51b9f9b4041f75529a376540855b140b6d615a\"],\"at\":1765000008100,\"k\":\"02bef2c29172c903bb7d9c954384935bcdf519c1625350cb750f1c810037d961d1\"}"
+    },
+    {
+      "about": "a list naming a key twice: not read",
+      "from": "06487cd0aacbf7f6b064664476fb8feb",
+      "text": "{\"t\":\"rkeys\",\"sg\":\"390cd1ff5c5a4b129ec10bffd9b7a655e80430f405c42ef662fe4d8531aaf3e572c990c9ef218ba3637a1da1d56ee567dc5e0daf93792b0c5b74327fd54fc1f8\",\"ks\":[\"03c00aac349effd31a0ff2d6ecd4426b5907919dccf65b2ee383b37ba254143559\",\"03c00aac349effd31a0ff2d6ecd4426b5907919dccf65b2ee383b37ba254143559\"],\"at\":1765000008200,\"k\":\"03c00aac349effd31a0ff2d6ecd4426b5907919dccf65b2ee383b37ba254143559\"}"
+    },
+    {
+      "about": "the moderator hides p2 again",
+      "from": "498e3b4a33766e037c40441310972baf",
+      "text": "{\"t\":\"hide\",\"sg\":\"0059061847f90f9441af0beba0ea80f25257e5ba917810f9f93263490794036f592d356aab993cc5bbb30cec0a9f7ae10000927bf8ae6ab986fe1711476b40d0\",\"id\":\"p2\",\"on\":true,\"at\":1765000009000,\"k\":\"037893728d3f564923a95a948d5004f86d8cf8ab8362bd14bf0fb47b5eb06515df\"}"
+    },
+    {
+      "about": "and bans the spammer again",
+      "from": "498e3b4a33766e037c40441310972baf",
+      "text": "{\"t\":\"ban\",\"sg\":\"45cfed58308720a26d3f6aee4c53c1eb464b763034457631af355abda504da5d5eef45bef0dca0148ce75b72fa465a6296554c04bf7719fc25e7f1f7a63ff6c4\",\"mb\":\"ffabc80fadd1a78d360829b68a1e1f87\",\"on\":true,\"at\":1765000009100,\"k\":\"037893728d3f564923a95a948d5004f86d8cf8ab8362bd14bf0fb47b5eb06515df\"}"
+    },
+    {
+      "about": "a roster of a later epoch: `mod` is a member again",
+      "from": "06487cd0aacbf7f6b064664476fb8feb",
+      "text": "{\"t\":\"roster\",\"r\":{\"o\":\"03c00aac349effd31a0ff2d6ecd4426b5907919dccf65b2ee383b37ba254143559\",\"v\":2,\"roles\":[{\"id\":\"admin\",\"n\":\"Admin\",\"p\":[\"speak\",\"video\",\"chat\",\"invite\",\"muteOthers\",\"removeMembers\",\"ban\",\"manageMessages\"],\"r\":30},{\"id\":\"moderator\",\"n\":\"Moderator\",\"p\":[\"speak\",\"video\",\"chat\",\"invite\",\"muteOthers\",\"removeMembers\",\"ban\",\"manageMessages\"],\"r\":20},{\"id\":\"member\",\"n\":\"Member\",\"p\":[\"speak\",\"video\",\"chat\",\"invite\"],\"r\":10}],\"a\":{\"498e3b4a33766e037c40441310972baf\":\"member\",\"d6125d44dbdd9b022985e692de7c9a36\":\"admin\",\"eb1f06fa79d9674ccceac1a299ebcce1\":\"moderator\"},\"g\":{\"d6125d44dbdd9b022985e692de7c9a36\":\"892ab899a35c69d389570913dfb12950a277f3b5aa012fcff8608f5aee8202ac53a33cf3905de5d1911ab3a46119059351ba9fa0c574c6923705c7ac79c703d6\"},\"b\":[],\"m\":[],\"n\":\"member\",\"rm\":\"38de010e1b3bf51e66c58fac10e86251\",\"sv\":2,\"e\":2,\"es\":\"b41d9a8128df332d13b6a0f66ecf870650aa7e6f644c575b06744ecd48d9d72b23969722b80476519ef2c30f1034ca74bd5b71e8263ab8f646d4ece170201aae\",\"by\":\"06487cd0aacbf7f6b064664476fb8feb\",\"k\":\"03c00aac349effd31a0ff2d6ecd4426b5907919dccf65b2ee383b37ba254143559\",\"s\":\"458c5389ad1b51ed45f46271311a9554118b95cf3abdb3b836f6250a8d732e1f2e1d4e46ae807d868a15a2a472cac2e1f97fababbaab7437d27efd6d1c565012\"}}"
+    }
+  ],
+  "checks": [
+    {
+      "after": 2,
+      "about": "nobody who may hide has hidden anything",
+      "shown": [
+        "p1",
+        "p2"
+      ],
+      "held": []
+    },
+    {
+      "after": 3,
+      "about": "the moderator's hide counts now: p1 is held for review",
+      "shown": [
+        "p2"
+      ],
+      "hidden": [
+        "p1"
+      ],
+      "held": [
+        "p1"
+      ]
+    },
+    {
+      "after": 4,
+      "about": "c1 waits",
+      "hidden": [
+        "p1",
+        "c1"
+      ],
+      "held": [
+        "p1"
+      ]
+    },
+    {
+      "after": 5,
+      "about": "the newest hide that counts is off: p1 is shown again, and c1 with it",
+      "shown": [
+        "p1",
+        "p2",
+        "c1"
+      ],
+      "held": []
+    },
+    {
+      "after": 8,
+      "about": "none of those changed anything",
+      "shown": [
+        "p1",
+        "p2",
+        "c1"
+      ],
+      "held": []
+    },
+    {
+      "after": 10,
+      "about": "p2 as the packet that sorts last says",
+      "hidden": [
+        "p2"
+      ],
+      "held": [
+        "p2"
+      ]
+    },
+    {
+      "after": 12,
+      "about": "p3 is shown",
+      "shown": [
+        "p3"
+      ]
+    },
+    {
+      "after": 13,
+      "about": "p3 is held",
+      "hidden": [
+        "p3"
+      ],
+      "held": [
+        "p2",
+        "p3"
+      ]
+    },
+    {
+      "after": 14,
+      "about": "p3 is gone, held or not",
+      "hidden": [
+        "p3"
+      ],
+      "held": [
+        "p2"
+      ]
+    },
+    {
+      "after": 18,
+      "about": "m1 is out, m2 in; no reaction on p2",
+      "shown": [
+        "m2"
+      ],
+      "hidden": [
+        "m1"
+      ],
+      "reactions": {
+        "p2": 0
+      }
+    },
+    {
+      "after": 23,
+      "about": "o1 and d1 are taken",
+      "shown": [
+        "o1",
+        "d1"
+      ]
+    },
+    {
+      "after": 27,
+      "about": "what was said during it stays out: m3; m4 is in",
+      "shown": [
+        "m2",
+        "m4"
+      ],
+      "hidden": [
+        "m1",
+        "m3"
+      ]
+    },
+    {
+      "after": 33,
+      "about": "o2 is out; s0 is in",
+      "shown": [
+        "s0"
+      ],
+      "hidden": [
+        "o2"
+      ]
+    },
+    {
+      "after": 38,
+      "about": "the spammer is banned; s1, said before, stays",
+      "banned": [
+        "ffabc80fadd1a78d360829b68a1e1f87"
+      ],
+      "shown": [
+        "s1"
+      ],
+      "hidden": [
+        "s2"
+      ]
+    },
+    {
+      "after": 40,
+      "about": "the ban is lifted",
+      "banned": [],
+      "shown": [
+        "s1",
+        "s3"
+      ],
+      "hidden": [
+        "s2"
+      ]
+    },
+    {
+      "after": 40,
+      "about": "none said: the owner's key",
+      "reportKeys": [
+        "03c00aac349effd31a0ff2d6ecd4426b5907919dccf65b2ee383b37ba254143559"
+      ]
+    },
+    {
+      "after": 43,
+      "about": "the admin's list",
+      "reportKeys": [
+        "02bef2c29172c903bb7d9c954384935bcdf519c1625350cb750f1c810037d961d1",
+        "028ca057f12d6d664190468e512e51b9f9b4041f75529a376540855b140b6d615a"
+      ]
+    },
+    {
+      "after": 45,
+      "about": "p2 held, the spammer banned",
+      "hidden": [
+        "p2"
+      ],
+      "held": [
+        "p2"
+      ],
+      "banned": [
+        "ffabc80fadd1a78d360829b68a1e1f87"
+      ]
+    },
+    {
+      "after": 46,
+      "about": "the moderator's hides, timeouts and bans count no longer: p2 shown, m1 and m3 taken, the spammer not banned",
+      "shown": [
+        "p2",
+        "m1",
+        "m3",
+        "m4"
+      ],
+      "held": [],
+      "banned": [],
+      "hidden": [
+        "o2"
+      ]
+    }
+  ],
+  "mayRoster": {
+    "o": "03c00aac349effd31a0ff2d6ecd4426b5907919dccf65b2ee383b37ba254143559",
+    "v": 2,
+    "roles": [
+      {
+        "id": "admin",
+        "n": "Admin",
+        "p": [
+          "speak",
+          "video",
+          "chat",
+          "invite",
+          "muteOthers",
+          "removeMembers",
+          "ban",
+          "manageMessages"
+        ],
+        "r": 30
+      },
+      {
+        "id": "moderator",
+        "n": "Moderator",
+        "p": [
+          "speak",
+          "video",
+          "chat",
+          "invite",
+          "muteOthers",
+          "removeMembers",
+          "ban",
+          "manageMessages"
+        ],
+        "r": 20
+      },
+      {
+        "id": "member",
+        "n": "Member",
+        "p": [
+          "speak",
+          "video",
+          "chat",
+          "invite"
+        ],
+        "r": 10
+      }
+    ],
+    "a": {
+      "498e3b4a33766e037c40441310972baf": "moderator",
+      "d6125d44dbdd9b022985e692de7c9a36": "admin",
+      "eb1f06fa79d9674ccceac1a299ebcce1": "moderator",
+      "ffabc80fadd1a78d360829b68a1e1f87": "moderator"
+    },
+    "g": {
+      "d6125d44dbdd9b022985e692de7c9a36": "892ab899a35c69d389570913dfb12950a277f3b5aa012fcff8608f5aee8202ac53a33cf3905de5d1911ab3a46119059351ba9fa0c574c6923705c7ac79c703d6"
+    },
+    "b": [
+      "ffabc80fadd1a78d360829b68a1e1f87"
+    ],
+    "m": [],
+    "n": "member",
+    "rm": "38de010e1b3bf51e66c58fac10e86251",
+    "sv": 2,
+    "e": 2,
+    "es": "b41d9a8128df332d13b6a0f66ecf870650aa7e6f644c575b06744ecd48d9d72b23969722b80476519ef2c30f1034ca74bd5b71e8263ab8f646d4ece170201aae",
+    "by": "06487cd0aacbf7f6b064664476fb8feb",
+    "k": "03c00aac349effd31a0ff2d6ecd4426b5907919dccf65b2ee383b37ba254143559",
+    "s": "c282a95cd1fd4b80e4f0a87e018d12a08c2e792166f90b0c9214dd6311c1e7a0930253c0a2ca0857c008223df65c3beb1340e0a523fc7423891e965041fa5932"
+  },
+  "may": [
+    {
+      "actor": "owner",
+      "target": "owner",
+      "delete": true,
+      "hide": false,
+      "timeout": false,
+      "ban": false,
+      "remove": false,
+      "setRole": {
+        "admin": false,
+        "moderator": false,
+        "member": false
+      }
+    },
+    {
+      "actor": "owner",
+      "target": "admin",
+      "delete": true,
+      "hide": true,
+      "timeout": true,
+      "ban": true,
+      "remove": true,
+      "setRole": {
+        "admin": true,
+        "moderator": true,
+        "member": true
+      }
+    },
+    {
+      "actor": "owner",
+      "target": "mod",
+      "delete": true,
+      "hide": true,
+      "timeout": true,
+      "ban": true,
+      "remove": true,
+      "setRole": {
+        "admin": true,
+        "moderator": true,
+        "member": true
+      }
+    },
+    {
+      "actor": "owner",
+      "target": "mod2",
+      "delete": true,
+      "hide": true,
+      "timeout": true,
+      "ban": true,
+      "remove": true,
+      "setRole": {
+        "admin": true,
+        "moderator": true,
+        "member": true
+      }
+    },
+    {
+      "actor": "owner",
+      "target": "member",
+      "delete": true,
+      "hide": true,
+      "timeout": true,
+      "ban": true,
+      "remove": true,
+      "setRole": {
+        "admin": true,
+        "moderator": true,
+        "member": true
+      }
+    },
+    {
+      "actor": "owner",
+      "target": "spammer",
+      "delete": true,
+      "hide": true,
+      "timeout": true,
+      "ban": true,
+      "remove": true,
+      "setRole": {
+        "admin": true,
+        "moderator": true,
+        "member": true
+      }
+    },
+    {
+      "actor": "admin",
+      "target": "owner",
+      "delete": false,
+      "hide": false,
+      "timeout": false,
+      "ban": false,
+      "remove": false,
+      "setRole": {
+        "admin": false,
+        "moderator": false,
+        "member": false
+      }
+    },
+    {
+      "actor": "admin",
+      "target": "admin",
+      "delete": true,
+      "hide": false,
+      "timeout": false,
+      "ban": false,
+      "remove": false,
+      "setRole": {
+        "admin": false,
+        "moderator": true,
+        "member": true
+      }
+    },
+    {
+      "actor": "admin",
+      "target": "mod",
+      "delete": true,
+      "hide": true,
+      "timeout": true,
+      "ban": true,
+      "remove": true,
+      "setRole": {
+        "admin": false,
+        "moderator": true,
+        "member": true
+      }
+    },
+    {
+      "actor": "admin",
+      "target": "mod2",
+      "delete": true,
+      "hide": true,
+      "timeout": true,
+      "ban": true,
+      "remove": true,
+      "setRole": {
+        "admin": false,
+        "moderator": true,
+        "member": true
+      }
+    },
+    {
+      "actor": "admin",
+      "target": "member",
+      "delete": true,
+      "hide": true,
+      "timeout": true,
+      "ban": true,
+      "remove": true,
+      "setRole": {
+        "admin": false,
+        "moderator": true,
+        "member": true
+      }
+    },
+    {
+      "actor": "admin",
+      "target": "spammer",
+      "delete": true,
+      "hide": true,
+      "timeout": true,
+      "ban": true,
+      "remove": true,
+      "setRole": {
+        "admin": false,
+        "moderator": true,
+        "member": true
+      }
+    },
+    {
+      "actor": "mod",
+      "target": "owner",
+      "delete": false,
+      "hide": false,
+      "timeout": false,
+      "ban": false,
+      "remove": false,
+      "setRole": {
+        "admin": false,
+        "moderator": false,
+        "member": false
+      }
+    },
+    {
+      "actor": "mod",
+      "target": "admin",
+      "delete": false,
+      "hide": false,
+      "timeout": false,
+      "ban": false,
+      "remove": false,
+      "setRole": {
+        "admin": false,
+        "moderator": false,
+        "member": false
+      }
+    },
+    {
+      "actor": "mod",
+      "target": "mod",
+      "delete": true,
+      "hide": false,
+      "timeout": false,
+      "ban": false,
+      "remove": false,
+      "setRole": {
+        "admin": false,
+        "moderator": false,
+        "member": false
+      }
+    },
+    {
+      "actor": "mod",
+      "target": "mod2",
+      "delete": false,
+      "hide": false,
+      "timeout": false,
+      "ban": false,
+      "remove": false,
+      "setRole": {
+        "admin": false,
+        "moderator": false,
+        "member": false
+      }
+    },
+    {
+      "actor": "mod",
+      "target": "member",
+      "delete": true,
+      "hide": true,
+      "timeout": true,
+      "ban": true,
+      "remove": true,
+      "setRole": {
+        "admin": false,
+        "moderator": false,
+        "member": false
+      }
+    },
+    {
+      "actor": "mod",
+      "target": "spammer",
+      "delete": false,
+      "hide": false,
+      "timeout": false,
+      "ban": false,
+      "remove": false,
+      "setRole": {
+        "admin": false,
+        "moderator": false,
+        "member": false
+      }
+    },
+    {
+      "actor": "mod2",
+      "target": "owner",
+      "delete": false,
+      "hide": false,
+      "timeout": false,
+      "ban": false,
+      "remove": false,
+      "setRole": {
+        "admin": false,
+        "moderator": false,
+        "member": false
+      }
+    },
+    {
+      "actor": "mod2",
+      "target": "admin",
+      "delete": false,
+      "hide": false,
+      "timeout": false,
+      "ban": false,
+      "remove": false,
+      "setRole": {
+        "admin": false,
+        "moderator": false,
+        "member": false
+      }
+    },
+    {
+      "actor": "mod2",
+      "target": "mod",
+      "delete": false,
+      "hide": false,
+      "timeout": false,
+      "ban": false,
+      "remove": false,
+      "setRole": {
+        "admin": false,
+        "moderator": false,
+        "member": false
+      }
+    },
+    {
+      "actor": "mod2",
+      "target": "mod2",
+      "delete": true,
+      "hide": false,
+      "timeout": false,
+      "ban": false,
+      "remove": false,
+      "setRole": {
+        "admin": false,
+        "moderator": false,
+        "member": false
+      }
+    },
+    {
+      "actor": "mod2",
+      "target": "member",
+      "delete": true,
+      "hide": true,
+      "timeout": true,
+      "ban": true,
+      "remove": true,
+      "setRole": {
+        "admin": false,
+        "moderator": false,
+        "member": false
+      }
+    },
+    {
+      "actor": "mod2",
+      "target": "spammer",
+      "delete": false,
+      "hide": false,
+      "timeout": false,
+      "ban": false,
+      "remove": false,
+      "setRole": {
+        "admin": false,
+        "moderator": false,
+        "member": false
+      }
+    },
+    {
+      "actor": "member",
+      "target": "owner",
+      "delete": false,
+      "hide": false,
+      "timeout": false,
+      "ban": false,
+      "remove": false,
+      "setRole": {
+        "admin": false,
+        "moderator": false,
+        "member": false
+      }
+    },
+    {
+      "actor": "member",
+      "target": "admin",
+      "delete": false,
+      "hide": false,
+      "timeout": false,
+      "ban": false,
+      "remove": false,
+      "setRole": {
+        "admin": false,
+        "moderator": false,
+        "member": false
+      }
+    },
+    {
+      "actor": "member",
+      "target": "mod",
+      "delete": false,
+      "hide": false,
+      "timeout": false,
+      "ban": false,
+      "remove": false,
+      "setRole": {
+        "admin": false,
+        "moderator": false,
+        "member": false
+      }
+    },
+    {
+      "actor": "member",
+      "target": "mod2",
+      "delete": false,
+      "hide": false,
+      "timeout": false,
+      "ban": false,
+      "remove": false,
+      "setRole": {
+        "admin": false,
+        "moderator": false,
+        "member": false
+      }
+    },
+    {
+      "actor": "member",
+      "target": "member",
+      "delete": true,
+      "hide": false,
+      "timeout": false,
+      "ban": false,
+      "remove": false,
+      "setRole": {
+        "admin": false,
+        "moderator": false,
+        "member": false
+      }
+    },
+    {
+      "actor": "member",
+      "target": "spammer",
+      "delete": false,
+      "hide": false,
+      "timeout": false,
+      "ban": false,
+      "remove": false,
+      "setRole": {
+        "admin": false,
+        "moderator": false,
+        "member": false
+      }
+    },
+    {
+      "actor": "spammer",
+      "target": "owner",
+      "delete": false,
+      "hide": false,
+      "timeout": false,
+      "ban": false,
+      "remove": false,
+      "setRole": {
+        "admin": false,
+        "moderator": false,
+        "member": false
+      }
+    },
+    {
+      "actor": "spammer",
+      "target": "admin",
+      "delete": false,
+      "hide": false,
+      "timeout": false,
+      "ban": false,
+      "remove": false,
+      "setRole": {
+        "admin": false,
+        "moderator": false,
+        "member": false
+      }
+    },
+    {
+      "actor": "spammer",
+      "target": "mod",
+      "delete": false,
+      "hide": false,
+      "timeout": false,
+      "ban": false,
+      "remove": false,
+      "setRole": {
+        "admin": false,
+        "moderator": false,
+        "member": false
+      }
+    },
+    {
+      "actor": "spammer",
+      "target": "mod2",
+      "delete": false,
+      "hide": false,
+      "timeout": false,
+      "ban": false,
+      "remove": false,
+      "setRole": {
+        "admin": false,
+        "moderator": false,
+        "member": false
+      }
+    },
+    {
+      "actor": "spammer",
+      "target": "member",
+      "delete": false,
+      "hide": false,
+      "timeout": false,
+      "ban": false,
+      "remove": false,
+      "setRole": {
+        "admin": false,
+        "moderator": false,
+        "member": false
+      }
+    },
+    {
+      "actor": "spammer",
+      "target": "spammer",
+      "delete": true,
+      "hide": false,
+      "timeout": false,
+      "ban": false,
+      "remove": false,
+      "setRole": {
+        "admin": false,
+        "moderator": false,
+        "member": false
+      }
+    }
+  ],
+  "evidence": [
+    {
+      "about": "a message alone",
+      "text": "[\"{\\\"t\\\":\\\"msg\\\",\\\"sg\\\":\\\"256fdf31093a3ca28255eeadc04a1a52b1826699abacee243df10a83da278100594cd8d8562c2984463d67262fbbc1e1b1febf513317113a13d06857c7b0712b\\\",\\\"id\\\":\\\"p3\\\",\\\"x\\\":\\\"from a moderator\\\",\\\"at\\\":1765000001600,\\\"n\\\":\\\"Someone\\\",\\\"k\\\":\\\"037893728d3f564923a95a948d5004f86d8cf8ab8362bd14bf0fb47b5eb06515df\\\"}\"]",
+      "room": "38de010e1b3bf51e66c58fac10e86251",
+      "reads": {
+        "from": "498e3b4a33766e037c40441310972baf",
+        "id": "p3",
+        "text": "from a moderator"
+      }
+    },
+    {
+      "about": "a message and its latest edit",
+      "text": "[\"{\\\"t\\\":\\\"msg\\\",\\\"sg\\\":\\\"bdb63eda80b07e58f2f9de6bf013e5c4d84a9724bc7955b11291975842eb2cba0fb56541055c4d408ef84929bdbb4c2306d6864d531419a0ae6a1eba492285d5\\\",\\\"id\\\":\\\"p1\\\",\\\"x\\\":\\\"hello\\\",\\\"at\\\":1765000001000,\\\"n\\\":\\\"Someone\\\",\\\"k\\\":\\\"03f6b9611005b21f0e5ca6e0d7f6565c5a781475558e5a57095dda10dda0eb7bf2\\\"}\",\"{\\\"t\\\":\\\"edit\\\",\\\"sg\\\":\\\"bb7651f1a9b10034ed965821cb948b0df872ae9502e6be2cc9dffedc17881e37147704b2a532660026e07a11fe705f9fd334b23671f4c36e3824d08c9b66f821\\\",\\\"id\\\":\\\"p1\\\",\\\"x\\\":\\\"hello, edited\\\",\\\"ed\\\":1765000001100,\\\"k\\\":\\\"03f6b9611005b21f0e5ca6e0d7f6565c5a781475558e5a57095dda10dda0eb7bf2\\\"}\"]",
+      "room": "38de010e1b3bf51e66c58fac10e86251",
+      "reads": {
+        "from": "76099246c2b6060711914b51c43721df",
+        "id": "p1",
+        "text": "hello, edited"
+      }
+    },
+    {
+      "about": "its words changed",
+      "text": "[\"{\\\"t\\\":\\\"msg\\\",\\\"sg\\\":\\\"bdb63eda80b07e58f2f9de6bf013e5c4d84a9724bc7955b11291975842eb2cba0fb56541055c4d408ef84929bdbb4c2306d6864d531419a0ae6a1eba492285d5\\\",\\\"id\\\":\\\"p1\\\",\\\"x\\\":\\\"hello\\\",\\\"at\\\":1765000001000,\\\"n\\\":\\\"Someone\\\",\\\"k\\\":\\\"03f6b9611005b21f0e5ca6e0d7f6565c5a781475558e5a57095dda10dda0eb7bf2\\\"}\",\"{\\\"t\\\":\\\"edit\\\",\\\"sg\\\":\\\"bb7651f1a9b10034ed965821cb948b0df872ae9502e6be2cc9dffedc17881e37147704b2a532660026e07a11fe705f9fd334b23671f4c36e3824d08c9b66f821\\\",\\\"id\\\":\\\"p1\\\",\\\"x\\\":\\\"hello, altered\\\",\\\"ed\\\":1765000001100,\\\"k\\\":\\\"03f6b9611005b21f0e5ca6e0d7f6565c5a781475558e5a57095dda10dda0eb7bf2\\\"}\"]",
+      "room": "38de010e1b3bf51e66c58fac10e86251",
+      "reads": null
+    },
+    {
+      "about": "in another room",
+      "text": "[\"{\\\"t\\\":\\\"msg\\\",\\\"sg\\\":\\\"bdb63eda80b07e58f2f9de6bf013e5c4d84a9724bc7955b11291975842eb2cba0fb56541055c4d408ef84929bdbb4c2306d6864d531419a0ae6a1eba492285d5\\\",\\\"id\\\":\\\"p1\\\",\\\"x\\\":\\\"hello\\\",\\\"at\\\":1765000001000,\\\"n\\\":\\\"Someone\\\",\\\"k\\\":\\\"03f6b9611005b21f0e5ca6e0d7f6565c5a781475558e5a57095dda10dda0eb7bf2\\\"}\",\"{\\\"t\\\":\\\"edit\\\",\\\"sg\\\":\\\"bb7651f1a9b10034ed965821cb948b0df872ae9502e6be2cc9dffedc17881e37147704b2a532660026e07a11fe705f9fd334b23671f4c36e3824d08c9b66f821\\\",\\\"id\\\":\\\"p1\\\",\\\"x\\\":\\\"hello, edited\\\",\\\"ed\\\":1765000001100,\\\"k\\\":\\\"03f6b9611005b21f0e5ca6e0d7f6565c5a781475558e5a57095dda10dda0eb7bf2\\\"}\"]",
+      "room": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+      "reads": null
+    },
+    {
+      "about": "an edit by someone else",
+      "text": "[\"{\\\"t\\\":\\\"msg\\\",\\\"sg\\\":\\\"bdb63eda80b07e58f2f9de6bf013e5c4d84a9724bc7955b11291975842eb2cba0fb56541055c4d408ef84929bdbb4c2306d6864d531419a0ae6a1eba492285d5\\\",\\\"id\\\":\\\"p1\\\",\\\"x\\\":\\\"hello\\\",\\\"at\\\":1765000001000,\\\"n\\\":\\\"Someone\\\",\\\"k\\\":\\\"03f6b9611005b21f0e5ca6e0d7f6565c5a781475558e5a57095dda10dda0eb7bf2\\\"}\",\"{\\\"t\\\":\\\"edit\\\",\\\"sg\\\":\\\"bce26240454983a6f51bc6775d86663caf4becd8d2d0ae13a071541efefa84ffa66ab2837f85c293b944b783447cf6036f4cbaccf37ac52b1613fe813ff96bfd\\\",\\\"id\\\":\\\"p1\\\",\\\"x\\\":\\\"words put in their mouth\\\",\\\"ed\\\":1765000001100,\\\"k\\\":\\\"033bb91001a52587b5a1dbb94006df9af61fa8d4e89da16fe406e45f1371eb27df\\\"}\"]",
+      "room": "38de010e1b3bf51e66c58fac10e86251",
+      "reads": null
+    },
+    {
+      "about": "not a list",
+      "text": "\"{\\\"t\\\":\\\"msg\\\",\\\"sg\\\":\\\"bdb63eda80b07e58f2f9de6bf013e5c4d84a9724bc7955b11291975842eb2cba0fb56541055c4d408ef84929bdbb4c2306d6864d531419a0ae6a1eba492285d5\\\",\\\"id\\\":\\\"p1\\\",\\\"x\\\":\\\"hello\\\",\\\"at\\\":1765000001000,\\\"n\\\":\\\"Someone\\\",\\\"k\\\":\\\"03f6b9611005b21f0e5ca6e0d7f6565c5a781475558e5a57095dda10dda0eb7bf2\\\"}\"",
+      "room": "38de010e1b3bf51e66c58fac10e86251",
+      "reads": null
+    }
+  ],
+  "reports": {
+    "sealed": "03f6b9611005b21f0e5ca6e0d7f6565c5a781475558e5a57095dda10dda0eb7bf2c5020a390e4b66772b207e5b91b9bfe053c8dd0afc6ce01865d196556e49a7388bda606ee6bddfd67a5d382807bbe57e7eb73233099a1122a64cb707a7af584313b25aef93b39b14d27ad7d537b23135dec742567f5db803b13975a75911e47887de66fac9c49fc496f0520b34db7f3440044b4eaa57dc8c6dc1e287de7ace3155d19283b7509acee85fdba4d4ef4ffb57b364915c828a7f089e7e600fee44cac26153823f3ca2329b847815396daff22f234f4329d908980697eab54a85a4520e20dcd13a883a3a1fdc806eee78b3000833c8438ddd4af2f52c6d3de14aaa4a4f700ff7c8c7b614ee9be321eb926ab32e7f3042ae9ac4816ca3aabfd5315342ed35aac242a0b845dc82776faffb34db737d3b69eed7447ccfaf10d0b460e37aa6992e60d42194f9f753becf98ad42da2f675c84577e31dbfc619b1b8f335ed67dd759ad77c4a5843569c86124ba65a38ab69d9fa0aa3317d534e774fa83e8e9514679615fbc2ad5284d118d8bc1acca3c3c46acf00f0c798b0c0d8bfeff0f4de5616580b6b1f8b25d24db5741cece91fc8798af780c0fe1c9f1ca7713d29c7a37ed042d5fd2503611e1c4002d95a7b5e8f27ba849057449aebe67a011ba38590fc25e71891f994fc6167ca1c365f0bd7dd6ebb7017720536ce004691650ac1fc0096a1150a5e291c3d5005af95eb1b6c82a3b345b10ed4bf125b568f48a9e6214b3115d8447c9ddb9ef0dbec031e0fcc0a20f08ff2408cc1c06732e1c5834c7108181f2873c7ab3ba2a0ac1607bf04a4621c67fde1d8d4fbf24b9b8c55dc3e9d64142b0587125694f2d0fb935282535af6c3b6bf382f711157ef5eda8caddc0e13c7f043321bf06135bccc58a4f98813d77e760746f8c6aebef9eaf0f91e7f88c61bfb7b37b33d0a1f1cb0851abc1e362fe56d5a7d1526d370aa952fb2b20fbe1c38480f6ac13cd23e2248d237291cdba08ccd701483285ad60edcd4cba21a38e995f28b53f5eb9ef5d282a48f67dcfa8139fff7ff4e1c37e5b433e22e7397c865cd457b32ffe7b93b8d1202e890330ae7d6877ed9752495504e08c8002c8056dfbf57a1c197ae3ea8adb5149e67ffaec5075ecfaf0fc1bb012ba923577fdd8a533c32b325c78e82f9304d307ae43940ed3c760eb110486c9e7806d19ad4fb02c90f069fdd6260e3f6ff52901ea34457f31dd0c14c7ea886796",
+    "opened": {
+      "from": "76099246c2b6060711914b51c43721df",
+      "fromKey": "03f6b9611005b21f0e5ca6e0d7f6565c5a781475558e5a57095dda10dda0eb7bf2",
+      "room": "38de010e1b3bf51e66c58fac10e86251",
+      "channel": null,
+      "target": {
+        "message": "p1"
+      },
+      "reason": "scam",
+      "note": "asks for money",
+      "evidence": "[\"{\\\"t\\\":\\\"msg\\\",\\\"sg\\\":\\\"bdb63eda80b07e58f2f9de6bf013e5c4d84a9724bc7955b11291975842eb2cba0fb56541055c4d408ef84929bdbb4c2306d6864d531419a0ae6a1eba492285d5\\\",\\\"id\\\":\\\"p1\\\",\\\"x\\\":\\\"hello\\\",\\\"at\\\":1765000001000,\\\"n\\\":\\\"Someone\\\",\\\"k\\\":\\\"03f6b9611005b21f0e5ca6e0d7f6565c5a781475558e5a57095dda10dda0eb7bf2\\\"}\",\"{\\\"t\\\":\\\"edit\\\",\\\"sg\\\":\\\"bb7651f1a9b10034ed965821cb948b0df872ae9502e6be2cc9dffedc17881e37147704b2a532660026e07a11fe705f9fd334b23671f4c36e3824d08c9b66f821\\\",\\\"id\\\":\\\"p1\\\",\\\"x\\\":\\\"hello, edited\\\",\\\"ed\\\":1765000001100,\\\"k\\\":\\\"03f6b9611005b21f0e5ca6e0d7f6565c5a781475558e5a57095dda10dda0eb7bf2\\\"}\"]",
+      "at": 1765000010000
+    },
+    "reads": [
+      {
+        "about": "a report of a message",
+        "json": {
+          "t": "report",
+          "rm": "38de010e1b3bf51e66c58fac10e86251",
+          "tg": {
+            "m": "p1"
+          },
+          "r": "scam",
+          "nt": "asks for money",
+          "ev": "[\"{\\\"t\\\":\\\"msg\\\",\\\"sg\\\":\\\"bdb63eda80b07e58f2f9de6bf013e5c4d84a9724bc7955b11291975842eb2cba0fb56541055c4d408ef84929bdbb4c2306d6864d531419a0ae6a1eba492285d5\\\",\\\"id\\\":\\\"p1\\\",\\\"x\\\":\\\"hello\\\",\\\"at\\\":1765000001000,\\\"n\\\":\\\"Someone\\\",\\\"k\\\":\\\"03f6b9611005b21f0e5ca6e0d7f6565c5a781475558e5a57095dda10dda0eb7bf2\\\"}\",\"{\\\"t\\\":\\\"edit\\\",\\\"sg\\\":\\\"bb7651f1a9b10034ed965821cb948b0df872ae9502e6be2cc9dffedc17881e37147704b2a532660026e07a11fe705f9fd334b23671f4c36e3824d08c9b66f821\\\",\\\"id\\\":\\\"p1\\\",\\\"x\\\":\\\"hello, edited\\\",\\\"ed\\\":1765000001100,\\\"k\\\":\\\"03f6b9611005b21f0e5ca6e0d7f6565c5a781475558e5a57095dda10dda0eb7bf2\\\"}\"]",
+          "at": 1765000010000
+        },
+        "reads": true,
+        "reason": "scam"
+      },
+      {
+        "about": "a report of a member, in a channel",
+        "json": {
+          "t": "report",
+          "rm": "38de010e1b3bf51e66c58fac10e86251",
+          "ch": "c1",
+          "tg": {
+            "u": "a89777f3a2ac708b0ec517a7ae4fb3a2"
+          },
+          "r": "abuse",
+          "at": 1765000000000
+        },
+        "reads": true,
+        "reason": "abuse"
+      },
+      {
+        "about": "a reason not known: read as other",
+        "json": {
+          "t": "report",
+          "rm": "38de010e1b3bf51e66c58fac10e86251",
+          "tg": {
+            "u": "a89777f3a2ac708b0ec517a7ae4fb3a2"
+          },
+          "r": "rude",
+          "at": 1765000000000
+        },
+        "reads": true,
+        "reason": "other"
+      },
+      {
+        "about": "both a message and a member: not read",
+        "json": {
+          "t": "report",
+          "rm": "38de010e1b3bf51e66c58fac10e86251",
+          "tg": {
+            "m": "p1",
+            "u": "a89777f3a2ac708b0ec517a7ae4fb3a2"
+          },
+          "r": "spam",
+          "at": 1765000000000
+        },
+        "reads": false
+      },
+      {
+        "about": "no target: not read",
+        "json": {
+          "t": "report",
+          "rm": "38de010e1b3bf51e66c58fac10e86251",
+          "r": "spam",
+          "at": 1765000000000
+        },
+        "reads": false
+      },
+      {
+        "about": "no room: not read",
+        "json": {
+          "t": "report",
+          "tg": {
+            "m": "p1"
+          },
+          "r": "spam",
+          "at": 1765000000000
+        },
+        "reads": false
+      },
+      {
+        "about": "a bad channel id: not read",
+        "json": {
+          "t": "report",
+          "rm": "38de010e1b3bf51e66c58fac10e86251",
+          "ch": "C 1",
+          "tg": {
+            "m": "p1"
+          },
+          "r": "spam",
+          "at": 1765000000000
+        },
+        "reads": false
+      },
+      {
+        "about": "no time: not read",
+        "json": {
+          "t": "report",
+          "rm": "38de010e1b3bf51e66c58fac10e86251",
+          "tg": {
+            "m": "p1"
+          },
+          "r": "spam"
+        },
+        "reads": false
+      }
+    ]
+  }
+}

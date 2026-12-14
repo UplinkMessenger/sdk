@@ -74,7 +74,7 @@ export function mayPin(r: Roster, id: string): boolean {
  * the writer who may manage messages.
  */
 export function mayTurnComments(r: Roster, by: string, writer: string): boolean {
-  if (by === writer) return !r.banned.has(by);
+  if (by === writer) return !r.isBanned(by);
   return r.isOwner(by) || (r.can(by, 'manageMessages') && r.outranks(by, writer));
 }
 

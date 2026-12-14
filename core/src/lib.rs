@@ -24,6 +24,7 @@ pub mod embed;
 pub mod groups;
 pub mod hub;
 pub mod members;
+pub mod moderation;
 pub mod pins;
 pub mod push;
 mod refused;
@@ -36,8 +37,9 @@ pub use automod::{
     AutomodRules, NameVerdict, SpaceAutomod, Verdict,
 };
 pub use chat::{
-    is_emoji, ChatEvent, HeldMessage, Invite, Message, ReactionCount, SendOptions, SpaceChat,
-    ThreadNode, EMOJI_MOST, REACTIONS_PER_PERSON, THREAD_DEPTH_MOST,
+    is_emoji, BanResult, ChatEvent, HeldMessage, Hidden, Invite, KickResult, Message,
+    MessagesByOptions, ReactionCount, SendOptions, SpaceChat, ThreadNode, TimeoutOptions,
+    EMOJI_MOST, REACTIONS_PER_PERSON, THREAD_DEPTH_MOST,
 };
 pub use crypto::Keys;
 pub use embed::{Embed, EmbedAction, EmbedField};
@@ -46,6 +48,12 @@ pub use groups::{
 };
 pub use hub::{Hub, HubEvent};
 pub use members::{HistoryPolicy, Member, MemberList, MembersChange, MembersState, MembersUpdate};
+pub use moderation::{
+    evidence_of, may_ban_by, may_delete_by, may_hide_by, may_remove_by, may_set_report_keys_by,
+    may_set_role_by, may_timeout_by, open_report, report_of, seal_report, verify_evidence,
+    BanSwitch, Evidence, HideSwitch, Report, ReportKeys, ReportTarget, Timeout, REPORT_REASONS,
+    TIMEOUT_FOREVER,
+};
 pub use pins::{CommentSwitch, PinList, PINS_MOST};
 pub use push::{Hint, Platform, PushKeys, PushKind, PushRegistration};
 pub use roster::{Perm, Role, Roster};

@@ -13,8 +13,10 @@ import (
 	"slices"
 )
 
-// markKinds are what "marks" hands on: pin lists, comment switches, a group's channels and its profile.
-var markKinds = map[string]bool{"pins": true, "cmts": true, "group": true, "gprof": true}
+// markKinds are what "marks" hands on: pin lists, comment switches, a group's channels and its profile, hide switches,
+// timeouts, bans and where reports go.
+var markKinds = map[string]bool{"pins": true, "cmts": true, "group": true, "gprof": true, "hide": true, "tmo": true,
+	"ban": true, "rkeys": true}
 
 // mayPost says whether id may post here: one who may chat, and in a channel for posts, one who hosts the group. Holds
 // c.mu.
