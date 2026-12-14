@@ -36,6 +36,14 @@ final class MembersEvent extends ChatEvent {
   final MemberList list;
 }
 
+/// A members-only space's push keys changed ([SpaceChat.pushKeys]): its members' key turned, or the first came. An app
+/// that keeps them for a background push handler ([PushKeys.toJson]) keeps these now. Never said in a space that isn't
+/// members-only, nor at open.
+final class PushKeysEvent extends ChatEvent {
+  const PushKeysEvent(this.keys);
+  final PushKeys keys;
+}
+
 /// An invite to a members-only space ([readInvite]): open it with
 /// `SpaceChat.open(hub, invite.space, name, members: invite.members)`.
 final class Invite {
@@ -113,7 +121,13 @@ extension SpaceChatMembers on SpaceChat {
     for (final m in u.added) {
       _invite(m, u);
     }
-    if (u.newKey != null) _followPushKey();
+    if (u.newKey != null) {
+      _followPushKey();
+      // A channel's keys are made from its group's: they turned too.
+      for (final c in [..._channelChats]) {
+        c._followPushKey();
+      }
+    }
     _emit(MembersEvent(u.list));
     return u.list;
   }

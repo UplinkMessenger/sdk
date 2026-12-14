@@ -60,8 +60,34 @@ class PushKeys {
         hintKey = derive(key, 'push hint'),
         replyKey = derive(key, 'push reply');
 
+  PushKeys._kept(this.scope, this.token, this.hintKey, this.replyKey);
+
   /// The names made from [key] (a space's key, or the members' key where a space has one).
   factory PushKeys.of(Uint8List key) => PushKeys._(key);
+
+  /// The keys as an app keeps them, to open hints where the chat isn't open (a background push handler, in its own
+  /// isolate): `{"v":1,"s":scope,"t":token,"h":hint key,"r":reply key}`, all lowercase hex, in that order. Read back
+  /// with [PushKeys.fromJson].
+  ///
+  /// It holds no message key: the hint key opens only hints, and the token only registers. Keep it in place of the
+  /// space's key, which opens every message; it is still a secret, so keep it in the device's secure store
+  /// (`flutter_secure_storage`: the Keychain, the Keystore). In a members-only space it changes when the members' key
+  /// turns ([PushKeysEvent]): keep the newest.
+  Map<String, Object?> toJson() => {'v': 1, 's': scope, 't': token, 'h': toHex(hintKey), 'r': toHex(replyKey)};
+
+  /// The keys [toJson] kept; null where [j] isn't exactly that: `v` 1, `s` 32 lowercase hex digits, `t`, `h` and `r`
+  /// 64 each, and nothing else.
+  static PushKeys? fromJson(Object? j) {
+    if (j is! Map || j.length != 5 || j['v'] is! int || j['v'] != 1) return null;
+    String? hex(String k, int n) {
+      final v = j[k];
+      return v is String && isHex(v, n) ? v : null;
+    }
+
+    final (s, t, h, r) = (hex('s', 32), hex('t', 64), hex('h', 64), hex('r', 64));
+    if (s == null || t == null || h == null || r == null) return null;
+    return PushKeys._kept(s, t, fromHex(h), fromHex(r));
+  }
 
   /// What the relay knows the registrations and hints of this key by (16 bytes as hex).
   final String scope;

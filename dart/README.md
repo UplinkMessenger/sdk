@@ -62,7 +62,7 @@ machine and refuses a hub with only the old sign-in, unless told `allowInsecure:
 | `Embed`, `EmbedField`, `EmbedAction` | Cards in messages (`send(text, embeds: […])`): title, facts, buttons, a link and the app's own data |
 | `signPacket`, `openSigned`, `readJson` | A signed packet written and read by hand, and JSON read strictly: `1.0` is no integer, in a browser too |
 | `automodCheck`, `automodCheckName`, `AutomodRules`, `SpaceAutomod`, `AutomodApproval` | The automod (`../automod/README.md`): messages shown, held or blocked, names shown or stood in for; in a chat, `held`, `approve(id)`, `setAutomod(rules)`, `mayReview` |
-| `PushKeys`, `openHintBase64`, `hintShows`, `unregisterAllPush` | Push notifications that carry no words (`../PROTOCOL.md`, "Push"): in a chat, `registerPush`, `unregisterPush`, `pushKeys`; a hint goes with a leader's post or a reply. Flutter: `example/push.dart` |
+| `PushKeys`, `openHintBase64`, `hintShows`, `unregisterAllPush` | Push notifications that carry no words (`../PROTOCOL.md`, "Push"): in a chat, `registerPush`, `unregisterPush`, `pushKeys`; a hint goes with a leader's post or a reply. `PushKeys.toJson` / `fromJson`: the keys a background isolate keeps, again on a `PushKeysEvent`. Flutter: `example/push.dart` |
 
 Events are Dart 3 sealed classes (`HubEvent`, `ChatEvent`), so a `switch` over them is checked for every case.
 

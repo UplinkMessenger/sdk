@@ -104,6 +104,21 @@ void main() {
     expect(PushKeys.of(Space.fromLink(v['space_link'] as String).key).scope, v['scope']);
   });
 
+  test('kept push keys are the vectors', () {
+    final k = v['kept'] as Map<String, Object?>;
+    expect(keys.toJson(), k['json']);
+    expect(jsonEncode(keys.toJson()), k['text']);
+    for (final j in [k['json'], jsonDecode(k['text'] as String)]) {
+      final back = PushKeys.fromJson(j)!;
+      expect((back.scope, back.token, toHex(back.hintKey), toHex(back.replyKey)),
+          (keys.scope, keys.token, toHex(keys.hintKey), toHex(keys.replyKey)));
+      expect(openHintBase64(back, cases('sealed').first['h'] as String), isNotNull);
+    }
+    for (final c in (k['refused'] as List).cast<Map<String, Object?>>()) {
+      expect(PushKeys.fromJson(c['json']), isNull, reason: c['about'] as String);
+    }
+  });
+
   test('hints seal byte for byte, and open', () {
     for (final c in cases('sealed')) {
       final signer = Keys.fromHex(c['signer'] as String);

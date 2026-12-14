@@ -123,6 +123,44 @@ void main() {
     setUp(() async => relay = await Relay.start());
     tearDown(() => relay.close());
 
+    test('kept push keys follow the members\' key', () async {
+      List<PushKeys> told(Tester t) => [for (final e in t.events) if (e is PushKeysEvent) e.keys];
+      String fields(PushKeys k) => jsonEncode(k.toJson());
+      final ownerKeys = Keys.generate();
+      final space = Space.createMembersOnly('Paid', ownerKeys);
+      final o = await Tester.connect(relay, ownerKeys);
+      await o.open(space);
+      final alice = await Tester.connect(relay);
+      final bob = await Tester.connect(relay);
+      o.chat.addMembers([alice.keys.publicHex, bob.keys.publicHex]);
+      await alice.openInvite();
+      await settle();
+      // What Alice's app keeps, with no registration: the push keys, not the space's key.
+      final before = jsonEncode(alice.chat.pushKeys.toJson());
+      expect(before, isNot(contains(toHex(space.key))));
+      expect(told(alice), isEmpty, reason: 'told of at open');
+
+      o.chat.removeMember(bob.keys.id);
+      await eventually(() => told(alice).isNotEmpty && told(o).length == 2);
+      final t = told(alice);
+      expect(t, hasLength(1));
+      expect(t.single.scope, isNot((jsonDecode(before) as Map)['s']));
+      expect(fields(t.single), fields(alice.chat.pushKeys));
+      // The owner made the first key with the first members, then the next: told of each.
+      expect(fields(told(o).last), fields(t.single));
+
+      // Kept as text, read back in a background handler, they open a hint said after the turn; those kept before don't.
+      final after = PushKeys.fromJson(jsonDecode(jsonEncode(t.single.toJson())))!;
+      final old = PushKeys.fromJson(jsonDecode(before))!;
+      final hintsFrom = relay.hints.length;
+      await o.chat.send('after');
+      await eventually(() => relay.hints.length > hintsFrom);
+      final (scope, h, _) = relay.hints[hintsFrom];
+      expect(scope, after.scope);
+      expect(openHintBase64(after, h)?.from, o.keys.id, reason: 'opens with the kept keys');
+      expect(openHintBase64(old, h), isNull, reason: 'opens with keys kept before');
+    });
+
     test('a removed member opens nothing said after', () async {
       final ownerKeys = Keys.generate();
       final space = Space.createMembersOnly('Paid', ownerKeys);

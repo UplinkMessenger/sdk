@@ -9,9 +9,16 @@
 //     show: (id, title, body) => notifications.show(id.hashCode, title, body, details),
 //   );
 //   await pushes.start(chat, platform: Platform.isIOS ? 'apns' : 'fcm');
+//   const storage = FlutterSecureStorage();
+//   final held = HeldForPushes.read(await storage.read(key: 'pushes')) ?? HeldForPushes(hub.id);
+//   held.follow(chat, (text) => storage.write(key: 'pushes', value: text));
 //   FirebaseMessaging.onMessage.listen((m) => pushes.handle(m.data, held));
-//   // A top-level function, run with the app in the background; `loadHeld` reads what [HeldForPushes] kept.
-//   FirebaseMessaging.onBackgroundMessage((m) async => pushes.handle(m.data, await loadHeld()));
+//   // A top-level function, run in its own isolate with the app in the background: it holds nothing of the app's, so
+//   // it reads back what [HeldForPushes] wrote.
+//   FirebaseMessaging.onBackgroundMessage((m) async {
+//     final held = HeldForPushes.read(await const FlutterSecureStorage().read(key: 'pushes'));
+//     if (held != null) await pushes.handle(m.data, held);
+//   });
 //
 // A data-only push comes to `onBackgroundMessage` on Android always; on iOS a background push wakes the app only now and
 // then, so for every one to be seen register with `ios: 'nse'` and open the hint in a notification service extension.
@@ -21,6 +28,7 @@
 // registers the token for the space's leaders' posts and replies to this install, and takes it off again after a
 // minute. What the relay pushes goes to APNs or FCM, and from there to the phone's [Pushes.handle].
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:uplink_sdk/uplink_sdk.dart';
@@ -28,16 +36,52 @@ import 'package:uplink_sdk/uplink_sdk.dart';
 /// What this device wants to be woken for, as the app's settings say.
 const wants = [PushKind.leaderPost, PushKind.replyToMe];
 
-/// What a push needs to be judged when the chat isn't open, kept by the app (in secure storage): this install's id,
-/// and each space's push key and roster, by scope.
+/// What a push needs to be judged when the chat isn't open, kept by the app in secure storage as JSON (a background
+/// isolate reads it back: it shares nothing with the app's): this install's id, and each space's push keys
+/// ([PushKeys.toJson]: never the space's key, which opens every message) and roster, by scope.
 class HeldForPushes {
   HeldForPushes(this.me);
 
   final String me;
-  final spaces = <String, ({PushKeys keys, Roster roster})>{};
 
-  /// Keeps [chat]'s space: call it when the chat opens and on each [RosterEvent].
-  void keep(SpaceChat chat) => spaces[chat.pushKeys.scope] = (keys: chat.pushKeys, roster: chat.roster);
+  /// By scope: `{room, keys, roster}`, `keys` and `roster` as their `toJson` give them.
+  final spaces = <String, Map<String, Object?>>{};
+
+  /// Keeps [chat]'s space, in place of what was kept of its chat room before: in a members-only space the scope moves
+  /// when the members' key turns, and the old one is dropped.
+  void keep(SpaceChat chat) {
+    spaces.removeWhere((_, e) => e['room'] == chat.room);
+    final keys = chat.pushKeys;
+    spaces[keys.scope] = {'room': chat.room, 'keys': keys.toJson(), 'roster': chat.roster.toJson()};
+  }
+
+  /// Keeps [chat]'s space now, and again whenever what a push needs of it changes: a newer roster, the members, or the
+  /// push keys ([PushKeysEvent]). [save] writes the text to secure storage each time.
+  StreamSubscription<ChatEvent> follow(SpaceChat chat, FutureOr<void> Function(String text) save) {
+    keep(chat);
+    save(text);
+    return chat.events.listen((e) {
+      if (e is RosterEvent || e is MembersEvent || e is PushKeysEvent) {
+        keep(chat);
+        save(text);
+      }
+    });
+  }
+
+  /// What is written to secure storage.
+  String get text => jsonEncode({'me': me, 'spaces': spaces});
+
+  /// What [text] wrote; null where there is nothing, or it isn't that.
+  static HeldForPushes? read(String? text) {
+    if (text == null) return null;
+    final j = readJson(text);
+    if (j is! Map || j['me'] is! String || j['spaces'] is! Map) return null;
+    final held = HeldForPushes(j['me'] as String);
+    for (final MapEntry(:key, :value) in (j['spaces'] as Map).entries) {
+      if (key is String && value is Map) held.spaces[key] = Map<String, Object?>.from(value);
+    }
+    return held;
+  }
 }
 
 class Pushes {
@@ -80,9 +124,12 @@ class Pushes {
     final space = held.spaces[data['s']];
     final h = data['h'];
     if (space == null || h is! String) return;
-    final hint = openHintBase64(space.keys, h);
+    final keys = PushKeys.fromJson(space['keys']);
+    final roster = Roster.fromJson(space['roster']);
+    if (keys == null || roster == null || keys.scope != data['s']) return;
+    final hint = openHintBase64(keys, h);
     if (hint == null) return;
-    final why = hintShows(hint, me: held.me, roster: space.roster, wants: wants);
+    final why = hintShows(hint, me: held.me, roster: roster, wants: wants);
     if (why == null) return;
     // The words aren't in the push: tapping opens the chat at the message, which shows them.
     await show(
@@ -98,10 +145,10 @@ Future<void> main(List<String> args) async {
   final keys = Keys.generate();
   final hub = await Hub.connect(args[0], keys, 'push-example');
   final chat = await SpaceChat.open(hub, Space.fromLink(args[1]), args[2]);
-  final held = HeldForPushes(hub.id)..keep(chat);
-  chat.events.listen((e) {
-    if (e is RosterEvent) held.keep(chat);
-  });
+  // Secure storage in the app; a file here.
+  final store = File('${Directory.systemTemp.path}/uplink-pushes.json');
+  final held = HeldForPushes.read(store.existsSync() ? store.readAsStringSync() : null) ?? HeldForPushes(hub.id);
+  final following = held.follow(chat, store.writeAsString);
   final pushes = Pushes(
     token: () async => args[3],
     tokenChanges: const Stream.empty(),
@@ -111,6 +158,7 @@ Future<void> main(List<String> args) async {
   print('registered in scope ${chat.pushKeys.scope} for ${held.spaces.length} space');
   await Future<void>.delayed(const Duration(minutes: 1));
   await pushes.signOut(hub);
+  await following.cancel();
   await chat.close();
   await hub.close();
 }
