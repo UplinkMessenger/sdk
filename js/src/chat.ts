@@ -448,7 +448,7 @@ function above(r: Roster, by: string, writer: string): boolean {
 
 /** The owner, and who isn't banned and may manage messages, changes the roster or ranks with a moderator or above. */
 function runsChat(r: Roster, id: string): boolean {
-  return r.isOwner(id) || (!r.banned.has(id) && (r.can(id, 'manageMessages') || r.canManage(id) || r.roleOf(id).rank >= 20));
+  return r.isOwner(id) || (!r.isBanned(id) && (r.can(id, 'manageMessages') || r.canManage(id) || r.roleOf(id).rank >= 20));
 }
 
 /** A reaction's place: one for each message, writer and emoji. */
@@ -1212,7 +1212,7 @@ export class SpaceChat {
     const by = new Map<string, Reaction[]>();
     for (const k of this.#reactionsOf.get(id) ?? []) {
       const r = this.#reactions.get(k)!;
-      if (!r.on || this.#roster.banned.has(r.by)) continue;
+      if (!r.on || this.#roster.isBanned(r.by)) continue;
       const lot = by.get(r.emoji);
       if (lot) lot.push(r);
       else by.set(r.emoji, [r]);
@@ -2134,7 +2134,7 @@ export class SpaceChat {
       }
     }
     for (const c of [...this.#channelChats]) c.#removedFromList();
-    this.#events.emit({ type: 'removed', banned: this.#roster.banned.has(this.#me) });
+    this.#events.emit({ type: 'removed', banned: this.#roster.isBanned(this.#me) });
     this.close();
   }
 
@@ -2244,7 +2244,10 @@ export class SpaceChat {
   #takeRoster(r: Roster): void {
     // Who may turn comments off may have changed: as they stood before it, to tell of a change.
     const switched = this.#switches.posts().map((id) => [id, this.commentsOpen(id)] as const);
+    // Who `ban` packets ban, as held, until #applyBans looks again by this roster: no gap, and no event told twice.
+    r.alsoBanned = new Set(this.#roster.alsoBanned);
     this.#roster = r;
+    if (!this.#group) this.#applyBans();
     this.#events.emit({ type: 'roster', roster: r.clone() });
     // Deletions heard before it from who it lets delete, before anything held is let through.
     this.#refused.judge((by, id, signed) => {
@@ -2273,7 +2276,6 @@ export class SpaceChat {
     this.#pinsMayHaveChanged();
     for (const [id, was] of switched) this.#lookAgainUnder(id, was);
     // Who is banned by a `ban` packet, who may hide and who may time out, as this roster says.
-    if (!this.#group) this.#applyBans();
     for (const id of this.#hides.ids()) this.#lookAgainHidden(id);
     for (const to of this.#root.#timeouts.members()) this.#lookAgainTimedOut(to);
     // A group hands its roster to its channels.
