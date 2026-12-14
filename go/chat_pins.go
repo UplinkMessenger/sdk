@@ -166,6 +166,12 @@ func (c *SpaceChat) SetComments(id string, open bool) error {
 	for _, s := range c.switches.of[id] {
 		at = max(at, s.at+1)
 	}
+	// And later than every comment shown under it: one as late would be judged by this switch, and turned away.
+	for _, m := range c.messages {
+		if m.Thread == id {
+			at = max(at, m.At+1)
+		}
+	}
 	packet, err := c.saySigned("cmts", Obj{{"id", id}, {"on", open}, {"at", at}}, true)
 	if err != nil {
 		c.mu.Unlock()

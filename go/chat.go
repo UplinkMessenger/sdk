@@ -1484,7 +1484,7 @@ func (c *SpaceChat) SendWith(text string, o SendOptions) (Message, error) {
 		}
 	}
 	c.mu.Lock()
-	thread, deep := "", 0
+	thread, deep, floor := "", 0, uint64(0)
 	if o.Thread != "" {
 		post, depth, _, here := c.place(o.Thread)
 		if here && depth >= ThreadDepthMost {
@@ -1499,6 +1499,11 @@ func (c *SpaceChat) SendWith(text string, o SendOptions) (Message, error) {
 		if !c.commentsOpen(thread) {
 			c.mu.Unlock()
 			return Message{}, ErrNotAllowed("comments are turned off on this post")
+		}
+		// Readers judge a comment by the switches no later than its time, and a switch may be stamped ahead of this
+		// clock (a post's time + 1, or a faster clock): a comment is never stamped before a switch it has seen.
+		for _, s := range c.switches.of[thread] {
+			floor = max(floor, s.at)
 		}
 	}
 	may, comments, name := c.roster.Can(c.me, PermToWrite(o.Thread != "")), c.roster.Can(c.me, PermComment), c.name
@@ -1526,7 +1531,7 @@ func (c *SpaceChat) SendWith(text string, o SendOptions) (Message, error) {
 		}
 	}
 	m := &Message{ID: hex.EncodeToString(RandomBytes(8)), From: c.me, Name: name, Text: firstRunes(t, WordsMost),
-		At: nowMs(), ReplyTo: o.ReplyTo, Thread: thread, Parent: o.Thread, Depth: deep, Embeds: embeds, Signed: true,
+		At: max(nowMs(), floor), ReplyTo: o.ReplyTo, Thread: thread, Parent: o.Thread, Depth: deep, Embeds: embeds, Signed: true,
 		Automod: verdict, NoComments: thread == "" && o.CommentsOff}
 	fields := m.JSON()
 	if len(JSON(fields)) > MessageMost {

@@ -232,6 +232,10 @@ in a thread with an `nc` is passed over as if it had none.
   post's switches or the roster change. A shown comment that a new switch closes is taken out of sight and kept aside,
   deepest and latest first, so nothing is left as a placeholder. Turned on again, it is shown again.
 - A writer refuses to send a comment where comments on the post are off.
+- **Stamping, so the writer and its readers agree:** a switch's `at` is later than the post's `at` where it has `nc`,
+  than every switch held on the post, and than every comment shown under it. A comment's `at` is no earlier than every
+  switch held on its post. A switch may be stamped ahead of the clock, so a comment stamped by the clock alone could
+  fall before a switch its writer has already seen, and readers would turn it away while its writer showed it.
 
 What this doesn't do: the time a comment carries is its writer's word. A writer whose clock is behind, or who lies about
 it, writes a comment that is dated before the switch, and it is shown. Turning comments off stops comments being

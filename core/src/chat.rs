@@ -2235,9 +2235,14 @@ impl SpaceChat {
             .iter()
             .filter_map(|e| Embed::from_json(&e.to_json()))
             .collect();
-        let (me, name, may, comments, exempt, rules, (post, deep)) = {
+        let (me, name, may, comments, exempt, rules, (post, deep), floor) = {
             let s = self.state.lock().unwrap();
             let place = s.thread_for(thread)?;
+            // A comment is never stamped before a switch it has seen: readers judge it by the switches no later than its
+            // time, and a switch may be stamped ahead of this clock (a post's time + 1, or a faster clock).
+            let floor = place.0.as_deref().map_or(0, |p| {
+                s.switches.of(p).iter().map(|w| w.at).max().unwrap_or(0)
+            });
             if let Some(p) = &place.0 {
                 if !s.comments_open(p) {
                     return Err(Error::NotAllowed("comments are turned off on this post"));
@@ -2255,6 +2260,7 @@ impl SpaceChat {
                 s.exempt(&s.me),
                 s.rules().clone(),
                 place,
+                floor,
             )
         };
         if !may {
@@ -2301,7 +2307,7 @@ impl SpaceChat {
             from: me,
             name: text::cut(&name, NAME_MOST),
             text: text.chars().take(WORDS_MOST).collect(),
-            at: now_ms(),
+            at: now_ms().max(floor),
             edited: None,
             reply_to: reply_to.map(String::from),
             thread: post,
@@ -2793,6 +2799,12 @@ impl SpaceChat {
             let mut at = now_ms().max(if post.no_comments { post.at + 1 } else { 0 });
             for sw in s.switches.of(id) {
                 at = at.max(sw.at + 1);
+            }
+            // And later than every comment shown under it: one as late would be judged by this switch, and turned away.
+            for m in s.messages.values() {
+                if m.thread.as_deref() == Some(id) {
+                    at = at.max(m.at + 1);
+                }
             }
             (s.me.clone(), at)
         };

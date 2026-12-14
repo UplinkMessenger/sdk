@@ -206,7 +206,8 @@ void main() {
       final post = await chatO.send('Long BTC at 97k');
       await until('the post\'s hint', () => hub.sent(owner.id, 'hint').length == 1);
       final lp = hub.sent(owner.id, 'hint').single;
-      expect(jsonEncode(lp), isNot(contains('97k')));
+      // The sealed hint (h) is random base64, which may hold any three letters: only the rest is looked at for words.
+      expect(jsonEncode({...lp}..remove('h')), isNot(contains('97k')));
       expect(lp['w'], ['lp']);
       expect(lp.containsKey('rb'), false);
       final opened = openHintBase64(p, lp['h'] as String)!;
