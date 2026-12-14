@@ -275,6 +275,17 @@ async fn a_removed_member_opens_nothing_said_after() {
     let l = owner.chat().remove_member(&bob.keys.id()).unwrap();
     assert_eq!((l.epoch, l.out.clone()), (2, vec![bob.keys.id()]));
     eventually(|| bob.removed()).await;
+    // Alice sends only once she holds the new epoch's key: until then her install rightly refuses to send.
+    eventually(|| {
+        MembersState::from_json(
+            &alice.chat().members_state().unwrap(),
+            &space.owner,
+            &space.chat_room(),
+        )
+        .newest_key()
+            == 2
+    })
+    .await;
     let hints_from = r.lock().unwrap().hints.len();
     let after_post = owner.chat().send("after").await.unwrap();
     alice.chat().send("after too").await.unwrap();

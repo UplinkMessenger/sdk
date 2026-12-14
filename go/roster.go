@@ -192,7 +192,10 @@ type Roster struct {
 	// AdminGrants maps a name to the owner's signature naming them admin (128 hex).
 	AdminGrants map[string]string
 	Banned      map[string]bool
-	Muted       map[string]bool
+	// AlsoBanned are those banned by a signed "ban" packet that counts (PROTOCOL.md, "Moderation"), as the chat holding
+	// this roster found them: banned as those in Banned are. Never signed or written: not part of the roster.
+	AlsoBanned map[string]bool
+	Muted      map[string]bool
 	// Newcomer is the role of anyone not assigned one.
 	Newcomer string
 	// By, ByKey and Sig are who signed it, their public key and the signature; "" where unsigned.
@@ -213,9 +216,16 @@ func FirstRoster(owner string, kind SpaceKind) *Roster {
 }
 
 // FirstRosterIn answers a new space's roster in form 2, bound to its chat room: what every library writes from now on.
+// Its moderators may ban too (a "ban" packet, as they can't sign the roster: PROTOCOL.md, "Moderation"); a roster that
+// names no roles still reads as [DefaultRoles].
 func FirstRosterIn(owner string, kind SpaceKind, room string) *Roster {
 	r := FirstRoster(owner, kind)
 	r.Room = room
+	for i := range r.Roles {
+		if r.Roles[i].ID == RoleModerator {
+			r.Roles[i].Perms[PermBan] = true
+		}
+	}
 	return r
 }
 
@@ -311,12 +321,17 @@ func (r *Roster) RoleOf(id string) Role {
 	return defaults[2]
 }
 
+// IsBanned answers whether id is banned: in the roster, or by a "ban" packet ([Roster.AlsoBanned]). Never the owner.
+func (r *Roster) IsBanned(id string) bool {
+	return !r.IsOwner(id) && (r.Banned[id] || r.AlsoBanned[id])
+}
+
 // Can answers whether id may do p.
 func (r *Roster) Can(id string, p Perm) bool {
 	if r.IsOwner(id) {
 		return true
 	}
-	if r.Banned[id] {
+	if r.IsBanned(id) {
 		return false
 	}
 	if p == PermSpeak && r.Muted[id] {
@@ -340,7 +355,7 @@ func PermToWrite(inThread bool) Perm {
 
 // CanManage answers whether id may change the roster.
 func (r *Roster) CanManage(id string) bool {
-	return r.IsOwner(id) || (r.HasOwner() && !r.Banned[id] && r.RoleOf(id).ID == RoleAdmin)
+	return r.IsOwner(id) || (r.HasOwner() && !r.IsBanned(id) && r.RoleOf(id).ID == RoleAdmin)
 }
 
 // Outranks answers whether actor is above target.
@@ -588,7 +603,7 @@ func (r *Roster) Clone() *Roster {
 		c.Roles = append(c.Roles, x.clone())
 	}
 	c.Assigned, c.AdminGrants = cloneMap(r.Assigned), cloneMap(r.AdminGrants)
-	c.Banned, c.Muted = cloneMap(r.Banned), cloneMap(r.Muted)
+	c.Banned, c.Muted, c.AlsoBanned = cloneMap(r.Banned), cloneMap(r.Muted), cloneMap(r.AlsoBanned)
 	return &c
 }
 

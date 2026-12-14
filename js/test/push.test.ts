@@ -139,7 +139,8 @@ test("a leader's post and a reply hand the relay hints that say nothing but whom
   const post = await chatO.send('Long BTC at 97k');
   const [lp] = hub.hints(owner.id);
   assert.deepEqual([lp!.w, lp!.rb, lp!.s, lp!.st], [['lp'], undefined, p.scope, p.token]);
-  assert.ok(!JSON.stringify(lp).includes('97k'), 'no words in the frame');
+  // The sealed hint (h) is random base64, which may hold any three letters; what it opens to is checked below.
+  assert.ok(!JSON.stringify({ ...lp, h: undefined }).includes('97k'), 'no words in the frame');
   const opened = openHint(p, lp!.h)!;
   assert.deepEqual([opened.id, opened.from, opened.name, opened.kinds, opened.to], [post.id, owner.id, 'Leader', ['leaderPost'], []]);
   assert.equal(hintShows(opened, { me: reader.id, roster: chatR.roster, wants: ['leaderPost'] }), 'leaderPost');

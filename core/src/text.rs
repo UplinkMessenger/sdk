@@ -106,6 +106,34 @@ pub fn time_of(v: Option<&Value>) -> Option<u64> {
     (n <= TIME_MOST).then_some(n)
 }
 
+/// A time (milliseconds since 1970) as ISO 8601 in UTC with milliseconds, as JavaScript's `toISOString` writes it:
+/// `2026-12-13T10:00:00.000Z`.
+pub fn iso_time(ms: u64) -> String {
+    let (days, rest) = ((ms / 86_400_000) as i64, ms % 86_400_000);
+    // Days since 1970 to a date (Howard Hinnant's `civil_from_days`).
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    let (h, mi, s, milli) = (
+        rest / 3_600_000,
+        rest / 60_000 % 60,
+        rest / 1000 % 60,
+        rest % 1000,
+    );
+    let year = if (0..=9999).contains(&y) {
+        format!("{y:04}")
+    } else {
+        format!("+{y:06}")
+    };
+    format!("{year}-{m:02}-{d:02}T{h:02}:{mi:02}:{s:02}.{milli:03}Z")
+}
+
 /// Whether `s` is an install's name: 32 lowercase hex digits.
 pub fn is_id(s: &str) -> bool {
     s.len() == 32
@@ -153,6 +181,9 @@ mod tests {
         assert_eq!(int_in(v.get(4), 0, VERSION_MOST), None);
         assert_eq!(time_of(v.get(5)), None);
         assert_eq!(time_of(Some(&json!(TIME_MOST))), Some(TIME_MOST));
+        assert_eq!(iso_time(0), "1970-01-01T00:00:00.000Z");
+        assert_eq!(iso_time(1_765_000_000_123), "2025-12-06T05:46:40.123Z");
+        assert_eq!(iso_time(951_782_400_000), "2000-02-29T00:00:00.000Z");
     }
 
     #[test]

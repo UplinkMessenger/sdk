@@ -27,17 +27,25 @@ use crate::automod::{
 use crate::crypto;
 use crate::embed::{self, Embed};
 use crate::groups::{
-    channel_json, channels_of, check_channels, newer_signed, profile_json, profile_of, version_of,
-    Channel, GroupList, GroupProfile, HeldProfile,
+    channel_json, channels_of, check_channels, is_channel_id, newer_signed, profile_json,
+    profile_of, version_of, Channel, GroupList, GroupProfile, HeldProfile,
 };
 use crate::hub::{Hub, HubEvent};
+use crate::moderation::{
+    evidence_of, may_ban_by, may_delete_by, may_hide_by, may_remove_by, may_set_report_keys_by,
+    may_set_role_by, may_timeout_by, open_report, reason_of, report_dedupe_key, report_keys_of,
+    seal_report, verify_evidence, BanBook, BanSwitch, Evidence, HideBook, HideSwitch, Recent,
+    Report, ReportKeys, ReportKeysBook, ReportTarget, Timeout, TimeoutBook, MODERATOR_CATEGORY,
+    NOTE_MOST, REASON_MOST, REPORTS_KEPT_MOST, REPORTS_PER_MINUTE, REPORT_KEYS_MOST,
+    REPORT_REASONS, TIMED_OUT_ASIDE_MOST, TIMEOUT_FOREVER,
+};
 use crate::pins::{
     comments_open_at, is_message_id, may_pin, may_turn_comments, pin_ids_of, CommentSwitch,
     PinBook, PinList, SwitchBook, PINS_MOST,
 };
 use crate::push::{self, PushKeys, PushRegistration};
 use crate::refused::{Refusal, Refused};
-use crate::roster::{Perm, Roster};
+use crate::roster::{Perm, Role, Roster};
 use crate::space::Space;
 use crate::text::{self, time_of, AHEAD_MOST_MS, NAME_MOST, WORDS_MOST};
 use crate::Error;
@@ -171,6 +179,16 @@ pub struct Message {
     pub packet: Option<String>,
     /// Its latest signed edit's packet, handed on after it.
     pub edit_packet: Option<String>,
+    /// On this install's own message, where a moderator hid it for review ([SpaceChat::hide]): who, and when. The
+    /// others see it only once it is shown again.
+    pub hidden: Option<Hidden>,
+}
+
+/// Who hid a message for review, and when ([Message::hidden]).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Hidden {
+    pub by: String,
+    pub at: u64,
 }
 
 /// What the automod reads of a message: its words, its poll's answers, its files' names, and of each card the title (else
@@ -365,6 +383,7 @@ impl Message {
             packet: None,
             edit_packet: None,
             automod: None,
+            hidden: None,
         })
     }
 
@@ -467,6 +486,25 @@ pub enum ChatEvent {
     /// An app that keeps them for a background push handler ([PushKeys::to_json]) keeps these now. Never said in a
     /// space that isn't members-only, nor at open.
     PushKeys(PushKeys),
+    /// A moderator hid message `id` (by `from`) for review, or showed it again (`on` false). For everyone but its writer a
+    /// [ChatEvent::Held] or [ChatEvent::Released] comes with it.
+    Hidden {
+        id: String,
+        from: String,
+        on: bool,
+        by: String,
+    },
+    /// `member`'s timeout changed: until when they are timed out now (`None`: they aren't), everywhere or in `channel`.
+    Timeout {
+        member: String,
+        until: Option<u64>,
+        channel: Option<String>,
+    },
+    /// `member` was banned by a `ban` packet, or the ban was lifted (`on` false). A roster's bans come in
+    /// [ChatEvent::Roster].
+    Banned { member: String, on: bool },
+    /// A report reached this install, one of the keys reports go to ([SpaceChat::report_keys]).
+    Report(Report),
     /// This install was put out of the space.
     Removed { banned: bool },
     /// The relay connection closed (`code` as [HubEvent::Closed] said it).
@@ -546,6 +584,57 @@ struct State {
     /// In a group, the list of channels held, and its profile.
     group_list: Option<GroupList>,
     profile: Option<HeldProfile>,
+    /// Hide switches on this room's messages.
+    hides: HideBook,
+    /// Timeouts, bans and where reports go: the group's (or a space's with no channels), shared with its channels.
+    /// Locked only while this chat's lock is held, and never holding it while taking another.
+    mods: Arc<Mutex<ModBooks>>,
+    /// In a channel, timeouts and bans heard here, to hand to the group once this chat's lock is let go.
+    mods_out: Vec<ModOut>,
+    /// Messages kept aside because their writer was timed out when they wrote them.
+    timed_aside: Recent<Message>,
+    /// When this install sent its latest reports; and the reports that reached it, one for each reporter and target.
+    reports_sent: Vec<u64>,
+    reports_heard: Recent<Report>,
+}
+
+/// What a group keeps of timeouts, `ban` packets and where reports go, for itself and its channels.
+#[derive(Default)]
+struct ModBooks {
+    timeouts: TimeoutBook,
+    bans: BanBook,
+    report_keys: ReportKeysBook,
+}
+
+/// A timeout or a ban heard in a channel: the group's to take.
+enum ModOut {
+    Timeout(Timeout),
+    Ban(BanSwitch),
+}
+
+/// Why a message a moderator hid is held.
+fn hidden_verdict() -> Verdict {
+    Verdict {
+        action: AutomodAction::Hold,
+        severity: 0,
+        reasons: vec![automod::AutomodReason {
+            category: MODERATOR_CATEGORY.into(),
+            severity: 0,
+            matched: String::new(),
+        }],
+    }
+}
+
+/// Whether `v` is why a message a moderator hid is held.
+fn is_hidden_verdict(v: &Verdict) -> bool {
+    v.reasons
+        .first()
+        .is_some_and(|r| r.category == MODERATOR_CATEGORY)
+}
+
+/// The signer of the switch on a message heard last, or none: who is named where none counts.
+fn last_by(l: &[HideSwitch]) -> String {
+    l.last().map(|s| s.by.clone()).unwrap_or_default()
 }
 
 /// A channel's chat as its group holds it: never keeping it open.
@@ -566,8 +655,10 @@ impl ChannelLink {
     }
 }
 
-/// What `marks` hands on: pin lists, comment switches, a group's channels and its profile.
-const MARK_KINDS: [&str; 4] = ["pins", "cmts", "group", "gprof"];
+/// What `marks` hands on: pin lists, comment switches, a group's channels and its profile, and the moderation packets.
+const MARK_KINDS: [&str; 8] = [
+    "pins", "cmts", "group", "gprof", "hide", "tmo", "ban", "rkeys",
+];
 
 impl State {
     fn new(me: &str, name: &str, space: Space, roster: Roster) -> State {
@@ -610,6 +701,12 @@ impl State {
             channels: vec![],
             group_list: None,
             profile: None,
+            hides: HideBook::default(),
+            mods: Arc::default(),
+            mods_out: vec![],
+            timed_aside: Recent::default(),
+            reports_sent: vec![],
+            reports_heard: Recent::default(),
         }
     }
 
@@ -680,7 +777,14 @@ impl State {
 
     /// Why `msg` is held or blocked; `None` where it is shown (its writer's own, a moderator's, let through, or fine).
     fn verdict(&self, msg: &Message) -> Option<Verdict> {
-        if msg.from == self.me || self.exempt(&msg.from) {
+        if msg.from == self.me {
+            return None;
+        }
+        // Hidden by a moderator: held, whoever wrote it, until it is shown again.
+        if self.hidden_by(msg).is_some() {
+            return Some(hidden_verdict());
+        }
+        if self.exempt(&msg.from) {
             return None;
         }
         if self.let_through(msg) {
@@ -727,6 +831,11 @@ impl State {
         {
             return;
         }
+        // Written while its writer was timed out: kept aside, looked at again when their timeouts change.
+        if self.timed_out_at(&m.from, m.at).is_some() {
+            self.aside_timed_out(m);
+            return;
+        }
         let Some(post) = m.thread.clone() else {
             m.depth = 0;
             if self.may_post(&m.from) {
@@ -771,6 +880,10 @@ impl State {
             return;
         }
         // What it answers isn't here yet, or the automod holds it: it waits.
+        self.wait(parent_id, m);
+    }
+
+    fn wait(&mut self, parent_id: String, m: Message) {
         if self.waiting_count < WAITING_MOST {
             let lot = self.waiting.entry(parent_id).or_default();
             if lot.iter().all(|w| w.id != m.id) {
@@ -961,7 +1074,14 @@ impl State {
                 (id, open)
             })
             .collect();
+        let was_banned = std::mem::take(&mut self.roster.also_banned);
         self.roster = r.clone();
+        // Who is banned by a `ban` packet, as this roster says: in a group, before it is handed to its channels.
+        if self.group.is_none() {
+            let now = self.mods.lock().unwrap().bans.banned(&self.roster);
+            self.roster.also_banned = now.clone();
+            self.banned_changed(&was_banned, &now, ev);
+        }
         let by = r.by.clone().unwrap_or_default();
         let _ = ev.send(ChatEvent::Roster(r));
         // A group hands its roster to its channels: a group locks a channel, never the other way round.
@@ -1024,6 +1144,14 @@ impl State {
         self.pins_may_have_changed(ev);
         for (id, was) in switched {
             self.look_again_under(&id, was, ev);
+        }
+        // Who may hide and who may time out, as this roster says.
+        for id in self.hides.ids() {
+            self.look_again_hidden(&id, ev);
+        }
+        let members = self.mods.lock().unwrap().timeouts.members();
+        for to in members {
+            self.look_again_timed_out(&to, ev);
         }
     }
 
@@ -1147,8 +1275,300 @@ impl State {
                     .iter()
                     .map(|s| Value::from(s.packet.clone())),
             );
+            // Hide switches on what was handed on.
+            out.extend(
+                self.hides
+                    .of(id)
+                    .iter()
+                    .map(|s| Value::from(s.packet.clone())),
+            );
+        }
+        // And, in the group's room, timeouts, bans and where reports go.
+        if self.group.is_none() {
+            let b = self.mods.lock().unwrap();
+            out.extend(
+                b.timeouts
+                    .all()
+                    .iter()
+                    .map(|t| Value::from(t.packet.clone())),
+            );
+            out.extend(b.bans.all().iter().map(|x| Value::from(x.packet.clone())));
+            if let Some(l) = b.report_keys.current(&self.roster) {
+                out.push(l.packet.clone().into());
+            }
         }
         out
+    }
+
+    // --- moderation (moderation.rs) ------------------------------------------------------------------------------
+
+    /// The switch that hides `m` now, where one does.
+    fn hidden_by(&self, m: &Message) -> Option<&HideSwitch> {
+        self.hides
+            .current(&self.roster, &m.id, &m.from)
+            .filter(|s| s.on)
+    }
+
+    fn take_hide(&mut self, s: HideSwitch, ev: &broadcast::Sender<ChatEvent>) {
+        let id = s.id.clone();
+        if self.hides.take(s) {
+            self.look_again_hidden(&id, ev);
+        }
+    }
+
+    /// Looks again at whether message `id` is hidden: taken out of sight (what is under it waiting for it), or shown
+    /// again.
+    fn look_again_hidden(&mut self, id: &str, ev: &broadcast::Sender<ChatEvent>) {
+        let shown = self.get(id).cloned();
+        let held = self.held.get(id).map(|(_, h)| h.clone());
+        let Some(m) = shown
+            .clone()
+            .or_else(|| held.as_ref().map(|h| h.message.clone()))
+        else {
+            return;
+        };
+        let h = self.hidden_by(&m).cloned();
+        let by = h
+            .as_ref()
+            .map_or_else(|| last_by(self.hides.of(id)), |h| h.by.clone());
+        let told = ChatEvent::Hidden {
+            id: id.into(),
+            from: m.from.clone(),
+            on: h.is_some(),
+            by: by.clone(),
+        };
+        if m.from == self.me {
+            // The writer's own: still shown to them, marked.
+            let mark = h.as_ref().map(|h| Hidden {
+                by: h.by.clone(),
+                at: h.at,
+            });
+            let was = m.hidden.is_some();
+            if let Some(k) = self.by_id.get(id).cloned() {
+                self.messages.get_mut(&k).unwrap().hidden = mark;
+            } else if let Some((_, x)) = self.held.get_mut(id) {
+                x.message.hidden = mark;
+            }
+            if was != h.is_some() {
+                let _ = ev.send(told);
+            }
+            return;
+        }
+        if let (Some(_), Some(h)) = (&shown, &h) {
+            // Replies under it wait for it, as under a held message: deepest first, so no placeholder is left.
+            let mut under: Vec<Message> = self
+                .messages
+                .values()
+                .filter(|x| self.hangs_from(x, id))
+                .cloned()
+                .collect();
+            under.sort_by(|a, b| (b.depth, b.at, &b.id).cmp(&(a.depth, a.at, &a.id)));
+            for x in under {
+                self.drop_id(&x.id, ev);
+                let parent = x
+                    .parent
+                    .clone()
+                    .or_else(|| x.thread.clone())
+                    .unwrap_or_default();
+                self.wait(parent, x);
+            }
+            self.drop_id(id, ev);
+            let from = m.from.clone();
+            let mut m = m;
+            let v = hidden_verdict();
+            m.automod = Some(v.clone());
+            self.hold(m.clone(), v.clone());
+            let _ = ev.send(ChatEvent::Held {
+                message: m,
+                verdict: v,
+            });
+            let _ = ev.send(ChatEvent::Hidden {
+                id: id.into(),
+                from,
+                on: true,
+                by: h.by.clone(),
+            });
+        } else if let Some(held) = held {
+            let was = is_hidden_verdict(&held.verdict);
+            match self.verdict(&m) {
+                None => self.release(id, &by, ev),
+                Some(v) => {
+                    let x = &mut self.held.get_mut(id).unwrap().1;
+                    x.message.automod = Some(v.clone());
+                    x.verdict = v;
+                }
+            }
+            if was != h.is_some() {
+                let _ = ev.send(told);
+            }
+        }
+    }
+
+    /// Whether `x` is under message `id` in its thread, at any depth.
+    fn hangs_from(&self, x: &Message, id: &str) -> bool {
+        let mut p = x.parent.clone().or_else(|| x.thread.clone());
+        for _ in 0..=THREAD_DEPTH_MOST {
+            let Some(at) = p else { return false };
+            if at == id {
+                return true;
+            }
+            p = match (self.get(&at), self.gone.get(&at)) {
+                (Some(up), _) => up.parent.clone().or_else(|| up.thread.clone()),
+                (None, Some((_, g))) => g.parent.clone().or_else(|| g.thread.clone()),
+                _ => None,
+            };
+        }
+        false
+    }
+
+    /// The channel this chat is, where it is one.
+    fn channel_id(&self) -> Option<String> {
+        self.space.channel_of.as_ref().map(|c| c.id.clone())
+    }
+
+    /// The timeout that held `who` at time `at` here, where one did.
+    fn timed_out_at(&self, who: &str, at: u64) -> Option<Timeout> {
+        let ch = self.channel_id();
+        let b = self.mods.lock().unwrap();
+        b.timeouts.at(&self.roster, who, ch.as_deref(), at).cloned()
+    }
+
+    /// Refuses where this install is timed out now.
+    fn must_not_be_timed_out(&self) -> Result<(), Error> {
+        let Some(t) = self.timed_out_at(&self.me, now_ms()) else {
+            return Ok(());
+        };
+        let until = if t.until >= TIMEOUT_FOREVER || t.until > 8_640_000_000_000_000 {
+            "it is lifted".to_string()
+        } else {
+            text::iso_time(t.until)
+        };
+        Err(Error::Other(format!(
+            "not allowed: you are timed out until {until}"
+        )))
+    }
+
+    /// In the group: keeps timeout `t`, and looks again at what its member wrote, here and in every channel open.
+    fn take_timeout(&mut self, t: Timeout, ev: &broadcast::Sender<ChatEvent>) {
+        if !self.mods.lock().unwrap().timeouts.take(t.clone()) {
+            return;
+        }
+        self.timeout_changed(&t, ev);
+        for link in self.channels.clone() {
+            let Some(state) = link.state.upgrade() else {
+                continue;
+            };
+            state.lock().unwrap().timeout_changed(&t, &link.events);
+        }
+    }
+
+    /// Looks again at what `t`'s member wrote here, and tells of their timeout now where `t` is about this chat.
+    fn timeout_changed(&mut self, t: &Timeout, ev: &broadcast::Sender<ChatEvent>) {
+        self.look_again_timed_out(&t.to, ev);
+        let ch = self.channel_id();
+        if t.ch.is_some() && t.ch != ch {
+            return;
+        }
+        let now = self.timed_out_at(&t.to, now_ms());
+        let _ = ev.send(ChatEvent::Timeout {
+            member: t.to.clone(),
+            until: now.map(|n| n.until),
+            channel: ch,
+        });
+    }
+
+    fn aside_timed_out(&mut self, m: Message) {
+        let id = m.id.clone();
+        self.timed_aside.put(&id, m, TIMED_OUT_ASIDE_MOST);
+    }
+
+    /// Takes out of sight what `to` wrote while timed out, deepest and latest first, and takes again what no timeout
+    /// holds now.
+    fn look_again_timed_out(&mut self, to: &str, ev: &broadcast::Sender<ChatEvent>) {
+        let mut out: Vec<Message> = self
+            .messages
+            .values()
+            .chain(self.held.values().map(|(_, h)| &h.message))
+            .filter(|x| x.from == to && self.timed_out_at(to, x.at).is_some())
+            .cloned()
+            .collect();
+        out.sort_by(|a, b| (b.depth, b.at, &b.id).cmp(&(a.depth, a.at, &a.id)));
+        for mut x in out {
+            self.drop_id(&x.id, ev);
+            x.automod = None;
+            self.aside_timed_out(x);
+        }
+        let mut back: Vec<Message> = self
+            .timed_aside
+            .values()
+            .filter(|x| x.from == to && self.timed_out_at(to, x.at).is_none())
+            .cloned()
+            .collect();
+        back.sort_by(|a, b| (a.depth, a.at, &a.id).cmp(&(b.depth, b.at, &b.id)));
+        for x in back {
+            self.timed_aside.remove(&x.id);
+            self.take(x, ev);
+        }
+    }
+
+    /// In the group: keeps `ban` packet `b`, and bans by it whoever it bans now.
+    fn take_ban(&mut self, b: BanSwitch, ev: &broadcast::Sender<ChatEvent>) {
+        if self.mods.lock().unwrap().bans.take(b) {
+            self.apply_bans(ev);
+        }
+    }
+
+    /// In the group: who the `ban` packets ban by the roster held, here and in every channel open.
+    fn apply_bans(&mut self, ev: &broadcast::Sender<ChatEvent>) {
+        let now = self.mods.lock().unwrap().bans.banned(&self.roster);
+        let was = std::mem::replace(&mut self.roster.also_banned, now.clone());
+        for link in self.channels.clone() {
+            if let Some(state) = link.state.upgrade() {
+                state.lock().unwrap().roster.also_banned = now.clone();
+            }
+        }
+        self.banned_changed(&was, &now, ev);
+    }
+
+    /// Tells of who is banned by a `ban` packet now, and no longer, from `was` to `now`.
+    fn banned_changed(
+        &self,
+        was: &BTreeSet<String>,
+        now: &BTreeSet<String>,
+        ev: &broadcast::Sender<ChatEvent>,
+    ) {
+        for id in now.difference(was) {
+            let _ = ev.send(ChatEvent::Banned {
+                member: id.clone(),
+                on: true,
+            });
+        }
+        for id in was.difference(now) {
+            let _ = ev.send(ChatEvent::Banned {
+                member: id.clone(),
+                on: false,
+            });
+        }
+    }
+
+    /// A report that reached this install about this room: kept, one for each reporter and target.
+    fn take_report(&mut self, r: Report, ev: &broadcast::Sender<ChatEvent>) {
+        let key = report_dedupe_key(&r);
+        if self.reports_heard.contains(&key) {
+            return;
+        }
+        self.reports_heard.put(&key, r.clone(), REPORTS_KEPT_MOST);
+        let _ = ev.send(ChatEvent::Report(r));
+    }
+
+    /// The keys reports here go to: the newest list that counts, else the owner's key; none in a space with no owner.
+    fn report_keys(&self) -> Vec<String> {
+        let b = self.mods.lock().unwrap();
+        match b.report_keys.current(&self.roster) {
+            Some(l) => l.keys.clone(),
+            None if !self.space.owner.is_empty() => vec![self.space.owner.clone()],
+            None => vec![],
+        }
     }
 
     // --- groups and channels (groups.rs) --------------------------------------------------------------------------
@@ -1362,7 +1782,7 @@ impl State {
             let Some((_, r)) = self.reactions.get(&key) else {
                 continue;
             };
-            if !r.on || self.roster.banned.contains(&r.by) {
+            if !r.on || self.roster.is_banned(&r.by) {
                 continue;
             }
             by.entry(emoji).or_default().push(r);
@@ -1410,7 +1830,7 @@ impl State {
     /// Keeps a signed reaction where it is the newest of its writer's with its emoji on its message (of two as new, the
     /// packet that sorts last), and its writer may comment. It may come before its message, so it is kept for it.
     fn take_reaction(&mut self, r: Reaction, ev: &broadcast::Sender<ChatEvent>) {
-        if !self.roster.can(&r.by, Perm::Comment) {
+        if !self.roster.can(&r.by, Perm::Comment) || self.timed_out_at(&r.by, r.at).is_some() {
             return;
         }
         let key = (r.id.clone(), r.by.clone(), r.emoji.clone());
@@ -1486,7 +1906,7 @@ impl State {
             (m.clone(), from.to_string(), false)
         };
         // Banned, whoever hands on what they signed.
-        if signed && self.roster.banned.contains(&writer) {
+        if signed && self.roster.is_banned(&writer) {
             return None;
         }
         Some((fields, writer, signed))
@@ -1678,6 +2098,84 @@ impl State {
                 };
                 self.take_switch(s, ev);
             }
+            "hide" => {
+                // Signed only, as pins: who hid a message is never the relay's word.
+                let on = m["on"].as_bool()?;
+                let at = time_of(m.get("at"))?;
+                if !signed || !is_message_id(&m["id"]) || at > now_ms() + AHEAD_MOST_MS {
+                    return None;
+                }
+                let s = HideSwitch {
+                    id: m["id"].as_str()?.into(),
+                    by: writer,
+                    on,
+                    at,
+                    packet: clear.into(),
+                };
+                self.take_hide(s, ev);
+            }
+            "tmo" => {
+                let at = time_of(m.get("at"))?;
+                let until = time_of(m.get("u"))?;
+                let to = m["mb"].as_str().filter(|x| text::is_id(x))?;
+                if !signed || at > now_ms() + AHEAD_MOST_MS || (until != 0 && until <= at) {
+                    return None;
+                }
+                let ch = match m.get("ch") {
+                    None => None,
+                    Some(c) => Some(c.as_str().filter(|c| is_channel_id(c))?.to_string()),
+                };
+                let t = Timeout {
+                    to: to.into(),
+                    ch,
+                    until,
+                    at,
+                    by: writer,
+                    reason: reason_of(m.get("rs"), REASON_MOST),
+                    packet: clear.into(),
+                };
+                // Said in the group's room, for every channel: one heard in a channel is the group's.
+                if self.group.is_some() {
+                    self.mods_out.push(ModOut::Timeout(t));
+                } else {
+                    self.take_timeout(t, ev);
+                }
+            }
+            "ban" => {
+                let at = time_of(m.get("at"))?;
+                let to = m["mb"].as_str().filter(|x| text::is_id(x))?;
+                let on = m["on"].as_bool()?;
+                if !signed || at > now_ms() + AHEAD_MOST_MS {
+                    return None;
+                }
+                let b = BanSwitch {
+                    to: to.into(),
+                    on,
+                    at,
+                    by: writer,
+                    reason: reason_of(m.get("rs"), REASON_MOST),
+                    packet: clear.into(),
+                };
+                if self.group.is_some() {
+                    self.mods_out.push(ModOut::Ban(b));
+                } else {
+                    self.take_ban(b, ev);
+                }
+            }
+            "rkeys" => {
+                let at = time_of(m.get("at"))?;
+                let keys = report_keys_of(&m["ks"])?;
+                if !signed || at > now_ms() + AHEAD_MOST_MS {
+                    return None;
+                }
+                let l = ReportKeys {
+                    keys,
+                    at,
+                    by: writer,
+                    packet: clear.into(),
+                };
+                self.mods.lock().unwrap().report_keys.take(l);
+            }
             "marks" => {
                 // Pin lists and comment switches handed on with a history: each read by its own signature, whoever
                 // passes it.
@@ -1724,7 +2222,7 @@ impl State {
         else {
             return;
         };
-        if at > now_ms() + AHEAD_MOST_MS {
+        if at > now_ms() + AHEAD_MOST_MS || self.timed_out_at(writer, at).is_some() {
             return;
         }
         let text = text::cut(x, WORDS_MOST);
@@ -1794,6 +2292,48 @@ pub struct SendOptions {
     pub thread: Option<String>,
     /// A post sent with comments off (`nc`). Passed over in a thread.
     pub comments_off: bool,
+}
+
+/// What [SpaceChat::timeout] times someone out for: until when (ms since 1970, or [TIMEOUT_FOREVER]; 0 ends it), in one
+/// channel of a group or everywhere (`None`), and why.
+#[derive(Clone, Debug, Default)]
+pub struct TimeoutOptions {
+    pub until: u64,
+    pub channel: Option<String>,
+    pub reason: Option<String>,
+}
+
+/// Which of a member's messages [SpaceChat::messages_by] answers.
+#[derive(Clone, Debug)]
+pub struct MessagesByOptions {
+    /// The most answered (50).
+    pub limit: usize,
+    /// With what is held for review.
+    pub include_held: bool,
+    /// In a group, across its room and its channels open here.
+    pub across_channels: bool,
+}
+
+impl Default for MessagesByOptions {
+    fn default() -> Self {
+        MessagesByOptions {
+            limit: 50,
+            include_held: false,
+            across_channels: false,
+        }
+    }
+}
+
+/// What [SpaceChat::ban_member] did: whether they are off the member list now (`None` in a space with none).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BanResult {
+    pub removed_from_list: Option<bool>,
+}
+
+/// What [SpaceChat::kick] did: whether they are off the member list (false in a space with none).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct KickResult {
+    pub removed_from_list: bool,
 }
 
 /// A space's chat, open: joined on the hub, hearing and saying.
@@ -1886,6 +2426,8 @@ impl SpaceChat {
         if let Some((g, entry)) = &group {
             state.group = Some(g.clone());
             state.channel = Some(entry.clone());
+            // The group's timeouts, bans and where reports go: one book for the group and its channels.
+            state.mods = g.state.lock().unwrap().mods.clone();
         }
         let (events, _) = broadcast::channel(4096);
         let chat = SpaceChat {
@@ -1935,6 +2477,15 @@ impl SpaceChat {
                     HubEvent::Closed { code } => {
                         let _ = chat.events.send(ChatEvent::Closed { code });
                         break;
+                    }
+                    // A report sealed to this install, about this room.
+                    HubEvent::Packet { from, payload } => {
+                        if let Some(r) = open_report(chat.hub.keys(), &from, &payload) {
+                            let mut s = chat.state.lock().unwrap();
+                            if r.room == s.room {
+                                s.take_report(r, &chat.events);
+                            }
+                        }
                     }
                     // The hub put this install out of a members-only room: it is no longer on the list.
                     HubEvent::Text(v)
@@ -2074,19 +2625,30 @@ impl SpaceChat {
     }
 
     /// Lets a held or blocked message through, for everyone: the owner, or one who manages messages above its writer.
+    /// One a moderator hid is shown again first ([SpaceChat::unhide]).
     pub fn approve(&self, id: &str) -> Result<(), Error> {
-        let keys = self.hub.keys().clone();
-        let a = {
+        let hidden = {
             let s = self.state.lock().unwrap();
             let Some((_, h)) = s.held.get(id) else {
                 return Err(Error::Other("no such held message".into()));
             };
+            s.hidden_by(&h.message).is_some()
+        };
+        if !self.may_approve(id) {
+            return Err(Error::NotAllowed("you can't let their messages through"));
+        }
+        // Hidden by a moderator: shown again first, so the approval lets it through.
+        if hidden {
+            self.say_hide(id, false)?;
+        }
+        let keys = self.hub.keys().clone();
+        let a = {
+            let s = self.state.lock().unwrap();
+            let Some((_, h)) = s.held.get(id) else {
+                return Ok(());
+            };
             let (edited, text) = (h.message.edited.unwrap_or(0), automod_text(&h.message));
-            let a = AutomodApproval::sign(&s.room, id, edited, &text, &keys);
-            if !a.counts_for(&h.message.from, &s.roster) {
-                return Err(Error::NotAllowed("you can't let their messages through"));
-            }
-            a
+            AutomodApproval::sign(&s.room, id, edited, &text, &keys)
         };
         self.say(json!({"t": "amok", "a": a.to_json()}), true, None)?;
         self.state.lock().unwrap().take_approval(a, &self.events);
@@ -2244,9 +2806,14 @@ impl SpaceChat {
             .iter()
             .filter_map(|e| Embed::from_json(&e.to_json()))
             .collect();
-        let (me, name, may, comments, exempt, rules, (post, deep)) = {
+        let (me, name, may, comments, exempt, rules, (post, deep), floor) = {
             let s = self.state.lock().unwrap();
             let place = s.thread_for(thread)?;
+            // A comment is never stamped before a switch it has seen: readers judge it by the switches no later than its
+            // time, and a switch may be stamped ahead of this clock (a post's time + 1, or a faster clock).
+            let floor = place.0.as_deref().map_or(0, |p| {
+                s.switches.of(p).iter().map(|w| w.at).max().unwrap_or(0)
+            });
             if let Some(p) = &place.0 {
                 if !s.comments_open(p) {
                     return Err(Error::NotAllowed("comments are turned off on this post"));
@@ -2256,6 +2823,7 @@ impl SpaceChat {
                     "only hosts of the group post in this channel",
                 ));
             }
+            s.must_not_be_timed_out()?;
             (
                 s.me.clone(),
                 s.name.clone(),
@@ -2264,6 +2832,7 @@ impl SpaceChat {
                 s.exempt(&s.me),
                 s.rules().clone(),
                 place,
+                floor,
             )
         };
         if !may {
@@ -2295,6 +2864,7 @@ impl SpaceChat {
                 packet: None,
                 edit_packet: None,
                 automod: None,
+                hidden: None,
             };
             Some(automod::check(&automod_text(&draft), &rules))
         };
@@ -2310,7 +2880,7 @@ impl SpaceChat {
             from: me,
             name: text::cut(&name, NAME_MOST),
             text: text.chars().take(WORDS_MOST).collect(),
-            at: now_ms(),
+            at: now_ms().max(floor),
             edited: None,
             reply_to: reply_to.map(String::from),
             thread: post,
@@ -2323,6 +2893,7 @@ impl SpaceChat {
             packet: None,
             edit_packet: None,
             automod: None,
+            hidden: None,
         };
         m.automod = verdict.filter(|v| v.action == AutomodAction::Hold);
         let fields = m.to_json();
@@ -2436,6 +3007,7 @@ impl SpaceChat {
             if !m.editable() {
                 return Err(Error::NotAllowed("only a message's words can be edited"));
             }
+            s.must_not_be_timed_out()?;
             let verdict = if s.exempt(&s.me) {
                 None
             } else {
@@ -2470,20 +3042,8 @@ impl SpaceChat {
 
     /// Takes a message away: one's own, or anyone's below one with the right to manage messages.
     pub fn delete(&self, id: &str) -> Result<(), Error> {
-        {
-            let s = self.state.lock().unwrap();
-            if let Some(m) = s
-                .get(id)
-                .or_else(|| s.held.get(id).map(|(_, h)| &h.message))
-            {
-                let r = &s.roster;
-                if !(m.from == s.me
-                    || r.is_owner(&s.me)
-                    || (r.can(&s.me, Perm::ManageMessages) && r.outranks(&s.me, &m.from)))
-                {
-                    return Err(Error::NotAllowed("you can't delete that message"));
-                }
-            }
+        if self.writer(id).is_some() && !self.may_delete(id) {
+            return Err(Error::NotAllowed("you can't delete that message"));
         }
         self.say_signed("del", json!({"id": id}), true, None)?;
         self.drop_message(id);
@@ -2529,41 +3089,89 @@ impl SpaceChat {
         Ok(next)
     }
 
-    /// Bans `id` for good and puts them out now. An admin is one no longer, also once the ban is lifted.
+    /// Bans `id` for good and puts them out now: [SpaceChat::ban_member] with no reason.
     pub fn ban(&self, id: &str) -> Result<(), Error> {
-        {
-            let s = self.state.lock().unwrap();
-            if !s.roster.can(&s.me, Perm::Ban) || !s.roster.outranks(&s.me, id) {
-                return Err(Error::NotAllowed("you can't ban them"));
-            }
-        }
-        let id2 = id.to_string();
-        self.update_roster(move |r| {
-            r.drop_admin(&id2);
-            r.banned.insert(id2);
-        })?;
-        self.say_signed("kick", json!({"to": id}), false, None)?;
-        // In a members-only space a ban takes their keys away too, where this install may change the list.
-        if self.may_remove(id) {
-            self.remove_member(id)?;
-        }
-        Ok(())
+        self.ban_member(id, None).map(|_| ())
     }
 
-    /// Lets `id` back in, as an admin only where the owner lifts a ban that left them one.
-    pub fn unban(&self, id: &str) -> Result<(), Error> {
-        let (id2, me) = (id.to_string(), self.hub.keys().id());
-        self.update_roster(move |r| {
-            r.banned.remove(&id2);
-            if !r.is_owner(&me) {
+    /// Bans `id` for good and puts them out now. An admin is one no longer, also once the ban is lifted. Where this
+    /// install may change the roster the ban is written in it; where not (a moderator), it goes as a signed `ban`
+    /// packet, which every library takes as the roster's own. Answers whether they are off the member list now (`None`
+    /// in a space that has none): a ban takes them off it only where this install may change it, or a backend that may
+    /// does.
+    pub fn ban_member(&self, id: &str, reason: Option<&str>) -> Result<BanResult, Error> {
+        if !self.may_ban(id) {
+            return Err(Error::NotAllowed("you can't ban them"));
+        }
+        if self.roster().can_manage(self.hub.id()) {
+            let id2 = id.to_string();
+            self.update_roster(move |r| {
                 r.drop_admin(&id2);
-            }
+                r.banned.insert(id2);
+            })?;
+        } else {
+            self.say_ban(id, true, reason)?;
+        }
+        self.say_signed("kick", json!({"to": id}), false, None)?;
+        Ok(BanResult {
+            removed_from_list: self.off_the_list(id)?,
         })
-        .map(|_| ())
+    }
+
+    /// Takes `id` off the member list where this install may; answers whether they are off it now (`None`: no list).
+    fn off_the_list(&self, id: &str) -> Result<Option<bool>, Error> {
+        let (on, known, may) = {
+            let s = self.state.lock().unwrap();
+            let Some(mo) = &s.mo else { return Ok(None) };
+            (
+                mo.st.members.as_ref().is_some_and(|m| m.contains_key(id)),
+                mo.st.members.is_some(),
+                mo.st.may_manage(&s.me),
+            )
+        };
+        if !on {
+            return Ok(Some(known));
+        }
+        if !may {
+            return Ok(Some(false));
+        }
+        self.remove_member(id)?;
+        Ok(Some(true))
+    }
+
+    /// Lets `id` back in, as an admin only where the owner lifts a ban that left them one. A ban in the roster is lifted
+    /// by those who may change it; a `ban` packet's, by anyone who may ban them.
+    pub fn unban(&self, id: &str) -> Result<(), Error> {
+        let (by_packet, manage, may) = {
+            let s = self.state.lock().unwrap();
+            let by_packet = s.mods.lock().unwrap().bans.current(&s.roster, id).is_some();
+            (
+                by_packet,
+                s.roster.can_manage(&s.me),
+                !s.roster.banned.contains(id) && by_packet && may_ban_by(&s.roster, &s.me, id),
+            )
+        };
+        if manage {
+            let (id2, me) = (id.to_string(), self.hub.keys().id());
+            self.update_roster(move |r| {
+                r.banned.remove(&id2);
+                if !r.is_owner(&me) {
+                    r.drop_admin(&id2);
+                }
+            })?;
+            if by_packet {
+                self.say_ban(id, false, None)?;
+            }
+            return Ok(());
+        }
+        if !may {
+            return Err(Error::NotAllowed("you can't lift that ban"));
+        }
+        self.say_ban(id, false, None)
     }
 
     /// Mutes `id` in the space's calls, for everyone (`on` false lifts it). Written in the roster, so only the owner
-    /// and admins can.
+    /// and admins can. It mutes calls only: [SpaceChat::timeout] stops someone writing.
     pub fn mute(&self, id: &str, on: bool) -> Result<(), Error> {
         {
             let s = self.state.lock().unwrap();
@@ -2598,7 +3206,10 @@ impl SpaceChat {
 
     /// Gives `id` a role (`moderator`, `member`, or one of the space's own). Admin is [SpaceChat::grant_admin].
     pub fn set_role(&self, id: &str, role: &str) -> Result<(), Error> {
-        if role == crate::roster::Role::ADMIN {
+        if !self.may_set_role(id, role) {
+            return Err(Error::NotAllowed("you can't give them that role"));
+        }
+        if role == Role::ADMIN {
             return self.grant_admin(id);
         }
         let (id2, role2) = (id.to_string(), role.to_string());
@@ -2620,16 +3231,513 @@ impl SpaceChat {
             .map(|_| ())
     }
 
-    /// Puts `id` out now; they can come back.
+    /// Deprecated: [SpaceChat::kick], which in a members-only space takes them off the list too. Puts `id` out now;
+    /// they can come back.
     pub fn remove(&self, id: &str) -> Result<(), Error> {
         {
             let s = self.state.lock().unwrap();
-            if !s.roster.can(&s.me, Perm::RemoveMembers) || !s.roster.outranks(&s.me, id) {
+            if !may_remove_by(&s.roster, &s.me, id) {
                 return Err(Error::NotAllowed("you can't remove them"));
             }
         }
         self.say_signed("kick", json!({"to": id}), false, None)
             .map(|_| ())
+    }
+
+    // --- moderation (moderation.rs) ------------------------------------------------------------------------------
+
+    /// The group this is a channel of, or this chat: where timeouts, bans and where reports go are said.
+    fn root(&self) -> SpaceChat {
+        self.group().unwrap_or_else(|| self.clone())
+    }
+
+    /// The writer of message `id`, shown or held here.
+    fn writer(&self, id: &str) -> Option<String> {
+        self.state.lock().unwrap().writer_of(id).map(String::from)
+    }
+
+    /// The role `member_id` holds, by the roster held: for a badge.
+    pub fn role_of(&self, member_id: &str) -> Role {
+        self.state.lock().unwrap().roster.role_of(member_id)
+    }
+
+    /// Whether this install may delete message `id`: its own, or the owner, or one who manages messages above its writer.
+    pub fn may_delete(&self, id: &str) -> bool {
+        let s = self.state.lock().unwrap();
+        s.writer_of(id)
+            .is_some_and(|w| may_delete_by(&s.roster, &s.me, w))
+    }
+
+    /// Whether this install may hide message `id` for review: as [SpaceChat::may_delete], never its own.
+    pub fn may_hide(&self, id: &str) -> bool {
+        let s = self.state.lock().unwrap();
+        s.writer_of(id)
+            .is_some_and(|w| may_hide_by(&s.roster, &s.me, w))
+    }
+
+    /// Whether this install may let held message `id` through: the owner, or one who manages messages above its writer.
+    pub fn may_approve(&self, id: &str) -> bool {
+        let s = self.state.lock().unwrap();
+        let r = &s.roster;
+        s.held.get(id).is_some_and(|(_, h)| {
+            r.is_owner(&s.me)
+                || (r.can(&s.me, Perm::ManageMessages) && r.outranks(&s.me, &h.message.from))
+        })
+    }
+
+    /// Whether this install may time `member_id` out: the owner, or one above them who may mute others.
+    pub fn may_timeout(&self, member_id: &str) -> bool {
+        let s = self.state.lock().unwrap();
+        may_timeout_by(&s.roster, &s.me, member_id)
+    }
+
+    /// Whether this install may put `member_id` out ([SpaceChat::kick]): one above them who may remove members, and in a
+    /// members-only space one who may change the member list too.
+    pub fn may_remove(&self, member_id: &str) -> bool {
+        let s = self.state.lock().unwrap();
+        may_remove_by(&s.roster, &s.me, member_id)
+            && s.mo.as_ref().is_none_or(|mo| mo.st.may_manage(&s.me))
+    }
+
+    /// Whether this install may ban `member_id`: the owner, or one above them who may ban.
+    pub fn may_ban(&self, member_id: &str) -> bool {
+        let s = self.state.lock().unwrap();
+        let r = &s.roster;
+        may_ban_by(r, &s.me, member_id) && (r.is_owner(&s.me) || !r.is_banned(&s.me))
+    }
+
+    /// Whether this install may give `member_id` role `role` ([SpaceChat::set_role]): the owner, or an admin; admin only
+    /// the owner gives. Nobody changes the owner's.
+    pub fn may_set_role(&self, member_id: &str, role: &str) -> bool {
+        let s = self.state.lock().unwrap();
+        may_set_role_by(&s.roster, &s.me, member_id, role)
+    }
+
+    /// The roles this install may give `member_id`, highest first.
+    pub fn assignable_roles(&self, member_id: &str) -> Vec<Role> {
+        let s = self.state.lock().unwrap();
+        let all = if s.roster.roles.is_empty() {
+            Role::defaults_for(s.space.kind)
+        } else {
+            s.roster.roles.clone()
+        };
+        let mut out: Vec<Role> = all
+            .into_iter()
+            .filter(|x| may_set_role_by(&s.roster, &s.me, member_id, &x.id))
+            .collect();
+        out.sort_by(|a, b| b.rank.cmp(&a.rank));
+        out
+    }
+
+    /// Puts `member_id` out now; they may be invited again, or ask again. In a space open to anyone with its link they
+    /// are put out of the room; in a members-only space they are taken off the member list too, so only the owner and
+    /// the list's admins may. Answers whether they are off the list (false in a space with none).
+    pub fn kick(&self, member_id: &str) -> Result<KickResult, Error> {
+        {
+            let s = self.state.lock().unwrap();
+            if !may_remove_by(&s.roster, &s.me, member_id) {
+                return Err(Error::NotAllowed("you can't remove them"));
+            }
+            if s.mo.as_ref().is_some_and(|mo| !mo.st.may_manage(&s.me)) {
+                return Err(Error::NotAllowed(
+                    "only the owner and the list's admins remove members",
+                ));
+            }
+        }
+        let off = self.off_the_list(member_id)?;
+        self.say_signed("kick", json!({"to": member_id}), false, None)?;
+        Ok(KickResult {
+            removed_from_list: off == Some(true),
+        })
+    }
+
+    /// Everyone banned here, sorted: by the roster, and by `ban` packets that count.
+    pub fn banned(&self) -> Vec<String> {
+        let s = self.state.lock().unwrap();
+        let all: BTreeSet<&String> = s
+            .roster
+            .banned
+            .iter()
+            .chain(&s.roster.also_banned)
+            .collect();
+        all.into_iter().cloned().collect()
+    }
+
+    /// How many messages are held for review here: for a badge.
+    pub fn held_count(&self) -> usize {
+        self.state.lock().unwrap().held.len()
+    }
+
+    /// Takes held message `id` away, for everyone: [SpaceChat::delete] of a held message.
+    pub fn reject(&self, id: &str) -> Result<(), Error> {
+        if !self.state.lock().unwrap().held.contains_key(id) {
+            return Err(Error::Other("no such held message".into()));
+        }
+        self.delete(id)
+    }
+
+    /// Hides message `id` for review, for everyone but its writer, until it is shown again ([SpaceChat::unhide]).
+    pub fn hide(&self, id: &str) -> Result<(), Error> {
+        self.switch_hidden(id, true)
+    }
+
+    /// Shows message `id` again after [SpaceChat::hide]. The automod may still hold it.
+    pub fn unhide(&self, id: &str) -> Result<(), Error> {
+        self.switch_hidden(id, false)
+    }
+
+    fn switch_hidden(&self, id: &str, on: bool) -> Result<(), Error> {
+        let Some(writer) = self.writer(id) else {
+            return Err(Error::Other("no such message".into()));
+        };
+        {
+            let s = self.state.lock().unwrap();
+            if !may_hide_by(&s.roster, &s.me, &writer) {
+                return Err(Error::NotAllowed("you can't hide that message"));
+            }
+        }
+        self.say_hide(id, on)
+    }
+
+    fn say_hide(&self, id: &str, on: bool) -> Result<(), Error> {
+        // Later than every switch on it, so this one is the newest.
+        let (me, at) = {
+            let s = self.state.lock().unwrap();
+            let mut at = now_ms();
+            for x in s.hides.of(id) {
+                at = at.max(x.at + 1);
+            }
+            (s.me.clone(), at)
+        };
+        let packet = self.say_signed("hide", json!({"id": id, "on": on, "at": at}), true, None)?;
+        let h = HideSwitch {
+            id: id.into(),
+            by: me,
+            on,
+            at,
+            packet,
+        };
+        self.state.lock().unwrap().take_hide(h, &self.events);
+        Ok(())
+    }
+
+    /// Times `member_id` out until `o.until` (milliseconds since 1970, or [TIMEOUT_FOREVER]): what they write, react or
+    /// edit from now until then isn't taken, everywhere in the group or in one `o.channel` of it. In a channel, said
+    /// through its group. Only the owner, and those above them who may mute others, can.
+    pub fn timeout(&self, member_id: &str, o: &TimeoutOptions) -> Result<(), Error> {
+        if !self.may_timeout(member_id) {
+            return Err(Error::NotAllowed("you can't time them out"));
+        }
+        self.say_timeout(
+            member_id,
+            o.until,
+            o.channel.as_deref(),
+            o.reason.as_deref(),
+        )
+    }
+
+    /// Ends `member_id`'s timeout, everywhere or in `channel`. What they wrote while it lasted stays out.
+    pub fn end_timeout(&self, member_id: &str, channel: Option<&str>) -> Result<(), Error> {
+        if !self.may_timeout(member_id) {
+            return Err(Error::NotAllowed("you can't time them out"));
+        }
+        self.say_timeout(member_id, 0, channel, None)
+    }
+
+    /// `member_id`'s timeout now, where they have one: until when, and who said it. In `channel` (in a channel chat, its
+    /// own where `None`), one of the whole group or of that channel.
+    pub fn timed_out(&self, member_id: &str, channel: Option<&str>) -> Option<Timeout> {
+        let s = self.state.lock().unwrap();
+        let ch = channel.map(String::from).or_else(|| s.channel_id());
+        let b = s.mods.lock().unwrap();
+        b.timeouts
+            .at(&s.roster, member_id, ch.as_deref(), now_ms())
+            .cloned()
+    }
+
+    fn say_timeout(
+        &self,
+        to: &str,
+        until: u64,
+        ch: Option<&str>,
+        reason: Option<&str>,
+    ) -> Result<(), Error> {
+        let root = self.root();
+        let at = {
+            let s = root.state.lock().unwrap();
+            if let Some(ch) = ch {
+                let known = s.group_list.as_ref();
+                if !known.is_some_and(|l| l.channels.iter().any(|c| c.id == ch)) {
+                    return Err(Error::Other("no such channel".into()));
+                }
+            }
+            let b = s.mods.lock().unwrap();
+            now_ms().max(b.timeouts.newest(to, ch).map_or(0, |t| t.at + 1))
+        };
+        if until != 0 && (until > text::TIME_MOST || until <= at) {
+            return Err(Error::Other(
+                "not a timeout: it ends after it starts".into(),
+            ));
+        }
+        let rs = reason_of(reason.map(Value::from).as_ref(), REASON_MOST);
+        // `mb`, not `to`: a packet with a `to` is for that one reader alone.
+        let mut fields = json!({"mb": to, "u": until, "at": at});
+        if let Some(ch) = ch {
+            fields["ch"] = ch.into();
+        }
+        if let Some(rs) = &rs {
+            fields["rs"] = rs.clone().into();
+        }
+        let packet = root.say_signed("tmo", fields, true, None)?;
+        let t = Timeout {
+            to: to.into(),
+            ch: ch.map(String::from),
+            until,
+            at,
+            by: self.hub.id().into(),
+            reason: rs,
+            packet,
+        };
+        root.state.lock().unwrap().take_timeout(t, &root.events);
+        Ok(())
+    }
+
+    fn say_ban(&self, to: &str, on: bool, reason: Option<&str>) -> Result<(), Error> {
+        let root = self.root();
+        let at = {
+            let s = root.state.lock().unwrap();
+            let b = s.mods.lock().unwrap();
+            now_ms().max(b.bans.newest(to).map_or(0, |x| x.at + 1))
+        };
+        let rs = reason_of(reason.map(Value::from).as_ref(), REASON_MOST);
+        let mut fields = json!({"mb": to, "on": on, "at": at});
+        if let Some(rs) = &rs {
+            fields["rs"] = rs.clone().into();
+        }
+        let packet = root.say_signed("ban", fields, true, None)?;
+        let b = BanSwitch {
+            to: to.into(),
+            on,
+            at,
+            by: self.hub.id().into(),
+            reason: rs,
+            packet,
+        };
+        root.state.lock().unwrap().take_ban(b, &root.events);
+        Ok(())
+    }
+
+    /// In the group: takes the timeouts and bans heard in a channel.
+    fn take_mods(&self, mods: Vec<ModOut>) {
+        if mods.is_empty() {
+            return;
+        }
+        let mut s = self.state.lock().unwrap();
+        for m in mods {
+            match m {
+                ModOut::Timeout(t) => s.take_timeout(t, &self.events),
+                ModOut::Ban(b) => s.take_ban(b, &self.events),
+            }
+        }
+    }
+
+    /// The keys (66 hex) reports here go to: the newest list the owner or an admin said ([SpaceChat::set_report_keys]),
+    /// else the owner's key. Empty in a space with no owner.
+    pub fn report_keys(&self) -> Vec<String> {
+        self.state.lock().unwrap().report_keys()
+    }
+
+    /// Says, signed, where reports here go: [REPORT_KEYS_MOST] keys at most. Only the owner and admins can.
+    pub fn set_report_keys(&self, keys: &[String]) -> Result<(), Error> {
+        let root = self.root();
+        let (me, at) = {
+            let s = self.state.lock().unwrap();
+            if !may_set_report_keys_by(&s.roster, &s.me) {
+                return Err(Error::NotAllowed(
+                    "only the owner and admins say where reports go",
+                ));
+            }
+            let b = s.mods.lock().unwrap();
+            let held = b.report_keys.current(&s.roster).map_or(0, |l| l.at + 1);
+            (s.me.clone(), now_ms().max(held))
+        };
+        let list = report_keys_of(&json!(keys)).ok_or_else(|| {
+            Error::Other(format!(
+                "not a list of report keys: {REPORT_KEYS_MOST} public keys at most, each once"
+            ))
+        })?;
+        let packet = root.say_signed("rkeys", json!({"ks": list, "at": at}), true, None)?;
+        let l = ReportKeys {
+            keys: list,
+            at,
+            by: me,
+            packet,
+        };
+        self.state
+            .lock()
+            .unwrap()
+            .mods
+            .lock()
+            .unwrap()
+            .report_keys
+            .take(l);
+        Ok(())
+    }
+
+    /// Reports a message or a member to those reports here go to ([SpaceChat::report_keys]), sealed to each, so nobody
+    /// else reads it: `reason` one of [REPORT_REASONS], with a note where there is one. A message's report carries what
+    /// it said, signed by its writer ([SpaceChat::report_evidence]). [REPORTS_PER_MINUTE] a minute at most.
+    pub fn report(
+        &self,
+        target: &ReportTarget,
+        reason: &str,
+        note: Option<&str>,
+    ) -> Result<(), Error> {
+        let mine = self.hub.keys().public_hex();
+        let json = {
+            let mut s = self.state.lock().unwrap();
+            if s.report_keys().iter().all(|k| *k == mine) {
+                return Err(Error::Other("no one takes reports here".into()));
+            }
+            if !REPORT_REASONS.contains(&reason) {
+                return Err(Error::Other(format!(
+                    "not a reason: one of {}",
+                    REPORT_REASONS.join(", ")
+                )));
+            }
+            let (tg, ev) = match target {
+                ReportTarget::Message(id) => {
+                    let m = s
+                        .get(id)
+                        .or_else(|| s.held.get(id).map(|(_, h)| &h.message))
+                        .ok_or(Error::Other("no such message".into()))?;
+                    (json!({"m": id}), evidence_of(m))
+                }
+                ReportTarget::Member(u) => {
+                    if !text::is_id(u) {
+                        return Err(Error::Other("no such member".into()));
+                    }
+                    (json!({"u": u}), None)
+                }
+            };
+            let now = now_ms();
+            s.reports_sent.retain(|t| now.saturating_sub(*t) < 60_000);
+            if s.reports_sent.len() >= REPORTS_PER_MINUTE {
+                return Err(Error::Other("too many reports".into()));
+            }
+            s.reports_sent.push(now);
+            let mut j = json!({"t": "report", "rm": s.room});
+            if let Some(ch) = s.channel_id() {
+                j["ch"] = ch.into();
+            }
+            j["tg"] = tg;
+            j["r"] = reason.into();
+            if let Some(nt) = reason_of(note.map(Value::from).as_ref(), NOTE_MOST) {
+                j["nt"] = nt.into();
+            }
+            if let Some(ev) = ev {
+                j["ev"] = ev.into();
+            }
+            j["at"] = now.into();
+            j
+        };
+        for k in self.report_keys().into_iter().filter(|k| *k != mine) {
+            let to = crypto::id_of(&hex::decode(&k).map_err(|_| Error::BadKey)?);
+            self.hub
+                .send_to(&to, &seal_report(self.hub.keys(), &k, &json)?)?;
+        }
+        Ok(())
+    }
+
+    /// What message `id` said, signed by its writer: its packet and latest edit, as a report carries it. `None` where
+    /// unsigned or not held.
+    pub fn report_evidence(&self, id: &str) -> Option<String> {
+        let s = self.state.lock().unwrap();
+        let m = s
+            .get(id)
+            .or_else(|| s.held.get(id).map(|(_, h)| &h.message))?;
+        evidence_of(m)
+    }
+
+    /// Checks a report's evidence for room `room`: who wrote the message, its id and its words. `None` where it doesn't
+    /// check out.
+    pub fn verify_evidence(text: &str, room: &str) -> Option<Evidence> {
+        verify_evidence(text, room)
+    }
+
+    /// The reports that reached this install about this room, newest first: one for each reporter and target.
+    pub fn reports(&self) -> Vec<Report> {
+        let s = self.state.lock().unwrap();
+        let mut all: Vec<Report> = s.reports_heard.values().cloned().collect();
+        all.sort_by(|a, b| b.at.cmp(&a.at));
+        all
+    }
+
+    /// The report in a packet the hub handed `keys` from `from` (a [HubEvent::Packet]); `None` where it isn't one.
+    pub fn read_report(keys: &crypto::Keys, from: &str, payload: &[u8]) -> Option<Report> {
+        open_report(keys, from, payload)
+    }
+
+    /// Calls `f` with every report `hub` hands over from now on, whichever room it is about: for a backend that takes
+    /// the reports of many spaces. One for each reporter, room and target. Runs until the hub closes or the task is
+    /// aborted.
+    pub fn on_report(
+        hub: &Hub,
+        f: impl Fn(Report) + Send + 'static,
+    ) -> tokio::task::JoinHandle<()> {
+        let mut rx = hub.events();
+        let keys = hub.keys().clone();
+        tokio::spawn(async move {
+            let mut seen: Recent<()> = Recent::default();
+            loop {
+                match rx.recv().await {
+                    Ok(HubEvent::Packet { from, payload }) => {
+                        let Some(r) = open_report(&keys, &from, &payload) else {
+                            continue;
+                        };
+                        let key = report_dedupe_key(&r);
+                        if seen.contains(&key) {
+                            continue;
+                        }
+                        seen.put(&key, (), REPORTS_KEPT_MOST);
+                        f(r);
+                    }
+                    Ok(HubEvent::Closed { .. }) | Err(broadcast::error::RecvError::Closed) => break,
+                    _ => {}
+                }
+            }
+        })
+    }
+
+    /// `member_id`'s messages held here, newest first: `o.limit` at most, with what is held for review where
+    /// `o.include_held`, and in a group, across the group's room and its channels open here where `o.across_channels`.
+    /// Only what this device holds: the hub keeps a room's newest packets.
+    pub fn messages_by(&self, member_id: &str, o: &MessagesByOptions) -> Vec<Message> {
+        let chats = if o.across_channels {
+            let root = self.root();
+            let mut all = vec![root.clone()];
+            all.extend(root.channel_chats());
+            all
+        } else {
+            vec![self.clone()]
+        };
+        let mut out: Vec<Message> = vec![];
+        for c in chats {
+            let s = c.state.lock().unwrap();
+            out.extend(s.messages.values().filter(|m| m.from == member_id).cloned());
+            if o.include_held {
+                out.extend(
+                    s.held
+                        .values()
+                        .map(|(_, h)| &h.message)
+                        .filter(|m| m.from == member_id)
+                        .cloned(),
+                );
+            }
+        }
+        out.sort_by(|a, b| (b.at, &b.id).cmp(&(a.at, &a.id)));
+        out.truncate(o.limit);
+        out
     }
 
     // --- threads ------------------------------------------------------------------------------------------------
@@ -2687,6 +3795,7 @@ impl SpaceChat {
             if !s.roster.can(&s.me, Perm::Comment) {
                 return Err(Error::NotAllowed("this space's roles don't let you react"));
             }
+            s.must_not_be_timed_out()?;
             let had = s.reaction(id, &s.me, emoji);
             if had.is_some_and(|r| r.on) == on {
                 return Ok(());
@@ -2817,6 +3926,12 @@ impl SpaceChat {
             let mut at = now_ms().max(if post.no_comments { post.at + 1 } else { 0 });
             for sw in s.switches.of(id) {
                 at = at.max(sw.at + 1);
+            }
+            // And later than every comment shown under it: one as late would be judged by this switch, and turned away.
+            for m in s.messages.values() {
+                if m.thread.as_deref() == Some(id) {
+                    at = at.max(m.at + 1);
+                }
             }
             (s.me.clone(), at)
         };
@@ -3105,7 +4220,7 @@ impl SpaceChat {
                 return;
             }
         }
-        if self.roster().banned.contains(from) {
+        if self.roster().is_banned(from) {
             return;
         }
         self.read(&m, &clear, from, &me, from);
@@ -3116,16 +4231,23 @@ impl SpaceChat {
     /// changes only the chat's state is read there ([State::read]); what is answered on the hub, here.
     fn read(&self, m: &Value, clear: &str, from: &str, me: &str, sender: &str) {
         let kind = m["t"].as_str().unwrap_or("");
-        let (read, rosters, group) = {
+        let (read, rosters, mods, group) = {
             let mut s = self.state.lock().unwrap();
             let read = s.read(m, clear, from, sender, &self.events);
-            (read, std::mem::take(&mut s.roster_out), s.group.clone())
+            (
+                read,
+                std::mem::take(&mut s.roster_out),
+                std::mem::take(&mut s.mods_out),
+                s.group.clone(),
+            )
         };
-        // A roster heard in a channel is the group's: the group takes it and hands it to its channels.
+        // A roster heard in a channel is the group's: the group takes it and hands it to its channels. So are timeouts
+        // and bans.
         if let Some(g) = group {
             for r in rosters {
                 g.offer_roster(r);
             }
+            g.take_mods(mods);
         }
         let Some((fields, writer, _)) = read else {
             return;
@@ -3170,7 +4292,7 @@ impl SpaceChat {
                             .send_json(push::unreg_frame(Some(&self.push_keys().scope)));
                     }
                     let _ = self.events.send(ChatEvent::Removed {
-                        banned: roster.banned.contains(me),
+                        banned: roster.is_banned(me),
                     });
                     self.close();
                 }
@@ -3352,7 +4474,7 @@ fn above(r: &Roster, by: &str, writer: &str) -> bool {
 /// The owner, and who isn't banned and may manage messages, changes the roster or ranks with a moderator or above.
 fn runs_chat(r: &Roster, id: &str) -> bool {
     r.is_owner(id)
-        || (!r.banned.contains(id)
+        || (!r.is_banned(id)
             && (r.can(id, Perm::ManageMessages) || r.can_manage(id) || r.role_of(id).rank >= 20))
 }
 
@@ -3930,7 +5052,7 @@ mod thread_tests {
     /// Hears `clear` from `from` as [SpaceChat::heard] does once it is opened, and reads it as [SpaceChat::read] does.
     fn hear(s: &mut State, from: &str, clear: &str, ev: &broadcast::Sender<ChatEvent>) {
         let m = text::read_json(clear).expect("JSON");
-        if m["to"].as_str().is_some_and(|to| to != s.me) || s.roster.banned.contains(from) {
+        if m["to"].as_str().is_some_and(|to| to != s.me) || s.roster.is_banned(from) {
             return;
         }
         s.read(&m, clear, from, from, ev);
@@ -4051,6 +5173,82 @@ mod thread_tests {
             marks.len(),
             1 + s.switches.of("p").len() + s.switches.of("q").len()
         );
+    }
+
+    #[test]
+    fn the_vectors_hides_timeouts_bans_and_report_keys_judged_by_the_roster_held_at_each_point() {
+        let v: Value = serde_json::from_str(include_str!("../../vectors/moderation.json")).unwrap();
+        let space = Space::from_link(v["link"].as_str().unwrap()).unwrap();
+        let room = space.chat_room();
+        let roster = Roster::first_in(&space.owner, space.kind, &room);
+        let mut s = State::new(&Keys::generate().id(), "Reader", space, roster);
+        let ev = broadcast::channel(4096).0;
+        let packets = v["packets"].as_array().unwrap();
+        let mut next = 0;
+        let strs = |x: &Value| -> Vec<String> {
+            let mut l: Vec<String> = x
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|x| x.as_str().unwrap().to_string())
+                .collect();
+            l.sort();
+            l
+        };
+        for c in v["checks"].as_array().unwrap() {
+            let after = c["after"].as_u64().unwrap() as usize;
+            while next <= after {
+                let p = &packets[next];
+                hear(
+                    &mut s,
+                    p["from"].as_str().unwrap(),
+                    p["text"].as_str().unwrap(),
+                    &ev,
+                );
+                next += 1;
+            }
+            let about = c["about"].as_str().unwrap();
+            for id in c["shown"].as_array().into_iter().flatten() {
+                assert!(s.get(id.as_str().unwrap()).is_some(), "{id} shown: {about}");
+            }
+            for id in c["hidden"].as_array().into_iter().flatten() {
+                assert!(
+                    s.get(id.as_str().unwrap()).is_none(),
+                    "{id} not shown: {about}"
+                );
+            }
+            if let Some(held) = c.get("held") {
+                let mut got: Vec<String> = s.held.keys().cloned().collect();
+                got.sort();
+                assert_eq!(got, strs(held), "held: {about}");
+            }
+            if let Some(banned) = c.get("banned") {
+                let all: BTreeSet<String> = s
+                    .roster
+                    .banned
+                    .union(&s.roster.also_banned)
+                    .cloned()
+                    .collect();
+                assert_eq!(
+                    all.into_iter().collect::<Vec<_>>(),
+                    strs(banned),
+                    "banned: {about}"
+                );
+            }
+            if let Some(keys) = c.get("reportKeys") {
+                assert_eq!(&json!(s.report_keys()), keys, "report keys: {about}");
+            }
+            for (id, n) in c["reactions"].as_object().into_iter().flatten() {
+                assert_eq!(
+                    s.reactions(id).len() as u64,
+                    n.as_u64().unwrap(),
+                    "reactions on {id}: {about}"
+                );
+            }
+        }
+        // A held message hidden by a moderator says why.
+        let marks = s.mark_packets(["p2"]);
+        assert!(marks.len() > s.hides.of("p2").len());
     }
 
     #[test]

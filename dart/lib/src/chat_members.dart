@@ -237,7 +237,7 @@ extension SpaceChatMembers on SpaceChat {
     for (final c in [..._channelChats]) {
       c._removedFromList();
     }
-    _emit(RemovedEvent(banned: _roster.banned.contains(_me)));
+    _emit(RemovedEvent(banned: _roster.isBanned(_me)));
     close();
   }
 

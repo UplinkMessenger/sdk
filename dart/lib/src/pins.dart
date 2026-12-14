@@ -71,7 +71,7 @@ bool mayPin(Roster r, String id) => r.isOwner(id) || r.can(id, Perm.manageMessag
 /// Whether [by] may turn comments on a post by [writer] on or off: its writer (not banned), the owner, or someone above
 /// the writer who may manage messages.
 bool mayTurnComments(Roster r, String by, String writer) {
-  if (by == writer) return !r.banned.contains(by);
+  if (by == writer) return !r.isBanned(by);
   return r.isOwner(by) || (r.can(by, Perm.manageMessages) && r.outranks(by, writer));
 }
 

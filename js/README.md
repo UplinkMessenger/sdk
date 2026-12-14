@@ -45,6 +45,7 @@ through `parse`, not `JSON.parse`, which can't tell `1.0` from `1`.
 | `automodCheck`, `automodCheckName`, `AutomodRules`, `SpaceAutomod`, `AutomodApproval` | The automod (`../automod/README.md`): a message shown, held or blocked; `chat.held`, `chat.approve`, `chat.setAutomod` |
 | `PushKeys`, `openHint`, `hintShows`, `unregisterAllPush` | Push notifications that carry no words (`../PROTOCOL.md`, "Push"): `chat.registerPush`, `chat.unregisterPush`, `chat.pushKeys`; a hint goes with a leader's post or a reply. `PushKeys.toJSON` / `fromJson`: the keys a background handler keeps, again on a `pushKeys` event. React Native: `examples/react-native-push.ts` |
 | `Embed`, `checkEmbed`, `embedFallback` | Cards in messages (`send(text, { embeds })`): title, facts, buttons, a link and the app's own data |
+| `mayDeleteBy`, `mayHideBy`, `mayTimeoutBy`, `mayBanBy`, `TIMEOUT_FOREVER`, `verifyEvidence`, `Report` | Moderation (`../PROTOCOL.md`, "Moderation"): `chat.hide`, `chat.timeout`, `chat.kick`, `chat.ban`, `chat.report`, a `may*` check for each, `chat.messagesBy` |
 
 ## Tests
 

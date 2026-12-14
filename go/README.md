@@ -57,6 +57,7 @@ e, err := heard(ctx) // the first message after Expect, or ctx's error
 | `SpaceChat` | A space's chat: messages, replies, threads, edits, deletions, typing, catching up, moderation |
 | `SignPacket`, `OpenSigned` | The signed packets messages, edits, deletions and kicks go as (`../PROTOCOL.md`); `Message.Signed` says whether one was |
 | `Embed`, `EmbedField`, `EmbedAction` | Cards in messages (`SendOptions.Embeds`): title, facts, buttons, a link and the app's own data |
+| `MayDeleteBy`, `MayHideBy`, `MayTimeoutBy`, `MayBanBy`, `OpenReport`, `VerifyEvidence` | Moderation (`../PROTOCOL.md`, "Moderation"): who may act on whom; in `SpaceChat`, the `May…` checks, `Hide`, `Unhide`, `Reject`, `Timeout`, `EndTimeout`, `TimedOut`, `BanMember`, `Kick`, `Banned`, `SetReportKeys`, `Report`, `Reports`, `MessagesBy`, `KeepBannedOffList` |
 | `AutomodCheck`, `AutomodCheckName`, `AutomodRules` | The automod (`../automod/README.md`): a message shown, held for a moderator or blocked, a name fit to show; in `SpaceChat`, `Held`, `Approve`, `SetAutomod`, signed beside the roster |
 | `PushKeysOf`, `OpenHintBase64`, `HintShows`, `UnregisterAllPush` | Push notifications that carry no words (`../PROTOCOL.md`, "Push"): in `SpaceChat`, `RegisterPush`, `UnregisterPush`, `PushKeys`; a hint goes with a leader's post or a reply. `PushKeys.JSON` / `PushKeysFromJSON`: the keys a background handler keeps, again on a `PushKeysEvent` |
 | `JSON`, `ParseJSON`, `Obj` | JSON as the app writes it (what is signed must match byte for byte), keeping the order of keys |

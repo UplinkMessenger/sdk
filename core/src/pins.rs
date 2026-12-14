@@ -75,7 +75,7 @@ pub fn may_pin(r: &Roster, id: &str) -> bool {
 /// the writer who may manage messages.
 pub fn may_turn_comments(r: &Roster, by: &str, writer: &str) -> bool {
     if by == writer {
-        return !r.banned.contains(by);
+        return !r.is_banned(by);
     }
     r.is_owner(by) || (r.can(by, Perm::ManageMessages) && r.outranks(by, writer))
 }

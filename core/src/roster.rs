@@ -219,6 +219,9 @@ pub struct Roster {
     /// Name → the owner's signature naming them admin (128 hex).
     pub admin_grants: BTreeMap<String, String>,
     pub banned: BTreeSet<String>,
+    /// Those banned by a signed `ban` packet that counts (`PROTOCOL.md`, "Moderation"), as the chat holding this roster
+    /// found them: banned as those in [Roster::banned] are. Never signed or written: not part of the roster.
+    pub also_banned: BTreeSet<String>,
     pub muted: BTreeSet<String>,
     /// The role of anyone not assigned one.
     pub newcomer: String,
@@ -244,6 +247,7 @@ impl Roster {
             assigned: BTreeMap::new(),
             admin_grants: BTreeMap::new(),
             banned: BTreeSet::new(),
+            also_banned: BTreeSet::new(),
             muted: BTreeSet::new(),
             newcomer: Role::MEMBER.into(),
             by: None,
@@ -255,12 +259,18 @@ impl Roster {
         }
     }
 
-    /// A new space's roster in form 2, bound to its chat `room`: what every library writes from now on.
+    /// A new space's roster in form 2, bound to its chat `room`: what every library writes from now on. Its moderators may
+    /// ban too (a `ban` packet, as they can't sign the roster: `PROTOCOL.md`, "Moderation"); a roster that names no roles
+    /// still reads as [Role::defaults_for].
     pub fn first_in(owner: &str, kind: SpaceKind, room: &str) -> Roster {
-        Roster {
+        let mut r = Roster {
             room: Some(room.into()),
             ..Roster::first(owner, kind)
+        };
+        if let Some(m) = r.roles.iter_mut().find(|x| x.id == Role::MODERATOR) {
+            m.perms.insert(Perm::Ban);
         }
+        r
     }
 
     fn owner_id(&self) -> String {
@@ -350,12 +360,17 @@ impl Roster {
             .unwrap_or_else(|| defaults[2].clone())
     }
 
+    /// Whether `id` is banned: in the roster, or by a `ban` packet ([Roster::also_banned]). Never the owner.
+    pub fn is_banned(&self, id: &str) -> bool {
+        !self.is_owner(id) && (self.banned.contains(id) || self.also_banned.contains(id))
+    }
+
     /// Whether `id` may do `p`.
     pub fn can(&self, id: &str, p: Perm) -> bool {
         if self.is_owner(id) {
             return true;
         }
-        if self.banned.contains(id) {
+        if self.is_banned(id) {
             return false;
         }
         if p == Perm::Speak && self.muted.contains(id) {
@@ -373,7 +388,7 @@ impl Roster {
     /// Whether `id` may change the roster: the owner, or an admin who isn't banned.
     pub fn can_manage(&self, id: &str) -> bool {
         self.is_owner(id)
-            || (self.has_owner() && !self.banned.contains(id) && self.role_of(id).id == Role::ADMIN)
+            || (self.has_owner() && !self.is_banned(id) && self.role_of(id).id == Role::ADMIN)
     }
 
     /// Whether `actor` is above `target`.
@@ -519,6 +534,7 @@ impl Roster {
             assigned: ids("a")?,
             admin_grants: ids("g")?,
             banned: set("b")?,
+            also_banned: BTreeSet::new(),
             muted: set("m")?,
             newcomer,
             by: opt_str("by")?,

@@ -177,6 +177,15 @@ type Message struct {
 	Packet string
 	// EditPacket is its latest signed edit's packet, handed on after it; "" where none.
 	EditPacket string
+	// Hidden is, on this install's own message, where a moderator hid it for review ([SpaceChat.Hide]): who, and when.
+	// The others see it only once it is shown again. Nil where it isn't hidden.
+	Hidden *Hidden
+}
+
+// Hidden is who hid a message for review, and when.
+type Hidden struct {
+	By string
+	At uint64
 }
 
 // AutomodText answers what the automod reads of a message: its words, its poll's answers, its files' names, and of each card the title (else
@@ -379,7 +388,7 @@ func above(r *Roster, by, writer string) bool {
 // runsChat is the owner, and who isn't banned and may manage messages, changes the roster or ranks with a moderator or
 // above.
 func runsChat(r *Roster, id string) bool {
-	return r.IsOwner(id) || (!r.Banned[id] && (r.Can(id, PermManageMessages) || r.CanManage(id) || r.RoleOf(id).Rank >= 20))
+	return r.IsOwner(id) || (!r.IsBanned(id) && (r.Can(id, PermManageMessages) || r.CanManage(id) || r.RoleOf(id).Rank >= 20))
 }
 
 func (m *Message) copy() Message {
@@ -389,6 +398,10 @@ func (m *Message) copy() Message {
 	if m.Automod != nil {
 		v := m.Automod.clone()
 		c.Automod = &v
+	}
+	if m.Hidden != nil {
+		h := *m.Hidden
+		c.Hidden = &h
 	}
 	return c
 }
@@ -512,6 +525,28 @@ type (
 		ID   string
 		Open bool
 	}
+	// HiddenEvent is a moderator (By) hiding message ID (by From) for review, or showing it again (On false). For
+	// everyone but its writer a [HeldEvent] or a [ReleasedEvent] comes with it.
+	HiddenEvent struct {
+		ID, From string
+		On       bool
+		By       string
+	}
+	// TimeoutEvent is Member's timeout changing: until when they are timed out now (0: they aren't), everywhere or in
+	// Channel ("" in a group's own room, or a space with no channels).
+	TimeoutEvent struct {
+		Member  string
+		Until   uint64
+		Channel string
+	}
+	// BannedEvent is Member being banned by a "ban" packet, or the ban being lifted (On false). A roster's bans come in
+	// [RosterEvent].
+	BannedEvent struct {
+		Member string
+		On     bool
+	}
+	// ReportEvent is a report reaching this install, one of the keys reports go to ([SpaceChat.ReportKeys]).
+	ReportEvent struct{ Report Report }
 )
 
 // HeldMessage is a message the automod held or blocked, and why.
@@ -549,6 +584,10 @@ func (PinsEvent) chatEvent()     {}
 func (CommentsEvent) chatEvent() {}
 func (ChannelsEvent) chatEvent() {}
 func (ProfileEvent) chatEvent()  {}
+func (HiddenEvent) chatEvent()   {}
+func (TimeoutEvent) chatEvent()  {}
+func (BannedEvent) chatEvent()   {}
+func (ReportEvent) chatEvent()   {}
 func (ClosedEvent) chatEvent()   {}
 
 func before(a, b *Message) bool {
@@ -659,6 +698,17 @@ type SpaceChat struct {
 	chans     []*SpaceChat
 	groupList *groupList
 	profile   *HeldProfile
+	// Hide switches on this room's messages; and the group's timeouts, bans and where reports go (shared with its
+	// channels, under their own lock).
+	hides hideBook
+	mod   *modBooks
+	// Messages kept aside because their writer was timed out when they wrote them, the one set aside longest ago first.
+	timedAside []*Message
+	// When this install sent its latest reports; and the reports that reached it, one for each reporter and target, in
+	// the order heard.
+	reportsSent  []uint64
+	reportsHeard map[string]Report
+	reportsOrder []string
 }
 
 // ChatOption is a choice made in opening a chat, such as [WithRoster].
@@ -698,8 +748,8 @@ func openSpaceChat(ctx context.Context, hub *Hub, space Space, name string, o ch
 		c.roster = r.Clone()
 	}
 	if group != nil {
-		// A channel holds its group's list and keys, its own keys made from them.
-		c.group, c.channel = group, entry
+		// A channel holds its group's list and keys, its own keys made from them, and its timeouts and bans.
+		c.group, c.channel, c.mod = group, entry, group.mod
 		if space.MembersOnly && group.mo != nil {
 			c.mo = channelMembers(group.mo, space)
 		}
@@ -757,6 +807,8 @@ func newChat(space Space, room, me, name string, roster *Roster) *SpaceChat {
 		reactions:    map[string]*list.Element{},
 		reactionList: list.New(),
 		reactionsOf:  map[string][]string{},
+		mod:          &modBooks{},
+		reportsHeard: map[string]Report{},
 	}
 }
 
@@ -885,20 +937,34 @@ func (c *SpaceChat) Approve(id string) error {
 	m, ok := c.held[id]
 	if !ok {
 		c.mu.Unlock()
-		return ErrNoSuchMessage
+		return ErrNoSuchHeldMessage
 	}
-	edited, from, text := m.Edited, m.From, AutomodText(*m)
-	may := (&AutomodApproval{By: c.me}).CountsFor(from, c.roster)
-	c.mu.Unlock()
-	if !may {
+	if !c.mayApprove(id) {
+		c.mu.Unlock()
 		return ErrNotAllowed("you can't let their messages through")
+	}
+	// Hidden by a moderator: shown again first, so the approval lets it through.
+	var out []ChatEvent
+	if c.hiddenBy(m) != nil {
+		var err error
+		if out, err = c.sayHide(m, false); err != nil {
+			c.mu.Unlock()
+			return err
+		}
+	}
+	_, still := c.held[id]
+	edited, text := m.Edited, AutomodText(*m)
+	c.mu.Unlock()
+	c.emit(out)
+	if !still {
+		return nil
 	}
 	a := SignAutomodApproval(c.room, id, edited, text, c.hub.Keys())
 	if err := c.say(Obj{{"t", "amok"}, {"a", a.JSON()}}, true, ""); err != nil {
 		return err
 	}
 	c.mu.Lock()
-	out := c.takeApproval(a)
+	out = c.takeApproval(a)
 	c.mu.Unlock()
 	c.emit(out)
 	return nil
@@ -929,7 +995,15 @@ func (c *SpaceChat) shownName(id, name string) string {
 // verdict answers why m is held or blocked; nil where it is shown (its writer's own, a moderator's, let through as it
 // stands, or fine). Holds c.mu.
 func (c *SpaceChat) verdict(m *Message) *AutomodVerdict {
-	if m.From == c.me || c.exempt(m.From) {
+	if m.From == c.me {
+		return nil
+	}
+	// Hidden by a moderator: held, whoever wrote it, until it is shown again.
+	if c.hiddenBy(m) != nil {
+		v := hiddenVerdict()
+		return &v
+	}
+	if c.exempt(m.From) {
 		return nil
 	}
 	if c.letThrough(m) {
@@ -1154,6 +1228,26 @@ func (c *SpaceChat) refusedAgain() []ChatEvent {
 	return out
 }
 
+// holdRoster holds r in place of the roster held, and answers the events that tells of: in a group (or a space with no
+// channels), who the "ban" packets ban by it, at once, so there is no moment without them; then the roster. A channel's
+// roster is its group's, bans and all. Holds c.mu.
+func (c *SpaceChat) holdRoster(r *Roster) []ChatEvent {
+	var out []ChatEvent
+	if c.group == nil {
+		// Who "ban" packets ban, as held, until applyBans looks again by this roster: no event told twice.
+		was := c.roster.AlsoBanned
+		if !sameSet(r.AlsoBanned, was) {
+			r = r.Clone()
+			r.AlsoBanned = cloneMap(was)
+		}
+		c.roster = r
+		out = c.applyBans(was)
+	} else {
+		c.roster = r
+	}
+	return append(out, RosterEvent{c.roster.Clone()})
+}
+
 // rosterTaken takes the newest of the rules waiting whose signer the roster just taken trusts, where it is newer than
 // the rules held, and looks again at what is held. Holds c.mu.
 func (c *SpaceChat) rosterTaken(was *Roster) []ChatEvent {
@@ -1171,7 +1265,8 @@ func (c *SpaceChat) rosterTaken(was *Roster) []ChatEvent {
 	for i, id := range slices.Clone(c.switches.posts) {
 		out = append(out, c.lookAgainUnder(id, switched[i])...)
 	}
-	return out
+	// Who is banned by a "ban" packet, who may hide and who may time out, as this roster says.
+	return append(out, c.moderationRosterTaken()...)
 }
 
 // rosterTakenAutomod is what a new roster changes of deletions, the automod and what it holds. Holds c.mu.
@@ -1245,6 +1340,14 @@ func (c *SpaceChat) hubSaid(e HubEvent) {
 	case ClosedEvent:
 		c.off()
 		c.events.emit(e)
+	case PacketEvent:
+		// A report sealed to this install, about this room.
+		if r, ok := OpenReport(c.hub.Keys(), e.From, e.Payload); ok && r.Room == c.room {
+			c.mu.Lock()
+			out := c.takeReport(r)
+			c.mu.Unlock()
+			c.emit(out)
+		}
 	case TextEvent:
 		// The hub put this install out of a members-only room: it is no longer on the list.
 		if room, _ := e.JSON.Str("room"); c.mo != nil && room == c.room && e.JSON.Get("out") == "members" {
@@ -1258,6 +1361,11 @@ func (c *SpaceChat) hubSaid(e HubEvent) {
 // is: only an edit changes a message. Holds c.mu.
 func (c *SpaceChat) take(m *Message) []ChatEvent {
 	if c.known(m.ID) || m.At > nowMs()+aheadMost {
+		return nil
+	}
+	// Written while its writer was timed out: kept aside, looked at again when their timeouts change.
+	if c.timedOutAt(m.From, m.At) != nil {
+		c.asideTimedOut(m)
 		return nil
 	}
 	if m.Thread == "" {
@@ -1290,12 +1398,17 @@ func (c *SpaceChat) take(m *Message) []ChatEvent {
 		return c.consider(m)
 	}
 	// What it answers isn't here yet, or the automod holds it: it waits.
+	c.wait(parentID, m)
+	return nil
+}
+
+// wait keeps m until parentID is shown. Holds c.mu.
+func (c *SpaceChat) wait(parentID string, m *Message) {
 	lot := c.waiting[parentID]
 	if c.waitingCount < waitingMost && !slices.ContainsFunc(lot, func(w *Message) bool { return w.ID == m.ID }) {
 		c.waiting[parentID] = append(lot, m)
 		c.waitingCount++
 	}
-	return nil
 }
 
 // place answers, of the message with id, the post its thread hangs from (its own id for a post) and its depth; shown
@@ -1495,7 +1608,7 @@ func (c *SpaceChat) SendWith(text string, o SendOptions) (Message, error) {
 		}
 	}
 	c.mu.Lock()
-	thread, deep := "", 0
+	thread, deep, floor := "", 0, uint64(0)
 	if o.Thread != "" {
 		post, depth, _, here := c.place(o.Thread)
 		if here && depth >= ThreadDepthMost {
@@ -1511,13 +1624,22 @@ func (c *SpaceChat) SendWith(text string, o SendOptions) (Message, error) {
 			c.mu.Unlock()
 			return Message{}, ErrNotAllowed("comments are turned off on this post")
 		}
+		// Readers judge a comment by the switches no later than its time, and a switch may be stamped ahead of this
+		// clock (a post's time + 1, or a faster clock): a comment is never stamped before a switch it has seen.
+		for _, s := range c.switches.of[thread] {
+			floor = max(floor, s.at)
+		}
 	}
 	may, comments, name := c.roster.Can(c.me, PermToWrite(o.Thread != "")), c.roster.Can(c.me, PermComment), c.name
 	exempt, rules := c.exempt(c.me), c.rules().clone()
 	leads := o.Thread != "" || c.mayPost(c.me)
+	timedOut := c.mustNotBeTimedOut()
 	c.mu.Unlock()
 	if may && !leads {
 		return Message{}, ErrNotAllowed("only hosts of the group post in this channel")
+	}
+	if may && timedOut != nil {
+		return Message{}, timedOut
 	}
 	if !may {
 		if comments {
@@ -1537,7 +1659,7 @@ func (c *SpaceChat) SendWith(text string, o SendOptions) (Message, error) {
 		}
 	}
 	m := &Message{ID: hex.EncodeToString(RandomBytes(8)), From: c.me, Name: name, Text: firstRunes(t, WordsMost),
-		At: nowMs(), ReplyTo: o.ReplyTo, Thread: thread, Parent: o.Thread, Depth: deep, Embeds: embeds, Signed: true,
+		At: max(nowMs(), floor), ReplyTo: o.ReplyTo, Thread: thread, Parent: o.Thread, Depth: deep, Embeds: embeds, Signed: true,
 		Automod: verdict, NoComments: thread == "" && o.CommentsOff}
 	fields := m.JSON()
 	if len(JSON(fields)) > MessageMost {
@@ -1693,7 +1815,7 @@ func (c *SpaceChat) Reactions(id string) []ReactionCount {
 	var emoji []string
 	for _, k := range c.reactionsOf[id] {
 		r := c.reactions[k].Value.(*reaction)
-		if !r.on || c.roster.Banned[r.by] {
+		if !r.on || c.roster.IsBanned(r.by) {
 			continue
 		}
 		if _, ok := by[r.emoji]; !ok {
@@ -1757,6 +1879,10 @@ func (c *SpaceChat) react(id, emoji string, on bool) error {
 		c.mu.Unlock()
 		return ErrNotAllowed("this space's roles don't let you react")
 	}
+	if err := c.mustNotBeTimedOut(); err != nil {
+		c.mu.Unlock()
+		return err
+	}
 	had := c.reactionAt(reactionKey(id, c.me, emoji))
 	if (had != nil && had.on) == on {
 		c.mu.Unlock()
@@ -1806,7 +1932,7 @@ func (c *SpaceChat) reactedWith(id, by string) int {
 // new, the packet that sorts last), and its writer may comment. It may come before its message, so it is kept for it.
 // Holds c.mu.
 func (c *SpaceChat) takeReaction(r *reaction) []ChatEvent {
-	if !c.roster.Can(r.by, PermComment) {
+	if !c.roster.Can(r.by, PermComment) || c.timedOutAt(r.by, r.at) != nil {
 		return nil
 	}
 	key := reactionKey(r.id, r.by, r.emoji)
@@ -1861,6 +1987,10 @@ func (c *SpaceChat) Edit(id, text string) error {
 		c.mu.Unlock()
 		return ErrNotAllowed("only words are edited, not a poll, a sticker or a voice message")
 	}
+	if err := c.mustNotBeTimedOut(); err != nil {
+		c.mu.Unlock()
+		return err
+	}
 	if t == "" {
 		c.mu.Unlock()
 		return ErrNothingToSend
@@ -1898,11 +2028,9 @@ func (c *SpaceChat) Delete(id string) error {
 	if !ok {
 		m, ok = c.held[id]
 	}
-	if ok {
-		if !mayDelete(c.roster, c.me, true, m) {
-			c.mu.Unlock()
-			return ErrNotAllowed("you can't delete that message")
-		}
+	if ok && !MayDeleteBy(c.roster, c.me, m.From) {
+		c.mu.Unlock()
+		return ErrNotAllowed("you can't delete that message")
 	}
 	c.mu.Unlock()
 	if _, err := c.saySigned("del", Obj{{"id", id}}, true); err != nil {
@@ -1963,8 +2091,8 @@ func (c *SpaceChat) takeRoster(r *Roster) []ChatEvent {
 		return nil
 	}
 	was := c.roster
-	c.roster = r
-	out := append([]ChatEvent{RosterEvent{r.Clone()}}, c.rosterTaken(was)...)
+	out := c.holdRoster(r)
+	out = append(out, c.rosterTaken(was)...)
 	c.mu.Unlock()
 	c.shareRoster()
 	return out
@@ -1977,36 +2105,6 @@ func (c *SpaceChat) check(p Perm, id, what string) error {
 		return ErrNotAllowed("you can't " + what + " them")
 	}
 	return nil
-}
-
-// Ban bans id for good and puts them out now. An admin is one no longer, also once the ban is lifted.
-func (c *SpaceChat) Ban(id string) error {
-	if err := c.check(PermBan, id, "ban"); err != nil {
-		return err
-	}
-	if _, err := c.UpdateRoster(func(r *Roster) { r.Banned[id] = true; r.DropAdmin(id) }); err != nil {
-		return err
-	}
-	if _, err := c.saySigned("kick", Obj{{"to", id}}, false); err != nil {
-		return err
-	}
-	// In a members-only space a ban takes their keys away too, where this install may change the list.
-	if c.mo != nil && c.mo.mayRemove(c.me, id) {
-		_, err := c.RemoveMembers([]string{id})
-		return err
-	}
-	return nil
-}
-
-// Unban lets id back in, as an admin only where the owner lifts a ban that left them one.
-func (c *SpaceChat) Unban(id string) error {
-	_, err := c.UpdateRoster(func(r *Roster) {
-		delete(r.Banned, id)
-		if !r.IsOwner(c.hub.Keys().ID()) {
-			r.DropAdmin(id)
-		}
-	})
-	return err
 }
 
 // Mute mutes id in the space's calls, for everyone (on false lifts it). Written in the roster, so only the owner and
@@ -2043,6 +2141,9 @@ func (c *SpaceChat) AnnounceRoster() error {
 
 // SetRole gives id a role ("moderator", "member", or one of the space's own). Admin is [SpaceChat.GrantAdmin].
 func (c *SpaceChat) SetRole(id, role string) error {
+	if !c.MaySetRole(id, role) {
+		return ErrNotAllowed("you can't give them that role")
+	}
 	if role == RoleAdmin {
 		return c.GrantAdmin(id)
 	}
@@ -2066,9 +2167,14 @@ func (c *SpaceChat) GrantAdmin(id string) error {
 }
 
 // Remove puts id out now; they can come back.
+//
+// Deprecated: use [SpaceChat.Kick], which in a members-only space takes them off the list too.
 func (c *SpaceChat) Remove(id string) error {
-	if err := c.check(PermRemoveMembers, id, "remove"); err != nil {
-		return err
+	c.mu.Lock()
+	may := MayRemoveBy(c.roster, c.me, id)
+	c.mu.Unlock()
+	if !may {
+		return ErrNotAllowed("you can't remove them")
 	}
 	_, err := c.saySigned("kick", Obj{{"to", id}}, false)
 	return err
@@ -2182,7 +2288,7 @@ func (c *SpaceChat) heard(from string, payload []byte) {
 	var out heardOutcome
 	c.mu.Lock()
 	was := c.roster
-	if !c.roster.Banned[from] {
+	if !c.roster.IsBanned(from) {
 		c.read(m, string(clear), from, &out)
 	}
 	rosterChanged := c.roster != was
@@ -2212,7 +2318,7 @@ func (c *SpaceChat) read(m Obj, clear, sender string, out *heardOutcome) {
 	if m.Has("sg") {
 		fields, id, ok := OpenSigned(clear, t, c.room)
 		// Someone banned isn't heard through someone else either.
-		if !ok || c.roster.Banned[id] {
+		if !ok || c.roster.IsBanned(id) {
 			return
 		}
 		m, writer, signed, packet = fields, id, true, clear
@@ -2280,7 +2386,7 @@ func (c *SpaceChat) read(m Obj, clear, sender string, out *heardOutcome) {
 		id, ok1 := m.Str("id")
 		x, ok2 := m.Str("x")
 		ed, ok3 := timeIn(m, "ed")
-		if !ok1 || !ok2 || !ok3 || ed > nowMs()+aheadMost {
+		if !ok1 || !ok2 || !ok3 || ed > nowMs()+aheadMost || c.timedOutAt(writer, ed) != nil {
 			break
 		}
 		// Only its writer's own word: an edit from anyone else is no edit.
@@ -2321,8 +2427,7 @@ func (c *SpaceChat) read(m Obj, clear, sender string, out *heardOutcome) {
 		if g := c.group; g != nil {
 			out.replies = append(out.replies, func() { g.emit(g.takeRoster(r)) })
 		} else if r.Replaces(roster) {
-			c.roster = r
-			out.events = append(out.events, RosterEvent{r.Clone()})
+			out.events = append(out.events, c.holdRoster(r)...)
 			out.events = append(out.events, c.rosterTaken(roster)...)
 		}
 	case "group":
@@ -2348,7 +2453,7 @@ func (c *SpaceChat) read(m Obj, clear, sender string, out *heardOutcome) {
 		// Only from whoever signed it, as the hub says: nobody hands a kick on, so one that comes from anyone else is an
 		// old one said again.
 		if to, _ := m.Str("to"); to == c.me && writer == sender && roster.Can(writer, PermRemoveMembers) && roster.Outranks(writer, c.me) {
-			out.events = append(out.events, RemovedEvent{roster.Banned[c.me]})
+			out.events = append(out.events, RemovedEvent{roster.IsBanned(c.me)})
 			out.kicked = true
 		}
 	case "sync?":
@@ -2393,6 +2498,11 @@ func (c *SpaceChat) read(m Obj, clear, sender string, out *heardOutcome) {
 			break
 		}
 		out.events = append(out.events, c.takeSwitch(&commentSwitch{id: id, by: writer, on: on, at: at, packet: packet})...)
+	case "hide", "tmo", "ban", "rkeys":
+		// Moderation (chat_moderation.go): signed only, as pins.
+		if signed {
+			c.readModeration(t, m, writer, packet, out)
+		}
 	case "marks":
 		// Pin lists and comment switches handed on with a history: each read by its own signature, whoever passes it.
 		list, _ := m.Get("p").([]any)
@@ -2555,6 +2665,8 @@ func (c *SpaceChat) answerSync(asker string, m Obj, roster *Roster) []Obj {
 				marks = append(marks, s.packet)
 			}
 		}
+		// Hide switches on what was handed on; and, in the group's room, timeouts, bans and where reports go.
+		marks = append(marks, c.moderationMarks(all, roster)...)
 		for i := 0; i < len(marks); i += marksLot {
 			says = append(says, Obj{{"t", "marks"}, {"to", asker}, {"p", marks[i:min(i+marksLot, len(marks))]}})
 		}

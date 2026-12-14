@@ -169,6 +169,36 @@ chat.setComments(post.id, true);   // or false; chat.commentsOpen(post.id), chat
 
 A comment under a post whose comments are off is refused when sent, and not taken by readers.
 
+## Moderation
+
+The owner, the admins and the moderators act from inside any app built on Uplink. Each action has a check that says
+whether this install may do it, the very one the action makes, so a menu shows only what will work:
+
+```ts
+chat.mayDelete(m.id); chat.mayHide(m.id); chat.mayApprove(m.id);          // a message's menu
+chat.mayTimeout(id); chat.mayRemove(id); chat.mayBan(id); chat.maySetRole(id, 'moderator');  // a member's
+chat.roleOf(id); chat.assignableRoles(id);                                 // their badge, and the roles you may give
+
+chat.hide(m.id);                    // held for review for everyone but its writer, its replies with it; chat.unhide(m.id)
+chat.held; chat.heldCount;          // what waits for review: chat.approve(m.id) or chat.reject(m.id)
+chat.timeout(id, { until: Date.now() + 10 * 60_000, reason: 'cool off' });  // no writing, reacting or editing until then
+chat.timeout(id, { until: TIMEOUT_FOREVER, channel: 'general' });           // in one channel of a group, until lifted
+chat.timedOut(id); chat.endTimeout(id);                                     // a 'timeout' event when it changes
+chat.kick(id);                      // out now, may come back; in a members-only space, off the list too
+chat.ban(id, { reason: 'spam' });   // for good: { removedFromList } says whether they are off the member list
+chat.messagesBy(id, { acrossChannels: true });   // what they said, of what this device holds, newest first
+
+await chat.report({ message: m.id }, { reason: 'scam', note: 'asks for money' });  // or { member: id }
+chat.setReportKeys([moderationServiceKey]);      // where reports go: the owner's key until an admin says otherwise
+chat.on((e) => e.type === 'report' && queue(e.report));          // on a key reports go to
+SpaceChat.verifyEvidence(report.evidence, room);  // who said what, by their own signature
+```
+
+A moderator can't sign the roster, so their ban goes as a signed `ban` packet that every library takes as the roster's
+own; a backend running a members-only space (`MembersAdmin`) takes whoever is banned off the member list. `mute` stays
+calls only: a timeout is what stops someone writing. A report is sealed to each key reports go to, so the reported and
+the other members never read it.
+
 ## Groups and channels
 
 A group is a space whose owner lists **channels**: rooms of their own that share the group's roster and, in a

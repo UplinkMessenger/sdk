@@ -482,7 +482,7 @@ impl SpaceChat {
     pub(super) fn removed_from_list(&self) {
         let banned = {
             let s = self.state.lock().unwrap();
-            s.roster.banned.contains(&s.me)
+            s.roster.is_banned(&s.me)
         };
         // Put out: no more pushes of the space to this device.
         if self.hub.info().push {
@@ -496,14 +496,6 @@ impl SpaceChat {
         }
         let _ = self.events.send(ChatEvent::Removed { banned });
         self.close();
-    }
-
-    /// Whether this install may take `id` off the list: they are on it, and this install may change it.
-    pub(super) fn may_remove(&self, id: &str) -> bool {
-        let s = self.state.lock().unwrap();
-        s.mo.as_ref().is_some_and(|mo| {
-            mo.st.members.as_ref().is_some_and(|m| m.contains_key(id)) && mo.st.may_manage(&s.me)
-        })
     }
 
     /// Whether `id` is let in: `None` where the members aren't all here yet, or the space isn't members-only.

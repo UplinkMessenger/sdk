@@ -59,6 +59,8 @@ const (
 	AutomodProfanity  AutomodCategory = "profanity"
 	AutomodSpam       AutomodCategory = "spam"
 	AutomodCustom     AutomodCategory = "custom"
+	// AutomodModerator is a message a moderator hid for review ([SpaceChat.Hide]).
+	AutomodModerator AutomodCategory = "moderator"
 )
 
 // AutomodKinds are the kinds an owner may set one by one ([AutomodRules.Kinds]), in their order on the wire; a space's

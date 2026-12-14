@@ -525,6 +525,10 @@ func TestARemovedMemberOpensNothingSaidAfter(t *testing.T) {
 		t.Fatalf("%+v", l)
 	}
 	eventuallyIn(t, bob.removed)
+	// Alice sends only once she holds the new epoch's key: until then her install rightly refuses to send.
+	eventuallyIn(t, func() bool {
+		return MembersStateFromJSON(alice.chat.MembersState(), space.Owner, space.ChatRoom()).NewestKey() == 2
+	})
 	hintsFrom := len(r.hintsFrom(0))
 	afterPost, err := owner.chat.Send("after")
 	if err != nil {

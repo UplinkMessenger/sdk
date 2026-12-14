@@ -188,6 +188,8 @@ void main() {
       expect(l2.epoch, 2);
       expect(l2.out, [bob.keys.id]);
       await eventually(() => bob.removed);
+      // Alice sends only once she holds the new epoch's key: until then her install rightly refuses to send.
+      await eventually(() => MembersState.fromJson(alice.chat.membersState, space.owner, space.chatRoom).newestKey == 2);
       final hintsFrom = relay.hints.length;
       final afterPost = await o.chat.send('after');
       await alice.chat.send('after too');
