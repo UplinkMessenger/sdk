@@ -1,5 +1,5 @@
 {
-  "about": "What every Uplink library's pushes must do (PROTOCOL.md, \"Push\"). `key` is the space's key, from `space_link`; the scope, its token, the hint key and the reply key are made from it, and each id's reply bucket. `sealed`: hints each library seals byte for byte from the signer's key, the nonce and the hint (signatures are deterministic, RFC 6979), the frame that carries one, and what opening it gives. `opens`: what opens, and what doesn't (null). `shows`: whether a device shows a hint, as what, by the roster it holds, at `now`. `registrations`: the frame that registers a device (null: refused). Frames are compared as JSON, not as text.",
+  "about": "What every Uplink library's pushes must do (PROTOCOL.md, \"Push\"). `key` is the space's key, from `space_link`; the scope, its token, the hint key and the reply key are made from it, and each id's reply bucket. `sealed`: hints each library seals byte for byte from the signer's key, the nonce and the hint (signatures are deterministic, RFC 6979), the frame that carries one, and what opening it gives. `opens`: what opens, and what doesn't (null). `shows`: whether a device shows a hint, as what, by the roster it holds, at `now`. `registrations`: the frame that registers a device (null: refused). `kept`: the push keys as an app keeps them (`json`, and `text`, the same written out, byte for byte), and forms that must be refused. Frames are compared as JSON, not as text.",
   "space_link": "https://satellite.im/join/#3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c.R2xvYmFsIGNoYXQ.020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed.text",
   "key": "12c28c47ed7f41ed75c3f17cee7ccd6666c0176825456fd2eb67bd5e55c976c4",
   "scope": "0c79b903dfa9cfe21a48d372103e9591",
@@ -1718,5 +1718,124 @@
   },
   "unreg_all": {
     "push": "unreg"
+  },
+  "kept": {
+    "json": {
+      "v": 1,
+      "s": "0c79b903dfa9cfe21a48d372103e9591",
+      "t": "7d9db97b71f8ae4cf60ca1de995d9f5b02ad4fb46c0f199b5ed5dec88b780a60",
+      "h": "0214d826a8caa46f5f168824e6af91b2c6f23e7c56569ee2ed83f70054cf7c61",
+      "r": "1ace671ddf4b8081a94123d780403c8c6831e11c0aae6d33f0467f3733529865"
+    },
+    "text": "{\"v\":1,\"s\":\"0c79b903dfa9cfe21a48d372103e9591\",\"t\":\"7d9db97b71f8ae4cf60ca1de995d9f5b02ad4fb46c0f199b5ed5dec88b780a60\",\"h\":\"0214d826a8caa46f5f168824e6af91b2c6f23e7c56569ee2ed83f70054cf7c61\",\"r\":\"1ace671ddf4b8081a94123d780403c8c6831e11c0aae6d33f0467f3733529865\"}",
+    "refused": [
+      {
+        "about": "not an object",
+        "json": [
+          1,
+          "0c79b903dfa9cfe21a48d372103e9591",
+          "7d9db97b71f8ae4cf60ca1de995d9f5b02ad4fb46c0f199b5ed5dec88b780a60"
+        ]
+      },
+      {
+        "about": "version 2",
+        "json": {
+          "v": 2,
+          "s": "0c79b903dfa9cfe21a48d372103e9591",
+          "t": "7d9db97b71f8ae4cf60ca1de995d9f5b02ad4fb46c0f199b5ed5dec88b780a60",
+          "h": "0214d826a8caa46f5f168824e6af91b2c6f23e7c56569ee2ed83f70054cf7c61",
+          "r": "1ace671ddf4b8081a94123d780403c8c6831e11c0aae6d33f0467f3733529865"
+        }
+      },
+      {
+        "about": "version as text",
+        "json": {
+          "v": "1",
+          "s": "0c79b903dfa9cfe21a48d372103e9591",
+          "t": "7d9db97b71f8ae4cf60ca1de995d9f5b02ad4fb46c0f199b5ed5dec88b780a60",
+          "h": "0214d826a8caa46f5f168824e6af91b2c6f23e7c56569ee2ed83f70054cf7c61",
+          "r": "1ace671ddf4b8081a94123d780403c8c6831e11c0aae6d33f0467f3733529865"
+        }
+      },
+      {
+        "about": "no version",
+        "json": {
+          "s": "0c79b903dfa9cfe21a48d372103e9591",
+          "t": "7d9db97b71f8ae4cf60ca1de995d9f5b02ad4fb46c0f199b5ed5dec88b780a60",
+          "h": "0214d826a8caa46f5f168824e6af91b2c6f23e7c56569ee2ed83f70054cf7c61",
+          "r": "1ace671ddf4b8081a94123d780403c8c6831e11c0aae6d33f0467f3733529865"
+        }
+      },
+      {
+        "about": "no reply key",
+        "json": {
+          "v": 1,
+          "s": "0c79b903dfa9cfe21a48d372103e9591",
+          "t": "7d9db97b71f8ae4cf60ca1de995d9f5b02ad4fb46c0f199b5ed5dec88b780a60",
+          "h": "0214d826a8caa46f5f168824e6af91b2c6f23e7c56569ee2ed83f70054cf7c61"
+        }
+      },
+      {
+        "about": "a scope of 15 bytes",
+        "json": {
+          "v": 1,
+          "s": "0c79b903dfa9cfe21a48d372103e95",
+          "t": "7d9db97b71f8ae4cf60ca1de995d9f5b02ad4fb46c0f199b5ed5dec88b780a60",
+          "h": "0214d826a8caa46f5f168824e6af91b2c6f23e7c56569ee2ed83f70054cf7c61",
+          "r": "1ace671ddf4b8081a94123d780403c8c6831e11c0aae6d33f0467f3733529865"
+        }
+      },
+      {
+        "about": "a scope in capitals",
+        "json": {
+          "v": 1,
+          "s": "0C79B903DFA9CFE21A48D372103E9591",
+          "t": "7d9db97b71f8ae4cf60ca1de995d9f5b02ad4fb46c0f199b5ed5dec88b780a60",
+          "h": "0214d826a8caa46f5f168824e6af91b2c6f23e7c56569ee2ed83f70054cf7c61",
+          "r": "1ace671ddf4b8081a94123d780403c8c6831e11c0aae6d33f0467f3733529865"
+        }
+      },
+      {
+        "about": "a token of 33 bytes",
+        "json": {
+          "v": 1,
+          "s": "0c79b903dfa9cfe21a48d372103e9591",
+          "t": "7d9db97b71f8ae4cf60ca1de995d9f5b02ad4fb46c0f199b5ed5dec88b780a6000",
+          "h": "0214d826a8caa46f5f168824e6af91b2c6f23e7c56569ee2ed83f70054cf7c61",
+          "r": "1ace671ddf4b8081a94123d780403c8c6831e11c0aae6d33f0467f3733529865"
+        }
+      },
+      {
+        "about": "a hint key that isn't hex",
+        "json": {
+          "v": 1,
+          "s": "0c79b903dfa9cfe21a48d372103e9591",
+          "t": "7d9db97b71f8ae4cf60ca1de995d9f5b02ad4fb46c0f199b5ed5dec88b780a60",
+          "h": "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz",
+          "r": "1ace671ddf4b8081a94123d780403c8c6831e11c0aae6d33f0467f3733529865"
+        }
+      },
+      {
+        "about": "a reply key as a number",
+        "json": {
+          "v": 1,
+          "s": "0c79b903dfa9cfe21a48d372103e9591",
+          "t": "7d9db97b71f8ae4cf60ca1de995d9f5b02ad4fb46c0f199b5ed5dec88b780a60",
+          "h": "0214d826a8caa46f5f168824e6af91b2c6f23e7c56569ee2ed83f70054cf7c61",
+          "r": 7
+        }
+      },
+      {
+        "about": "a field it doesn't have",
+        "json": {
+          "v": 1,
+          "s": "0c79b903dfa9cfe21a48d372103e9591",
+          "t": "7d9db97b71f8ae4cf60ca1de995d9f5b02ad4fb46c0f199b5ed5dec88b780a60",
+          "h": "0214d826a8caa46f5f168824e6af91b2c6f23e7c56569ee2ed83f70054cf7c61",
+          "r": "1ace671ddf4b8081a94123d780403c8c6831e11c0aae6d33f0467f3733529865",
+          "k": "12c28c47ed7f41ed75c3f17cee7ccd6666c0176825456fd2eb67bd5e55c976c4"
+        }
+      }
+    ]
   }
 }

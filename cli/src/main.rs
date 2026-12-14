@@ -543,6 +543,8 @@ fn event_json(e: &ChatEvent) -> Option<serde_json::Value> {
         ChatEvent::Channels(cs) => json!({"type": "channels",
             "channels": cs.iter().map(uplink_core::Channel::to_value).collect::<Vec<_>>()}),
         ChatEvent::Profile(p) => json!({"type": "profile", "profile": p.to_value()}),
+        // The scope only: the keys themselves are the app's to keep.
+        ChatEvent::PushKeys(k) => json!({"type": "pushKeys", "scope": k.scope}),
         ChatEvent::Held { .. } | ChatEvent::Released { .. } | ChatEvent::Automod(_) => return None,
     })
 }

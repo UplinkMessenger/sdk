@@ -531,8 +531,51 @@ fn main() {
         .map(|k| json!({"id": k.id(), "bucket": p.bucket(&k.id())}))
         .collect();
 
+    // The keys as an app keeps them for its background push handler, and forms that must be refused.
+    let saved = p.to_json();
+    let with = |k: &str, v: Value| {
+        let mut j = saved.clone();
+        j[k] = v;
+        j
+    };
+    let without = |k: &str| {
+        let mut j = saved.clone();
+        j.as_object_mut().unwrap().shift_remove(k);
+        j
+    };
+    let s = saved["s"].as_str().unwrap();
+    let t = saved["t"].as_str().unwrap();
+    let refused: Vec<(&str, Value)> = vec![
+        ("not an object", json!([1, s, t])),
+        ("version 2", with("v", json!(2))),
+        ("version as text", with("v", json!("1"))),
+        ("no version", without("v")),
+        ("no reply key", without("r")),
+        ("a scope of 15 bytes", with("s", json!(&s[..30]))),
+        ("a scope in capitals", with("s", json!(s.to_uppercase()))),
+        ("a token of 33 bytes", with("t", json!(format!("{t}00")))),
+        (
+            "a hint key that isn't hex",
+            with("h", json!("zz".repeat(32))),
+        ),
+        ("a reply key as a number", with("r", json!(7))),
+        (
+            "a field it doesn't have",
+            with("k", json!(hex::encode(space.key()))),
+        ),
+    ];
+    let kept = json!({
+        "json": saved,
+        "text": serde_json::to_string(&saved).unwrap(),
+        "refused": refused.iter().map(|(about, j)| json!({"about": about, "json": j})).collect::<Vec<_>>(),
+    });
+    assert_eq!(PushKeys::from_json(&kept["json"]), Some(p.clone()));
+    for (about, j) in &refused {
+        assert_eq!(PushKeys::from_json(j), None, "{about}");
+    }
+
     let out = json!({
-        "about": "What every Uplink library's pushes must do (PROTOCOL.md, \"Push\"). `key` is the space's key, from `space_link`; the scope, its token, the hint key and the reply key are made from it, and each id's reply bucket. `sealed`: hints each library seals byte for byte from the signer's key, the nonce and the hint (signatures are deterministic, RFC 6979), the frame that carries one, and what opening it gives. `opens`: what opens, and what doesn't (null). `shows`: whether a device shows a hint, as what, by the roster it holds, at `now`. `registrations`: the frame that registers a device (null: refused). Frames are compared as JSON, not as text.",
+        "about": "What every Uplink library's pushes must do (PROTOCOL.md, \"Push\"). `key` is the space's key, from `space_link`; the scope, its token, the hint key and the reply key are made from it, and each id's reply bucket. `sealed`: hints each library seals byte for byte from the signer's key, the nonce and the hint (signatures are deterministic, RFC 6979), the frame that carries one, and what opening it gives. `opens`: what opens, and what doesn't (null). `shows`: whether a device shows a hint, as what, by the roster it holds, at `now`. `registrations`: the frame that registers a device (null: refused). `kept`: the push keys as an app keeps them (`json`, and `text`, the same written out, byte for byte), and forms that must be refused. Frames are compared as JSON, not as text.",
         "space_link": space.link(),
         "key": hex::encode(space.key()),
         "scope": p.scope,
@@ -547,6 +590,7 @@ fn main() {
         "registrations": registrations,
         "unreg": push::unreg_frame(Some(&p.scope)),
         "unreg_all": push::unreg_frame(None),
+        "kept": kept,
     });
     println!("{}", serde_json::to_string_pretty(&out).unwrap());
 }
