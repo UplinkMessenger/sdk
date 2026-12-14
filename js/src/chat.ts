@@ -22,13 +22,20 @@ import { Refused } from './refused.ts';
 import { permToWrite, Role, Roster } from './roster.ts';
 import { Space } from './space.ts';
 import {
-  AHEAD_MOST_MS, MESSAGE_DEPTH_MOST, NAME_MOST, VERSION_MOST, WORDS_MOST, cut, depth, first, intIn, isFormat, isHex, timeOf,
+  AHEAD_MOST_MS, MESSAGE_DEPTH_MOST, NAME_MOST, VERSION_MOST, WORDS_MOST, cut, depth, first, intIn, isFormat, isHex, isId, timeOf,
   trim,
 } from './text.ts';
 import {
   type AutomodRules, type AutomodVerdict, AUTOMOD_DEFAULT, automodCheck, automodCheckName, automodStandIn,
 } from './automod.ts';
 import { AutomodApproval, SpaceAutomod } from './automod_signed.ts';
+import {
+  BanBook, type BanSwitch, HideBook, type HideSwitch, MODERATOR_CATEGORY, NOTE_MOST, REASON_MOST, REPORTS_KEPT_MOST,
+  REPORTS_PER_MINUTE, REPORT_KEYS_MOST, REPORT_REASONS, type Report, type ReportKeys, ReportKeysBook, type ReportReason,
+  type ReportTarget, TIMED_OUT_ASIDE_MOST, TIMEOUT_FOREVER, type Timeout, TimeoutBook, type Evidence, evidenceOf,
+  mayBanBy, mayDeleteBy, mayHideBy, mayRemoveBy, maySetReportKeysBy, maySetRoleBy, mayTimeoutBy, openReport, reasonOf, reportDedupeKey,
+  reportKeysOf, sealReport, verifyEvidence,
+} from './moderation.ts';
 import {
   type HistoryPolicy, type Member, type MembersUpdate, BOXES_AT_ONCE, INVITE_BOXES_MOST, MemberList, MembersState,
   boxesOwed, frameEpoch, historyPolicy, owedEpochs, openBox, openFrame, openInvite, planUpdate, sealFrame, sealInvite,
@@ -39,7 +46,7 @@ import {
 } from './pins.ts';
 import {
   type Channel, type ChannelInput, type GroupList, type GroupProfile, type GroupProfileInput, type HeldProfile, channelEpochKey,
-  channelJson, channelsOf, checkChannels, newerSigned, profileJson, profileOf, versionOf,
+  channelJson, channelsOf, checkChannels, isChannelId, newerSigned, profileJson, profileOf, versionOf,
 } from './groups.ts';
 
 /** The most messages kept here and handed to someone catching up. */
@@ -171,6 +178,11 @@ export interface Message {
   packet: string | null;
   /** Its latest signed edit's packet, handed on after it. */
   editPacket: string | null;
+  /**
+   * On this install's own message, where a moderator hid it for review ({@link SpaceChat.hide}): who, and when. The
+   * others see it only once it is shown again.
+   */
+  hidden?: { by: string; at: number };
 }
 
 /** The first ten of `list` that are strings (looked at by `of`), trimmed: a poll's answers, the files' names. */
@@ -394,13 +406,28 @@ export type ChatEvent =
   | { type: 'profile'; profile: GroupProfile }
   /** This install was put out of the space. */
   | { type: 'removed'; banned: boolean }
+  /**
+   * A moderator hid message `id` (by `from`) for review, or showed it again (`on` false). For everyone but its writer a
+   * `held` or `released` event comes with it.
+   */
+  | { type: 'hidden'; id: string; from: string; on: boolean; by: string }
+  /** `member`'s timeout changed: until when they are timed out now (null: they aren't), everywhere or in `channel`. */
+  | { type: 'timeout'; member: string; until: number | null; channel: string | null }
+  /** `member` was banned by a `ban` packet, or the ban was lifted (`on` false). A roster's bans come in `roster`. */
+  | { type: 'banned'; member: string; on: boolean }
+  /** A report reached this install, one of the keys reports go to ({@link SpaceChat.reportKeys}). */
+  | { type: 'report'; report: Report }
   /** A members-only space's member list changed ({@link SpaceChat.memberList}). */
   | { type: 'members'; list: MemberList }
   /** The relay connection closed (`code` as the hub's {@link HubEvent} said it). */
   | { type: 'closed'; code: number | null };
 
 /** What `marks` hands on: pin lists, comment switches, a group's channels and its profile. */
-const MARK_KINDS = new Set(['pins', 'cmts', 'group', 'gprof']);
+const MARK_KINDS = new Set(['pins', 'cmts', 'group', 'gprof', 'hide', 'tmo', 'ban', 'rkeys']);
+
+/** Why a message a moderator hid is held. */
+const HIDDEN_VERDICT: AutomodVerdict = { action: 'hold', severity: 0, reasons: [{ category: MODERATOR_CATEGORY, severity: 0, match: '' }] };
+const s0 = (l: { by: string }[]) => l[l.length - 1]?.by ?? '';
 
 const order = (a: Message, b: Message) => a.at - b.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
@@ -487,6 +514,16 @@ export class SpaceChat {
   /** In a group, the list of channels held, and its profile. */
   #groupList: GroupList | null = null;
   #profile: HeldProfile | null = null;
+  /** Hide switches on this room's messages; and, in the group (or a space with no channels), timeouts, bans and where reports go. */
+  #hides = new HideBook();
+  #timeouts = new TimeoutBook();
+  #bans = new BanBook();
+  #reportKeysBook = new ReportKeysBook();
+  /** Messages kept aside because their writer was timed out when they wrote them. */
+  #timedAside = new Map<string, Message>();
+  /** When this install sent its latest reports; and the reports that reached it, one for each reporter and target. */
+  #reportsSent: number[] = [];
+  #reportsHeard = new Map<string, Report>();
 
   private constructor(hub: Hub, space: Space, name: string) {
     this.hub = hub;
@@ -608,10 +645,30 @@ export class SpaceChat {
   approve(id: string): void {
     const h = this.#held.get(id);
     if (!h) throw new Error('no such held message');
+    if (!this.mayApprove(id)) throw new Error("not allowed: you can't let their messages through");
+    // Hidden by a moderator: shown again first, so the approval lets it through.
+    if (this.#hiddenBy(h.message)) this.#sayHide(h.message, false);
+    if (!this.#held.has(id)) return;
     const a = AutomodApproval.sign(this.room, id, h.message.edited ?? 0, automodText(h.message), this.hub.keys);
-    if (!a.countsFor(h.message.from, this.#roster)) throw new Error("not allowed: you can't let their messages through");
     this.#say({ t: 'amok', a: a.toJson() }, true, null);
     this.#takeApproval(a);
+  }
+
+  /** Whether this install may let held message `id` through: the owner, or one who manages messages above its writer. */
+  mayApprove(id: string): boolean {
+    const h = this.#held.get(id);
+    return h !== undefined && (this.#roster.isOwner(this.#me) || (this.#roster.can(this.#me, 'manageMessages') && this.#roster.outranks(this.#me, h.message.from)));
+  }
+
+  /** Takes held message `id` away, for everyone: {@link SpaceChat.delete} of a held message. */
+  reject(id: string): void {
+    if (!this.#held.has(id)) throw new Error('no such held message');
+    this.delete(id);
+  }
+
+  /** How many messages are held for review here: for a badge. */
+  get heldCount(): number {
+    return this.#held.size;
   }
 
   /** Whose messages the automod doesn't look at: the owner's, and those of whoever may manage messages. */
@@ -658,7 +715,10 @@ export class SpaceChat {
 
   /** Why `msg` is held or blocked; null where it is shown (its writer's own, a moderator's, let through, or fine). */
   #verdict(msg: Message): AutomodVerdict | null {
-    if (msg.from === this.#me || this.#exempt(msg.from)) return null;
+    if (msg.from === this.#me) return null;
+    // Hidden by a moderator: held, whoever wrote it, until it is shown again.
+    if (this.#hiddenBy(msg)) return HIDDEN_VERDICT;
+    if (this.#exempt(msg.from)) return null;
     if (this.#letThrough(msg)) return null;
     const v = automodCheck(automodText(msg), this.automod);
     return v.action === 'allow' ? null : v;
@@ -819,6 +879,12 @@ export class SpaceChat {
         this.#events.emit({ type: 'closed', code: e.code });
         this.#off();
         break;
+      case 'packet': {
+        // A report sealed to this install, about this room.
+        const r = openReport(this.hub.keys, e.from, e.payload);
+        if (r && r.room === this.room) this.#takeReport(r);
+        break;
+      }
       case 'text':
         // The hub put this install out of a members-only room: it is no longer on the list.
         if (this.#members && e.json.room === this.room && e.json.out === 'members') this.#removedFromList();
@@ -845,6 +911,8 @@ export class SpaceChat {
    */
   #take(m: Message): void {
     if (this.#byId.has(m.id) || this.#held.has(m.id) || m.at > Date.now() + AHEAD_MOST_MS) return;
+    // Written while its writer was timed out: kept aside, looked at again when their timeouts change.
+    if (this.#timedOutAt(m.from, m.at)) return this.#asideTimedOut(m);
     if (m.thread === null) {
       m.depth = 0;
       if (this.#mayPost(m.from)) this.#consider(m);
@@ -866,6 +934,10 @@ export class SpaceChat {
       return;
     }
     // What it answers isn't here yet, or the automod holds it: it waits.
+    this.#wait(parentId, m);
+  }
+
+  #wait(parentId: string, m: Message): void {
     const lot = this.#waiting.get(parentId);
     if (this.#waitingCount < WAITING_MOST && !lot?.some((w) => w.id === m.id)) {
       this.#waitingCount++;
@@ -943,6 +1015,7 @@ export class SpaceChat {
     if (thread === null && !this.#mayPost(this.#me))
       throw new Error('not allowed: only hosts of the group post in this channel');
     if (thread !== null && !this.commentsOpen(thread)) throw new Error('not allowed: comments are turned off on this post');
+    this.#mustNotBeTimedOut();
     const draft: Message = { id: '', from: this.#me, name: this.#name, text: first(t, WORDS_MOST), at: 0, edited: null, replyTo: null, thread: null, parent: null, depth: 0, embeds, raw: {}, signed: true, packet: null, editPacket: null };
     // What the automod would block isn't sent at all; what it would hold goes, and waits for a moderator.
     const verdict = this.#exempt(this.#me) ? null : automodCheck(automodText(draft), this.automod);
@@ -1165,6 +1238,7 @@ export class SpaceChat {
     if (!isEmoji(emoji)) throw new Error(`not a reaction: an emoji is 1 to ${EMOJI_MOST} characters, with no spaces`);
     if (!this.#byId.has(id) && !this.#held.has(id)) throw new Error('no such message');
     if (!this.#roster.can(this.#me, 'comment')) throw new Error("not allowed: this space's roles don't let you react");
+    this.#mustNotBeTimedOut();
     const had = this.#reactions.get(reactionKey(id, this.#me, emoji));
     if ((had?.on ?? false) === on) return;
     if (on && this.#reactedWith(id, this.#me) >= REACTIONS_PER_PERSON)
@@ -1190,7 +1264,7 @@ export class SpaceChat {
    * packet that sorts last), and its writer may comment. It may come before its message, so it is kept for it.
    */
   #takeReaction(r: Reaction): void {
-    if (!this.#roster.can(r.by, 'comment')) return;
+    if (!this.#roster.can(r.by, 'comment') || this.#timedOutAt(r.by, r.at)) return;
     const key = reactionKey(r.id, r.by, r.emoji);
     const had = this.#reactions.get(key);
     if (had && (had.at > r.at || (had.at === r.at && had.packet >= r.packet))) return;
@@ -1335,6 +1409,7 @@ export class SpaceChat {
     if (!m) throw new Error('no such message');
     if (m.from !== this.#me) throw new Error('not allowed: only its writer edits a message');
     if (!editable(m)) throw new Error("not allowed: only a message's words can be edited");
+    this.#mustNotBeTimedOut();
     const x = cut(text, WORDS_MOST);
     // Changed into what the automod would block: not changed. Into what it would hold: changed, and held elsewhere.
     const verdict = this.#exempt(this.#me) ? null : automodCheck(automodText({ ...m, text: x }), this.automod);
@@ -1351,9 +1426,7 @@ export class SpaceChat {
   /** Takes a message away: one's own, or anyone's below one with the right to manage messages. */
   delete(id: string): void {
     const m = this.#byId.get(id) ?? this.#held.get(id)?.message;
-    const r = this.#roster;
-    if (m && !(m.from === this.#me || r.isOwner(this.#me) || (r.can(this.#me, 'manageMessages') && r.outranks(this.#me, m.from))))
-      throw new Error("not allowed: you can't delete that message");
+    if (m && !this.mayDelete(id)) throw new Error("not allowed: you can't delete that message");
     this.#saySigned('del', { id }, true);
     this.#drop(id);
   }
@@ -1384,29 +1457,59 @@ export class SpaceChat {
     return signed;
   }
 
-  /** Bans `id` for good and puts them out now. An admin is one no longer, also once the ban is lifted. */
-  ban(id: string): void {
-    if (!this.#roster.can(this.#me, 'ban') || !this.#roster.outranks(this.#me, id))
-      throw new Error("not allowed: you can't ban them");
-    this.updateRoster((r) => {
-      r.banned.add(id);
-      r.dropAdmin(id);
-    });
+  /**
+   * Bans `id` for good and puts them out now. An admin is one no longer, also once the ban is lifted. Where this install
+   * may change the roster the ban is written in it; where not (a moderator), it goes as a signed `ban` packet, which
+   * every library takes as the roster's own. Answers whether they are off the member list now (null in a space that
+   * has none): a ban takes them off it only where this install may change it, or a backend that may does
+   * ({@link MembersAdmin}).
+   */
+  ban(id: string, options: { reason?: string } = {}): { removedFromList: boolean | null } {
+    if (!this.mayBan(id)) throw new Error("not allowed: you can't ban them");
+    if (this.#roster.canManage(this.#me))
+      this.updateRoster((r) => {
+        r.banned.add(id);
+        r.dropAdmin(id);
+      });
+    else this.#sayBan(id, true, options.reason ?? null);
     this.#saySigned('kick', { to: id }, false);
-    // In a members-only space a ban takes their keys away too, where this install may change the list.
+    return { removedFromList: this.#offTheList(id) };
+  }
+
+  /** Takes `id` off the member list where this install may; answers whether they are off it now (null: no list). */
+  #offTheList(id: string): boolean | null {
     const st = this.#members;
-    if (st?.members?.has(id) && st.mayManage(this.#me)) this.removeMembers([id]);
+    if (!st) return null;
+    if (!st.members?.has(id)) return st.members !== null;
+    if (!st.mayManage(this.#me)) return false;
+    this.removeMembers([id]);
+    return true;
   }
 
-  /** Lets `id` back in, as an admin only where the owner lifts a ban that left them one. */
+  /**
+   * Lets `id` back in, as an admin only where the owner lifts a ban that left them one. A ban in the roster is lifted by
+   * those who may change it; a `ban` packet's, by anyone who may ban them.
+   */
   unban(id: string): void {
-    this.updateRoster((r) => {
-      r.banned.delete(id);
-      if (!r.isOwner(this.#me)) r.dropAdmin(id);
-    });
+    const root = this.#root;
+    const byPacket = root.#bans.current(root.#roster, id) !== null;
+    if (this.#roster.canManage(this.#me)) {
+      this.updateRoster((r) => {
+        r.banned.delete(id);
+        if (!r.isOwner(this.#me)) r.dropAdmin(id);
+      });
+      if (byPacket) this.#sayBan(id, false, null);
+      return;
+    }
+    if (this.#roster.banned.has(id) || !byPacket || !mayBanBy(this.#roster, this.#me, id))
+      throw new Error("not allowed: you can't lift that ban");
+    this.#sayBan(id, false, null);
   }
 
-  /** Mutes `id` in the space's calls, for everyone (`on` false lifts it). Written in the roster: the owner and admins. */
+  /**
+   * Mutes `id` in the space's calls, for everyone (`on` false lifts it). Written in the roster: the owner and admins.
+   * It mutes calls only: {@link SpaceChat.timeout} stops someone writing.
+   */
   mute(id: string, on = true): void {
     if (!this.#roster.can(this.#me, 'muteOthers') || !this.#roster.outranks(this.#me, id))
       throw new Error("not allowed: you can't mute them");
@@ -1426,6 +1529,7 @@ export class SpaceChat {
 
   /** Gives `id` a role (`moderator`, `member`, or one of the space's own). Admin is {@link SpaceChat.grantAdmin}. */
   setRole(id: string, role: string): void {
+    if (!this.maySetRole(id, role)) throw new Error("not allowed: you can't give them that role");
     if (role === Role.ADMIN) return this.grantAdmin(id);
     this.updateRoster((r) => {
       r.assigned.set(id, role);
@@ -1437,6 +1541,394 @@ export class SpaceChat {
   grantAdmin(id: string): void {
     if (!this.#roster.isOwner(this.hub.keys.id)) throw new Error('not allowed: only the owner names admins');
     this.updateRoster((r) => r.grantAdmin(this.hub.keys, id));
+  }
+
+  // --- moderation (moderation.ts) -------------------------------------------------------------------------------------
+
+  /** The group this is a channel of, or this chat: where timeouts, bans and where reports go are said. */
+  get #root(): SpaceChat {
+    return this.#group ?? this;
+  }
+
+  /** The role `memberId` holds, by the roster held: for a badge. */
+  roleOf(memberId: string): Role {
+    return this.#roster.roleOf(memberId);
+  }
+
+  /** Whether this install may delete message `id`: its own, or the owner, or one who manages messages above its writer. */
+  mayDelete(id: string): boolean {
+    const m = this.#byId.get(id) ?? this.#held.get(id)?.message;
+    return m !== undefined && mayDeleteBy(this.#roster, this.#me, m.from);
+  }
+
+  /** Whether this install may hide message `id` for review: as {@link SpaceChat.mayDelete}, never its own. */
+  mayHide(id: string): boolean {
+    const m = this.#byId.get(id) ?? this.#held.get(id)?.message;
+    return m !== undefined && mayHideBy(this.#roster, this.#me, m.from);
+  }
+
+  /** Whether this install may time `memberId` out: the owner, or one above them who may mute others. */
+  mayTimeout(memberId: string): boolean {
+    return mayTimeoutBy(this.#roster, this.#me, memberId);
+  }
+
+  /**
+   * Whether this install may put `memberId` out ({@link SpaceChat.kick}): one above them who may remove members, and in
+   * a members-only space one who may change the member list too.
+   */
+  mayRemove(memberId: string): boolean {
+    if (!mayRemoveBy(this.#roster, this.#me, memberId)) return false;
+    return !this.#members || this.#members.mayManage(this.#me);
+  }
+
+  /** Whether this install may ban `memberId`: the owner, or one above them who may ban. */
+  mayBan(memberId: string): boolean {
+    return mayBanBy(this.#roster, this.#me, memberId) && (this.#roster.isOwner(this.#me) || !this.#roster.isBanned(this.#me));
+  }
+
+  /**
+   * Whether this install may give `memberId` role `role` ({@link SpaceChat.setRole}): the owner, or an admin; admin only
+   * the owner gives. Nobody changes the owner's.
+   */
+  maySetRole(memberId: string, role: string): boolean {
+    return maySetRoleBy(this.#roster, this.#me, memberId, role);
+  }
+
+  /** The roles this install may give `memberId`, highest first. */
+  assignableRoles(memberId: string): Role[] {
+    const all = this.#roster.roles.length ? this.#roster.roles : Role.defaultsFor(this.space.kind);
+    return all.filter((x) => this.maySetRole(memberId, x.id)).sort((a, b) => b.rank - a.rank).map((x) => x.clone());
+  }
+
+  /**
+   * Puts `memberId` out now; they may be invited again, or ask again. In a space open to anyone with its link they are put
+   * out of the room; in a members-only space they are taken off the member list too, so only the owner and the list's
+   * admins may. Answers whether they are off the list (false in a space with none).
+   */
+  kick(memberId: string): { removedFromList: boolean } {
+    if (!mayRemoveBy(this.#roster, this.#me, memberId)) throw new Error("not allowed: you can't remove them");
+    if (this.#members && !this.#members.mayManage(this.#me))
+      throw new Error('not allowed: only the owner and the list\'s admins remove members');
+    const off = this.#offTheList(memberId);
+    this.#saySigned('kick', { to: memberId }, false);
+    return { removedFromList: off === true };
+  }
+
+  /** Everyone banned here: by the roster, and by `ban` packets that count. */
+  get banned(): string[] {
+    return [...new Set([...this.#roster.banned, ...this.#roster.alsoBanned])].sort();
+  }
+
+  /** Hides message `id` for review, for everyone but its writer, until it is shown again ({@link SpaceChat.unhide}). */
+  hide(id: string): void {
+    const m = this.#byId.get(id) ?? this.#held.get(id)?.message;
+    if (!m) throw new Error('no such message');
+    if (!mayHideBy(this.#roster, this.#me, m.from)) throw new Error("not allowed: you can't hide that message");
+    this.#sayHide(m, true);
+  }
+
+  /** Shows message `id` again after {@link SpaceChat.hide}. The automod may still hold it. */
+  unhide(id: string): void {
+    const m = this.#byId.get(id) ?? this.#held.get(id)?.message;
+    if (!m) throw new Error('no such message');
+    if (!mayHideBy(this.#roster, this.#me, m.from)) throw new Error("not allowed: you can't hide that message");
+    this.#sayHide(m, false);
+  }
+
+  #sayHide(m: Message, on: boolean): void {
+    // Later than every switch on it, so this one is the newest.
+    let at = Date.now();
+    for (const s of this.#hides.of(m.id)) at = Math.max(at, s.at + 1);
+    const packet = this.#saySigned('hide', { id: m.id, on, at }, true);
+    this.#takeHide({ id: m.id, by: this.#me, on, at, packet });
+  }
+
+  /** The switch that hides `m` now, where one does. */
+  #hiddenBy(m: Message): HideSwitch | null {
+    const s = this.#hides.current(this.#roster, m.id, m.from);
+    return s?.on ? s : null;
+  }
+
+  #takeHide(s: HideSwitch): void {
+    if (this.#hides.take(s)) this.#lookAgainHidden(s.id);
+  }
+
+  /** Looks again at whether message `id` is hidden: taken out of sight (what is under it waiting for it), or shown again. */
+  #lookAgainHidden(id: string): void {
+    const shown = this.#byId.get(id);
+    const held = this.#held.get(id);
+    const m = shown ?? held?.message;
+    if (!m) return;
+    const h = this.#hiddenBy(m);
+    if (m.from === this.#me) {
+      // The writer's own: still shown to them, marked.
+      const was = m.hidden !== undefined;
+      if (h) m.hidden = { by: h.by, at: h.at };
+      else delete m.hidden;
+      if (was !== (h !== null)) this.#events.emit({ type: 'hidden', id, from: m.from, on: h !== null, by: h?.by ?? s0(this.#hides.of(id)) });
+      return;
+    }
+    if (shown && h) {
+      // Replies under it wait for it, as under a held message: deepest first, so no placeholder is left.
+      const under = this.#messages.filter((x) => this.#hangsFrom(x, id)).sort((a, b) => b.depth - a.depth || order(b, a));
+      for (const x of under) {
+        this.#drop(x.id);
+        this.#wait(x.parent ?? x.thread!, x);
+      }
+      this.#drop(id);
+      this.#hold(m, HIDDEN_VERDICT);
+      this.#events.emit({ type: 'hidden', id, from: m.from, on: true, by: h.by });
+    } else if (held) {
+      const was = held.verdict === HIDDEN_VERDICT;
+      const v = this.#verdict(m);
+      if (v === null) this.#release(id, h?.by ?? s0(this.#hides.of(id)));
+      else held.verdict = m.automod = v;
+      if (was !== (h !== null)) this.#events.emit({ type: 'hidden', id, from: m.from, on: h !== null, by: h?.by ?? s0(this.#hides.of(id)) });
+    }
+  }
+
+  /** Whether `x` is under message `id` in its thread, at any depth. */
+  #hangsFrom(x: Message, id: string): boolean {
+    let p: string | null = x.parent ?? x.thread;
+    for (let i = 0; p !== null && i <= THREAD_DEPTH_MOST; i++) {
+      if (p === id) return true;
+      const up: { parent: string | null; thread: string | null } | undefined = this.#byId.get(p) ?? this.#gone.get(p);
+      p = up ? (up.parent ?? up.thread) : null;
+    }
+    return false;
+  }
+
+  /**
+   * Times `memberId` out until `until` (milliseconds since 1970, or {@link TIMEOUT_FOREVER}): what they write, react or
+   * edit from now until then isn't taken, everywhere in the group or in one `channel` of it. In a channel, said through
+   * its group. Only the owner, and those above them who may mute others, can.
+   */
+  timeout(memberId: string, options: { until: number; channel?: string; reason?: string }): void {
+    if (!this.mayTimeout(memberId)) throw new Error("not allowed: you can't time them out");
+    this.#sayTimeout(memberId, options.until, options.channel ?? null, options.reason ?? null);
+  }
+
+  /** Ends `memberId`'s timeout, everywhere or in `channel`. What they wrote while it lasted stays out. */
+  endTimeout(memberId: string, options: { channel?: string } = {}): void {
+    if (!this.mayTimeout(memberId)) throw new Error("not allowed: you can't time them out");
+    this.#sayTimeout(memberId, 0, options.channel ?? null, null);
+  }
+
+  /**
+   * `memberId`'s timeout now, where they have one: until when, and who said it. In `channel` (in a channel chat, its
+   * own by default), one of the whole group or of that channel.
+   */
+  timedOut(memberId: string, channel?: string): { until: number; by: string } | null {
+    const ch = channel ?? this.space.channelOf?.id ?? null;
+    const t = this.#root.#timeouts.at(this.#roster, memberId, ch, Date.now());
+    return t ? { until: t.until, by: t.by } : null;
+  }
+
+  #sayTimeout(to: string, until: number, ch: string | null, reason: string | null): void {
+    const root = this.#root;
+    if (ch !== null && !root.#groupList?.channels.some((c) => c.id === ch)) throw new Error('no such channel');
+    const newest = root.#timeouts.newest(to, ch);
+    const at = Math.max(Date.now(), newest ? newest.at + 1 : 0);
+    if (until !== 0 && (!Number.isSafeInteger(until) || until <= at)) throw new Error('not a timeout: it ends after it starts');
+    const rs = reasonOf(reason);
+    // `mb`, not `to`: a packet with a `to` is for that one reader alone.
+    const fields: Json = { mb: to, u: until, at };
+    if (ch !== null) fields.ch = ch;
+    if (rs !== null) fields.rs = rs;
+    const packet = root.#saySigned('tmo', fields, true);
+    root.#takeTimeout({ to, ch, until, at, by: this.#me, reason: rs, packet });
+  }
+
+  /** The timeout that held `who` at time `at` here, where one did. */
+  #timedOutAt(who: string, at: number): Timeout | null {
+    return this.#root.#timeouts.at(this.#roster, who, this.space.channelOf?.id ?? null, at);
+  }
+
+  #mustNotBeTimedOut(): void {
+    const t = this.#timedOutAt(this.#me, Date.now());
+    if (!t) return;
+    const until = t.until >= TIMEOUT_FOREVER || t.until > 8.64e15 ? 'it is lifted' : new Date(t.until).toISOString();
+    throw new Error(`not allowed: you are timed out until ${until}`);
+  }
+
+  /** In the group: keeps timeout `t`, and looks again at what its member wrote, here and in every channel open. */
+  #takeTimeout(t: Timeout): void {
+    if (!this.#timeouts.take(t)) return;
+    for (const c of [this, ...this.#channelChats]) {
+      c.#lookAgainTimedOut(t.to);
+      const ch = c.space.channelOf?.id ?? null;
+      if (t.ch !== null && t.ch !== ch) continue;
+      const now = this.#timeouts.at(c.#roster, t.to, ch, Date.now());
+      c.#events.emit({ type: 'timeout', member: t.to, until: now?.until ?? null, channel: ch });
+    }
+  }
+
+  #asideTimedOut(m: Message): void {
+    this.#timedAside.delete(m.id);
+    this.#timedAside.set(m.id, m);
+    while (this.#timedAside.size > TIMED_OUT_ASIDE_MOST) this.#timedAside.delete(this.#timedAside.keys().next().value!);
+  }
+
+  /** Takes out of sight what `to` wrote while timed out, deepest and latest first, and takes again what no timeout holds now. */
+  #lookAgainTimedOut(to: string): void {
+    const all = [...this.#messages, ...[...this.#held.values()].map((h) => h.message)];
+    const out = all.filter((x) => x.from === to && this.#timedOutAt(to, x.at)).sort((a, b) => b.depth - a.depth || order(b, a));
+    for (const x of out) {
+      this.#drop(x.id);
+      delete x.automod;
+      this.#asideTimedOut(x);
+    }
+    const back = [...this.#timedAside.values()].filter((x) => x.from === to && !this.#timedOutAt(to, x.at)).sort((a, b) => a.depth - b.depth || order(a, b));
+    for (const x of back) {
+      this.#timedAside.delete(x.id);
+      this.#take(x);
+    }
+  }
+
+  #sayBan(to: string, on: boolean, reason: string | null): void {
+    const root = this.#root;
+    const newest = root.#bans.newest(to);
+    const at = Math.max(Date.now(), newest ? newest.at + 1 : 0);
+    const rs = reasonOf(reason);
+    const fields: Json = { mb: to, on, at };
+    if (rs !== null) fields.rs = rs;
+    const packet = root.#saySigned('ban', fields, true);
+    root.#takeBan({ to, on, at, by: this.#me, reason: rs, packet });
+  }
+
+  /** In the group: keeps `ban` packet `b`, and bans by it whoever it bans now. */
+  #takeBan(b: BanSwitch): void {
+    if (this.#bans.take(b)) this.#applyBans();
+  }
+
+  /** In the group: who the `ban` packets ban by the roster held, here and in every channel open. */
+  #applyBans(): void {
+    const now = this.#bans.banned(this.#roster);
+    const was = this.#roster.alsoBanned;
+    for (const c of [this, ...this.#channelChats]) c.#roster.alsoBanned = new Set(now);
+    for (const id of now) if (!was.has(id)) this.#events.emit({ type: 'banned', member: id, on: true });
+    for (const id of was) if (!now.has(id)) this.#events.emit({ type: 'banned', member: id, on: false });
+  }
+
+  /**
+   * The keys (66 hex) reports here go to: the newest list the owner or an admin said ({@link SpaceChat.setReportKeys}),
+   * else the owner's key. Empty in a space with no owner.
+   */
+  get reportKeys(): string[] {
+    const root = this.#root;
+    const l = root.#reportKeysBook.current(root.#roster);
+    return l ? [...l.keys] : this.space.owner ? [this.space.owner] : [];
+  }
+
+  /** Says, signed, where reports here go: {@link REPORT_KEYS_MOST} keys at most. Only the owner and admins can. */
+  setReportKeys(keys: string[]): void {
+    const root = this.#root;
+    if (!maySetReportKeysBy(this.#roster, this.#me)) throw new Error('not allowed: only the owner and admins say where reports go');
+    const list = reportKeysOf(keys);
+    if (!list) throw new Error(`not a list of report keys: ${REPORT_KEYS_MOST} public keys at most, each once`);
+    const held = root.#reportKeysBook.current(root.#roster);
+    const at = Math.max(Date.now(), held ? held.at + 1 : 0);
+    const packet = root.#saySigned('rkeys', { ks: list, at }, true);
+    root.#reportKeysBook.take({ keys: list, at, by: this.#me, packet });
+  }
+
+  /**
+   * Reports a message or a member to those reports here go to ({@link SpaceChat.reportKeys}), sealed to each, so nobody
+   * else reads it. A message's report carries what it said, signed by its writer ({@link SpaceChat.reportEvidence}).
+   * {@link REPORTS_PER_MINUTE} a minute at most.
+   */
+  async report(target: ReportTarget, options: { reason: ReportReason; note?: string }): Promise<void> {
+    const keys = this.reportKeys.filter((k) => k !== this.hub.keys.publicHex);
+    if (!keys.length) throw new Error('no one takes reports here');
+    if (!(REPORT_REASONS as readonly string[]).includes(options.reason)) throw new Error(`not a reason: one of ${REPORT_REASONS.join(', ')}`);
+    let ev: string | null = null;
+    let tg: Json;
+    if ('message' in target) {
+      const m = this.#byId.get(target.message) ?? this.#held.get(target.message)?.message;
+      if (!m) throw new Error('no such message');
+      ev = evidenceOf(m);
+      tg = { m: target.message };
+    } else {
+      if (!isId(target.member)) throw new Error('no such member');
+      tg = { u: target.member };
+    }
+    const now = Date.now();
+    this.#reportsSent = this.#reportsSent.filter((t) => now - t < 60_000);
+    if (this.#reportsSent.length >= REPORTS_PER_MINUTE) throw new Error('too many reports');
+    this.#reportsSent.push(now);
+    const json: Json = { t: 'report', rm: this.room };
+    if (this.space.channelOf) json.ch = this.space.channelOf.id;
+    json.tg = tg;
+    json.r = options.reason;
+    const nt = reasonOf(options.note, NOTE_MOST);
+    if (nt !== null) json.nt = nt;
+    if (ev !== null) json.ev = ev;
+    json.at = now;
+    for (const k of keys) this.hub.sendTo(idOf(fromHex(k)), sealReport(this.hub.keys, k, json));
+  }
+
+  /** What message `id` said, signed by its writer: its packet and latest edit, as a report carries it. Null where unsigned or not held. */
+  reportEvidence(id: string): string | null {
+    const m = this.#byId.get(id) ?? this.#held.get(id)?.message;
+    return m ? evidenceOf(m) : null;
+  }
+
+  /** Checks a report's evidence for room `room`: who wrote the message, its id and its words. Null where it doesn't check out. */
+  static verifyEvidence(text: string, room: string): Evidence | null {
+    return verifyEvidence(text, room);
+  }
+
+  /** The reports that reached this install about this room, newest first: one for each reporter and target. */
+  get reports(): Report[] {
+    return [...this.#reportsHeard.values()].sort((a, b) => b.at - a.at);
+  }
+
+  #takeReport(r: Report): void {
+    const key = reportDedupeKey(r);
+    if (this.#reportsHeard.has(key)) return;
+    this.#reportsHeard.set(key, r);
+    while (this.#reportsHeard.size > REPORTS_KEPT_MOST) this.#reportsHeard.delete(this.#reportsHeard.keys().next().value!);
+    this.#events.emit({ type: 'report', report: r });
+  }
+
+  /** The report in a packet the hub handed `keys` from `from` (a `packet` {@link HubEvent}); null where it isn't one. */
+  static readReport(keys: Keys, from: string, payload: Uint8Array): Report | null {
+    return openReport(keys, from, payload);
+  }
+
+  /**
+   * Calls `fn` with every report `hub` hands over from now on, whichever room it is about: for a backend that takes the
+   * reports of many spaces. One for each reporter, room and target. Answers the function that stops it.
+   */
+  static onReport(hub: Hub, fn: (report: Report) => void): () => void {
+    const seen = new Set<string>();
+    return hub.on((e) => {
+      if (e.type !== 'packet') return;
+      const r = openReport(hub.keys, e.from, e.payload);
+      if (!r) return;
+      const key = reportDedupeKey(r);
+      if (seen.has(key)) return;
+      seen.add(key);
+      if (seen.size > REPORTS_KEPT_MOST) seen.delete(seen.values().next().value!);
+      fn(r);
+    });
+  }
+
+  /**
+   * `memberId`'s messages held here, newest first: `limit` at most (50), with what is held for review where
+   * `includeHeld`, and in a group, across the group's room and its channels open here where `acrossChannels`. Only
+   * what this device holds: the hub keeps a room's newest packets.
+   */
+  messagesBy(memberId: string, options: { limit?: number; includeHeld?: boolean; acrossChannels?: boolean } = {}): Message[] {
+    const { limit = 50, includeHeld = false, acrossChannels = false } = options;
+    const root = this.#root;
+    const chats = acrossChannels ? [root, ...root.#channelChats] : [this];
+    const out: Message[] = [];
+    for (const c of chats) {
+      for (const m of c.#messages) if (m.from === memberId) out.push(m);
+      if (includeHeld) for (const h of c.#held.values()) if (h.message.from === memberId) out.push(h.message);
+    }
+    return out.sort((a, b) => order(b, a)).slice(0, Math.max(0, limit));
   }
 
   // --- members-only spaces (members.ts) ------------------------------------------------------------------------------
@@ -1714,9 +2206,9 @@ export class SpaceChat {
     this.#askSync();
   }
 
-  /** Puts `id` out now; they can come back. */
+  /** @deprecated {@link SpaceChat.kick}, which in a members-only space takes them off the list too. Puts `id` out now; they can come back. */
   remove(id: string): void {
-    if (!this.#roster.can(this.#me, 'removeMembers') || !this.#roster.outranks(this.#me, id))
+    if (!mayRemoveBy(this.#roster, this.#me, id))
       throw new Error("not allowed: you can't remove them");
     this.#saySigned('kick', { to: id }, false);
   }
@@ -1780,6 +2272,10 @@ export class SpaceChat {
     // Who may pin, and who may turn comments off, as this roster says.
     this.#pinsMayHaveChanged();
     for (const [id, was] of switched) this.#lookAgainUnder(id, was);
+    // Who is banned by a `ban` packet, who may hide and who may time out, as this roster says.
+    if (!this.#group) this.#applyBans();
+    for (const id of this.#hides.ids()) this.#lookAgainHidden(id);
+    for (const to of this.#root.#timeouts.members()) this.#lookAgainTimedOut(to);
     // A group hands its roster to its channels.
     for (const c of this.#channelChats) if (r.replaces(c.#roster)) c.#takeRoster(r.clone());
   }
@@ -1843,7 +2339,7 @@ export class SpaceChat {
     const m = objectOf(clear);
     if (!m) return;
     if (typeof m.to === 'string' && m.to !== this.#me) return;
-    if (this.#roster.banned.has(from)) return;
+    if (this.#roster.isBanned(from)) return;
     if (this.#members) {
       // Under the seed's key, only what is about the list; under an epoch's, nothing about it, and nothing from anyone off it.
       const about = MEMBER_KINDS.has(m.t as string);
@@ -1866,7 +2362,7 @@ export class SpaceChat {
     const me = this.#me;
     const roster = this.#roster;
     // Banned, whoever hands on what they signed.
-    if (signed && roster.banned.has(writer)) return;
+    if (signed && roster.isBanned(writer)) return;
     switch (kind) {
       case 'typing':
         if (writer !== me) this.#events.emit({ type: 'typing', id: writer, on: m.on === true });
@@ -1914,6 +2410,7 @@ export class SpaceChat {
         const msg = held?.message ?? this.#byId.get(id);
         // Only a later edit by its writer, of words, and only a signed one of a signed message.
         if (!msg || msg.from !== writer || !editable(msg) || (msg.signed && !signed) || at <= (msg.edited ?? 0)) break;
+        if (this.#timedOutAt(writer, at)) break;
         msg.text = cut(x, WORDS_MOST);
         msg.edited = at;
         msg.editPacket = signed ? clear : null;
@@ -1958,7 +2455,7 @@ export class SpaceChat {
               // closed
             }
           }
-          this.#events.emit({ type: 'removed', banned: roster.banned.has(me) });
+          this.#events.emit({ type: 'removed', banned: roster.isBanned(me) });
           this.close();
         }
         break;
@@ -2004,6 +2501,36 @@ export class SpaceChat {
         const at = timeOf(m.at);
         if (!signed || !isMessageId(m.id) || typeof m.on !== 'boolean' || at === null || at > Date.now() + AHEAD_MOST_MS) break;
         this.#takeSwitch({ id: m.id, by: writer, on: m.on, at, packet: clear });
+        break;
+      }
+      case 'hide': {
+        // Signed only, as pins: who hid a message is never the relay's word.
+        const at = timeOf(m.at);
+        if (!signed || !isMessageId(m.id) || typeof m.on !== 'boolean' || at === null || at > Date.now() + AHEAD_MOST_MS) break;
+        this.#takeHide({ id: m.id, by: writer, on: m.on, at, packet: clear });
+        break;
+      }
+      case 'tmo': {
+        const at = timeOf(m.at);
+        const until = timeOf(m.u);
+        if (!signed || !isId(m.mb) || until === null || at === null || at > Date.now() + AHEAD_MOST_MS) break;
+        if (m.ch !== undefined && !isChannelId(m.ch)) break;
+        if (until !== 0 && until <= at) break;
+        // Said in the group's room, for every channel: one heard in a channel is the group's.
+        this.#root.#takeTimeout({ to: m.mb, ch: (m.ch as string | undefined) ?? null, until, at, by: writer, reason: reasonOf(m.rs), packet: clear });
+        break;
+      }
+      case 'ban': {
+        const at = timeOf(m.at);
+        if (!signed || !isId(m.mb) || typeof m.on !== 'boolean' || at === null || at > Date.now() + AHEAD_MOST_MS) break;
+        this.#root.#takeBan({ to: m.mb, on: m.on, at, by: writer, reason: reasonOf(m.rs), packet: clear });
+        break;
+      }
+      case 'rkeys': {
+        const at = timeOf(m.at);
+        const keys = reportKeysOf(m.ks);
+        if (!signed || keys === null || at === null || at > Date.now() + AHEAD_MOST_MS) break;
+        this.#root.#reportKeysBook.take({ keys, at, by: writer, packet: clear });
         break;
       }
       case 'group': {
@@ -2086,6 +2613,15 @@ export class SpaceChat {
       const marks = [
         ...[pins, this.#groupList, this.#profile].flatMap((x) => (x ? [x.packet] : [])),
         ...[...ids].flatMap((id) => this.#switches.of(id).map((s) => s.packet)),
+        // Hide switches on what was handed on; and, in the group's room, timeouts, bans and where reports go.
+        ...[...ids].flatMap((id) => this.#hides.of(id).map((s) => s.packet)),
+        ...(this.#group
+          ? []
+          : [
+              ...this.#timeouts.all().map((t) => t.packet),
+              ...this.#bans.all().map((b) => b.packet),
+              ...[this.#reportKeysBook.current(roster)].flatMap((x) => (x ? [x.packet] : [])),
+            ]),
       ];
       for (let i = 0; i < marks.length; i += MARKS_AT_ONCE) this.#say({ t: 'marks', to: from, p: marks.slice(i, i + MARKS_AT_ONCE) }, false, from);
     }

@@ -156,6 +156,11 @@ export class Roster {
   /** Name → the owner's signature naming them admin (128 hex). */
   adminGrants: Map<string, string>;
   banned: Set<string>;
+  /**
+   * Those banned by a signed `ban` packet that counts (`PROTOCOL.md`, "Moderation"), as the chat holding this roster
+   * found them: banned as those in {@link Roster.banned} are. Never signed or written: not part of the roster.
+   */
+  alsoBanned: Set<string> = new Set();
   muted: Set<string>;
   /** The role of anyone not assigned one. */
   newcomer: string;
@@ -209,9 +214,16 @@ export class Roster {
     return new Roster({ owner, roles: Role.defaultsFor(kind) });
   }
 
-  /** A new space's roster in form 2, bound to its chat `room`: what every library writes from now on. */
+  /**
+   * A new space's roster in form 2, bound to its chat `room`: what every library writes from now on. Its moderators may
+   * ban too (a `ban` packet, as they can't sign the roster: `PROTOCOL.md`, "Moderation"); a roster that names no roles
+   * still reads as {@link Role.defaultsFor}.
+   */
   static firstIn(owner: string, kind: SpaceKind, room: string): Roster {
-    return new Roster({ owner, roles: Role.defaultsFor(kind), room });
+    const roles = Role.defaultsFor(kind);
+    const mod = roles.find((r) => r.id === Role.MODERATOR)!;
+    mod.perms.add('ban');
+    return new Roster({ owner, roles, room });
   }
 
   #ownerId(): string {
@@ -281,10 +293,15 @@ export class Roster {
     return this.roleById(named) ?? this.roleById(Role.MEMBER) ?? defaults[2]!;
   }
 
+  /** Whether `id` is banned: in the roster, or by a `ban` packet ({@link Roster.alsoBanned}). Never the owner. */
+  isBanned(id: string): boolean {
+    return !this.isOwner(id) && (this.banned.has(id) || this.alsoBanned.has(id));
+  }
+
   /** Whether `id` may do `p`. */
   can(id: string, p: Perm): boolean {
     if (this.isOwner(id)) return true;
-    if (this.banned.has(id)) return false;
+    if (this.isBanned(id)) return false;
     if (p === 'speak' && this.muted.has(id)) return false;
     const perms = this.hasOwner ? this.roleOf(id).perms : Role.defaultsFor('voice')[2]!.perms;
     // Whoever may send messages may comment.
@@ -293,7 +310,7 @@ export class Roster {
 
   /** Whether `id` may change the roster: the owner, or an admin who isn't banned. */
   canManage(id: string): boolean {
-    return this.isOwner(id) || (this.hasOwner && !this.banned.has(id) && this.roleOf(id).id === Role.ADMIN);
+    return this.isOwner(id) || (this.hasOwner && !this.isBanned(id) && this.roleOf(id).id === Role.ADMIN);
   }
 
   /** Whether `actor` is above `target`. */
@@ -439,7 +456,7 @@ export class Roster {
   }
 
   clone(): Roster {
-    return new Roster({
+    const r = new Roster({
       ...this,
       roles: this.roles.map((r) => r.clone()),
       assigned: new Map(this.assigned),
@@ -447,6 +464,8 @@ export class Roster {
       banned: new Set(this.banned),
       muted: new Set(this.muted),
     });
+    r.alsoBanned = new Set(this.alsoBanned);
+    return r;
   }
 
   /**

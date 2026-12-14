@@ -208,7 +208,7 @@ ordered list: the first is pinned message #1.
 - A pinned id names a message whether or not it is held. A reader shows the ones it holds, in the list's order.
 - With a history, after `reacts`, the answerer hands on `marks`: `{"t":"marks","p":[<packet text>, …]}`, 100 a packet.
   It holds the pin list that counts, the comment switches (below) on the messages handed on, and in a group its list of
-  channels and its profile (below). Each is read by its own
+  channels and its profile (below), and the moderation packets ("Moderation"). Each is read by its own
   signature, whoever hands it on.
 
 ## Comments turned off
@@ -295,6 +295,104 @@ the newest held, handed on in `marks`). Its other fields, each optional, and pas
 
 Since it is a signed packet bound to the group's room, the packet's text alone is the profile: a server may hand it to
 someone who isn't a member (a directory, a page to join from), who checks it with the group's room and the owner's key.
+
+## Moderation
+
+What the owner, the admins and the moderators do to keep a space or a group in order, from inside any app: who may do
+what, hiding a message for review, timing someone out, a moderator's ban, and reports. Every packet here is a signed
+packet, kept, said in the space's room (a group's own room, for the whole group), and handed on in `marks` with a
+history, so a newcomer holds them too. Each **counts** by the roster held **now**: one heard before the roster that lets
+its signer act counts once that roster comes, and stops counting when a roster takes the right away. A reader that
+knows none of these passes over them; nothing a reader read before changes.
+
+Member ids in these packets go in `mb`, never `to`: a packet with a `to` is for that one reader alone.
+
+**Who may** (every library has the same checks, and each action is refused exactly where its check says no):
+
+| action | who |
+|---|---|
+| delete a message | its writer; the owner; one above its writer who may `manageMessages` |
+| hide a message for review, let a held one through | the owner; one above its writer who may `manageMessages` (never one's own) |
+| time someone out | the owner; one above them who may `muteOthers` |
+| ban | the owner; one above them who may `ban`, not banned by the roster |
+| put someone out (`kick`) | one above them who may `removeMembers`; in a members-only space, one who may also sign its member list |
+| give a role | the owner, an admin; admin only the owner gives; nobody changes the owner's |
+| say where reports go | the owner, an admin |
+
+A roster a library makes for a new space (form 2) gives its Moderator role `ban` too. One that names no roles still
+reads as before.
+
+### Hiding for review
+
+`hide`: `{"t":"hide","sg":…,"id":<message id>,"on":true|false,"at":<ms>,"k":…}`. `id` is 1 to 64 characters, `on`
+`true` or `false`, `at` a time (one more than 5 minutes ahead is dropped).
+
+- A reader keeps, for each message and signer, the newest (as for pin lists): 20 signers a message, 5,000 messages, the
+  one heard longest ago going first. A switch counts where its signer may hide a message of the message's writer, by
+  the roster held now. **The message is hidden** where the newest switch that counts (the greatest `at`, then the
+  packet's text sorting last) is `on`.
+- A hidden message is held, as the automod holds one, for everyone but its writer: taken out of the timeline into the
+  held list, with the reason `moderator`, and what is under it in its thread waits for it, as under any held message. Its
+  writer still sees it, marked hidden. Shown again (`on: false`), it comes back, and what waited with it.
+- Letting a hidden message through says `on: false` first. A deletion takes it away, held or not.
+- A switch's `at` is later than every switch held on the message.
+
+### Timeouts
+
+`tmo`: `{"t":"tmo","sg":…,"mb":<member id>,"u":<until, ms>,"at":<ms>,"ch"?:<channel id>,"rs"?:<reason>,"k":…}`.
+`mb` is 32 hex; `u` is a time, 0 to lift, `2^53 − 1` until lifted, else later than `at`; `ch` is a channel id; `rs` is
+trimmed and cut to 200. Anything else is no timeout.
+
+- A reader keeps the last 64 for each member and scope (`ch`, or none), 10,000 at most. One counts where its signer may
+  time the member out, by the roster held now.
+- **Who is timed out at a time `t`** in a scope: the latest timeout that counts with `at` no later than `t` (of two as
+  late, the one whose text sorts last) holds them where its `u` is later than `t`. So a later one replaces an earlier
+  from its own `at` on, and lifting one early (`u` 0) doesn't bring back what was said before the lift.
+- In a group, a timeout with no `ch` holds in the group's room and every channel; one with `ch` in that channel alone.
+  A timeout is said in the group's room; one heard in a channel is taken as the group's.
+- A message, a reaction or an edit from a member timed out at its own time (`at`, or an edit's `ed`) isn't taken. A
+  message is kept aside (1,000 at most) and looked at again when the member's timeouts or the roster change; a shown one
+  a new timeout covers is taken out of sight and kept aside. A writer refuses to send, react or edit while timed out.
+- A timeout's `at` is no earlier than now, and later than every timeout held for the member in its scope.
+- What this doesn't do: the time a message carries is its writer's word. A writer who dates a message before the
+  timeout gets it shown, in the past; a moderator deletes it. A reader that doesn't know `tmo` shows what a timed-out
+  member says. `mute` in the roster stays calls only.
+
+### A moderator's ban
+
+`ban`: `{"t":"ban","sg":…,"mb":<member id>,"on":true|false,"at":<ms>,"rs"?:<reason>,"k":…}`, kept as timeouts are (one
+scope a member). One counts where its signer may ban the member by the roster held now, judged by the roster's own
+bans, so two `ban` packets never decide each other.
+
+- **Banned by a packet**: where the latest that counts is `on`. A reader treats them as banned as if the roster's `b`
+  named them: what they sign is dropped, they may do nothing. The roster's `b` always wins: a packet doesn't lift it.
+- Whoever may sign the roster bans in it, as before; whoever may not (a moderator) says a `ban` packet. Either also says
+  a `kick`. A ban in the roster is lifted by one who may sign it; a packet's by one who may ban.
+- In a members-only space a ban also takes the member off the list where the banner may sign it; a backend that runs
+  the list (`MembersAdmin`) takes off everyone banned, by the roster or by a packet that counts, whoever banned them.
+- What this doesn't do: a reader that doesn't know `ban` goes on showing what the banned say until someone writes `b`.
+
+### Reports
+
+A report goes to the keys reports go to, sealed to each, so nobody else in the space reads it.
+
+- **Where reports go.** `rkeys`: `{"t":"rkeys","sg":…,"ks":[<key, 66 hex>, …],"at":<ms>,"k":…}`, 0 to 8 keys, each
+  once. The list that counts is the newest from one who may say where reports go (the owner, an admin), kept as pin
+  lists are. Where none counts, reports go to the owner's key; a space with no owner takes none.
+- **A report**: the reporter's key (33 bytes), then, sealed under `derive(conversationKey(reporter, receiver),
+  "uplink report")`, `{"t":"report","rm":<room>,"ch"?:<channel id>,"tg":{"m":<message id>}|{"u":<member id>},
+  "r":<reason>,"nt"?:<note, cut to 500>,"ev"?:<evidence>,"at":<ms>}`, sent to the receiver's name on the hub, as an
+  invite is. `r` is `spam`, `abuse`, `scam`, `impersonation` or `other`; another is read as `other`. A report whose
+  sealer isn't who the hub says sent it, or that is anything else, isn't read.
+- **Evidence** is a JSON list of a message's signed packet and its latest signed edit, where it has one: the receiver
+  checks both signatures for the room, that the edit is its writer's of the same message, and so reads who said what,
+  which nobody can put in their mouth.
+- A reporter's library sends 10 reports a minute at most in a space. A receiver keeps one for each reporter, room and
+  target.
+- Why not a field of the roster: a roster's fields are all signed, and a reader that doesn't know one can't check the
+  signature, so it would no longer believe the roster.
+- A receiver that isn't connected misses a report unless the relay holds packets to a name while they're away (the
+  in-memory relay of the tests does); a backend that takes reports stays connected.
 
 ## The automod
 

@@ -27,6 +27,26 @@ export class MembersAdmin {
   private constructor(hub: Hub, chat: SpaceChat) {
     this.hub = hub;
     this.chat = chat;
+    // Whoever is banned, by the roster or by a moderator's `ban` packet, is taken off the list: a host or a moderator
+    // who may ban but may not change the list bans, and the backend that may takes their keys away.
+    chat.on((e) => {
+      if (e.type === 'roster' || e.type === 'banned' || e.type === 'members') this.#removeBanned();
+    });
+    this.#removeBanned();
+  }
+
+  /** Takes everyone banned here off the member list, in one update. */
+  #removeBanned(): void {
+    const members = this.chat.members;
+    if (!members) return;
+    const on = new Set(members.map((m) => m.id));
+    const out = this.chat.banned.filter((id) => on.has(id));
+    if (!out.length) return;
+    try {
+      this.chat.removeMembers(out);
+    } catch {
+      // Not the list's owner or one of its admins: nothing to do here.
+    }
   }
 
   /**
