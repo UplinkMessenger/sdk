@@ -71,7 +71,7 @@ func mayPin(r *Roster, id string) bool {
 // or someone above the writer who may manage messages.
 func mayTurnComments(r *Roster, by, writer string) bool {
 	if by == writer {
-		return !r.Banned[by]
+		return !r.IsBanned(by)
 	}
 	return r.IsOwner(by) || (r.Can(by, PermManageMessages) && r.Outranks(by, writer))
 }

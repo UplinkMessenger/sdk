@@ -21,7 +21,8 @@
 //	fmt.Println(space.Link()) // anyone opens this in the app or a browser to join
 //
 // Moderation is enforced by every device from the owner's signed roster: [SpaceChat.SetRole], [SpaceChat.Ban],
-// [SpaceChat.Remove], [SpaceChat.GrantAdmin].
+// [SpaceChat.Kick], [SpaceChat.GrantAdmin]; and by signed packets beside it ([SpaceChat.Hide], [SpaceChat.Timeout],
+// [SpaceChat.BanMember], [SpaceChat.Report]).
 //
 // Listeners given to On are called on the goroutine that hears the relay, in turn: they must not block. To wait for
 // something, start waiting with Expect before doing what makes it happen.
