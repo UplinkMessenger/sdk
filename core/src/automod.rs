@@ -801,6 +801,13 @@ struct Word {
 }
 
 impl Word {
+    fn with_digits(&self) -> Option<&str> {
+        self.forms
+            .iter()
+            .find(|f| f.s.bytes().any(|b| b.is_ascii_digit()))
+            .map(|f| f.s.as_str())
+    }
+
     fn new(forms: Vec<Form>) -> Word {
         let mut heads = [0u128; 5];
         let mut star = [false; 5];
@@ -860,6 +867,74 @@ fn latin(s: &str, leet2: bool) -> String {
         latin_char(c, leet2, &mut out);
     }
     out
+}
+
+fn respell(mut s: String) -> String {
+    for (from, to) in &lexicon().respell {
+        if s.contains(from.as_str()) {
+            s = s.replace(from.as_str(), to);
+        }
+    }
+    s
+}
+
+/// Only restore digits in long, unambiguous slurs, with the first letter and at least three letters shown.
+/// Keep the surrounding text so the usual allow list, substring and whole-word rules still apply.
+fn restore_vowels(token: &str) -> Option<String> {
+    if token.len() < 6 || !token.bytes().any(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let lex = lexicon();
+    let tr = runs_of(&respell(token.to_owned()));
+    let mut restored = None;
+    let mut matched = Vec::new();
+    for &xi in &lex.holding {
+        let x = &lex.ready[xi];
+        if x.c != "slur" || x.s != 4 || x.chars.len() < 6 {
+            continue;
+        }
+        let mr = &x.runs;
+        'start: for (i, window) in tr.windows(mr.len()).enumerate() {
+            if window[0].0 != mr[0].0 {
+                continue;
+            }
+            matched.clear();
+            let mut shown = 0;
+            let mut masked = false;
+            for &(letter, mut need) in mr {
+                // A double letter may span two runs, as in "g9".
+                while need > 0 {
+                    let Some(&(c, count)) = tr.get(i + matched.len()) else {
+                        continue 'start;
+                    };
+                    if c == letter {
+                        shown += count.min(need);
+                    } else if !c.is_ascii_digit() {
+                        continue 'start;
+                    } else if !lex.leet.get(&c).is_some_and(|s| s.chars().eq([letter])) {
+                        if !"aeiou".contains(letter) {
+                            continue 'start;
+                        }
+                        masked = true;
+                    }
+                    matched.push(letter);
+                    need = need.saturating_sub(count);
+                }
+            }
+            if !masked || shown < 3 {
+                continue;
+            }
+            let out = restored.get_or_insert_with(|| tr.clone());
+            for (r, &c) in out[i..].iter_mut().zip(&matched) {
+                r.0 = c;
+            }
+        }
+    }
+    restored.map(|rs| {
+        rs.into_iter()
+            .flat_map(|(c, n)| std::iter::repeat_n(c, n as usize))
+            .collect()
+    })
 }
 
 /// Letters set apart by one symbol each ("n*i*g*g*a"): the letters, or `None`.
@@ -937,18 +1012,16 @@ fn word(raw: &str, min: i64) -> Option<Word> {
                         None => digits.push(lower(c)),
                     }
                 }
+                let restored = restore_vowels(&digits);
                 add(digits, 1);
+                if let Some(s) = restored {
+                    add(s, 3);
+                }
             }
             if s.contains('*') {
                 add(latin(&s.replace('*', ""), false), 3);
             }
-            let mut second = latin(&s, true);
-            for (from, to) in &lex.respell {
-                if second.contains(from.as_str()) {
-                    second = second.replace(from.as_str(), to);
-                }
-            }
-            add(second, 3);
+            add(respell(latin(&s, true)), 3);
             add(loose, 4);
         } else {
             let plain: String = s
@@ -1024,9 +1097,13 @@ fn close(
             latin_char(c, false, &mut a);
         }
         let b: String = run.iter().map(|&(c, _)| lower(c)).collect();
+        let restored = restore_vowels(&b);
         let mut forms = vec![Form::new(a, 1)];
         if forms[0].s != b {
             forms.push(Form::new(b, 1));
+        }
+        if let Some(s) = restored.filter(|s| *s != forms[0].s) {
+            forms.push(Form::new(s, 3));
         }
         words.push(Word::new(forms));
         alt.push(words.len() - 1);
@@ -1144,19 +1221,31 @@ fn read(text: &str, reversed: bool) -> Read {
     } else {
         &[&tokens]
     };
-    let mut glued: Vec<String> = vec![];
+    let mut glued = vec![];
     for seq in seqs {
         for k in seq.windows(2) {
             let (a, b) = (&words[k[0]], &words[k[1]]);
-            if !a.cleared && !b.cleared {
-                glued.push(format!("{}{}", a.forms[0].s, b.forms[0].s));
+            if a.cleared || b.cleared {
+                continue;
             }
+            let plain = format!("{}{}", a.forms[0].s, b.forms[0].s);
+            let mut forms = vec![Form::new(plain, 4)];
+            let (da, db) = (a.with_digits(), b.with_digits());
+            if da.is_some() || db.is_some() {
+                let kept = format!(
+                    "{}{}",
+                    da.unwrap_or(&a.forms[0].s),
+                    db.unwrap_or(&b.forms[0].s)
+                );
+                if let Some(s) = restore_vowels(&kept).filter(|s| *s != forms[0].s) {
+                    forms.push(Form::new(s, 4));
+                }
+            }
+            glued.push(Word::new(forms));
         }
     }
-    for s in glued {
-        words.push(Word::new(vec![Form::new(s, 4)]));
-        pairs.push(words.len() - 1);
-    }
+    pairs.extend(words.len()..words.len() + glued.len());
+    words.extend(glued);
     Read {
         words,
         tokens,
@@ -1687,10 +1776,12 @@ fn name_checked(r: &Read, rules: &AutomodRules) -> NameVerdict {
             .collect()
     };
     add_form(Form::new(run_together(&|_| None), 1));
-    add_form(Form::new(
-        run_together(&|w| w.forms.iter().skip(1).find(|f| f.min <= 1)),
-        1,
-    ));
+    let alternate = run_together(&|w| w.forms.iter().skip(1).find(|f| f.min <= 1));
+    let restored = restore_vowels(&alternate);
+    add_form(Form::new(alternate, 1));
+    if let Some(s) = restored {
+        add_form(Form::new(s, 3));
+    }
     add_form(Form::new(
         run_together(&|w| w.forms.iter().find(|f| f.min == 3)),
         3,

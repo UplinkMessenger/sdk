@@ -889,6 +889,15 @@ type amWord struct {
 
 func (w *amWord) plain() string { return w.forms[0].s }
 
+func (w *amWord) withDigits() string {
+	for i := range w.forms {
+		if hasDigit(w.forms[i].s) {
+			return w.forms[i].s
+		}
+	}
+	return ""
+}
+
 func (l *amLexicon) lookalike(c rune) (string, bool) {
 	if v, ok := l.glyphs.get(c); ok {
 		return v, true
@@ -924,6 +933,77 @@ func (l *amLexicon) latin(s string, leet2 bool) string {
 			b.WriteString(v)
 		} else {
 			b.WriteRune(lower(c))
+		}
+	}
+	return b.String()
+}
+
+func (l *amLexicon) respelled(s string) string {
+	for _, p := range l.respell {
+		s = strings.ReplaceAll(s, p[0], p[1])
+	}
+	return s
+}
+
+// Only restore digits in long, unambiguous slurs, with the first letter and at least three letters shown.
+// Keep the surrounding text so the usual allow list, substring and whole-word rules still apply.
+func (l *amLexicon) restoreVowels(token string) string {
+	if len(token) < 6 || !hasDigit(token) {
+		return ""
+	}
+	tr := runsOf(l.respelled(token))
+	var restored []amRun
+	var matched []rune
+	for _, x := range l.holding {
+		if x.c != AutomodSlur || x.s != 4 || x.size < 6 {
+			continue
+		}
+		mr := x.word.r
+	nextStart:
+		for i := 0; i+len(mr) <= len(tr); i++ {
+			if tr[i].c != mr[0].c {
+				continue
+			}
+			matched = matched[:0]
+			var shown int32
+			masked := false
+			for _, m := range mr {
+				// A double letter may span two runs, as in "g9".
+				for need := m.n; need > 0; {
+					j := i + len(matched)
+					if j == len(tr) {
+						continue nextStart
+					}
+					t := tr[j]
+					if t.c == m.c {
+						shown += min(t.n, need)
+					} else if !isDigit(t.c) {
+						continue nextStart
+					} else if v, _ := l.leet.get(t.c); v != string(m.c) {
+						if !strings.ContainsRune("aeiou", m.c) {
+							continue nextStart
+						}
+						masked = true
+					}
+					matched = append(matched, m.c)
+					need -= t.n
+				}
+			}
+			if !masked || shown < 3 {
+				continue
+			}
+			if restored == nil {
+				restored = slices.Clone(tr)
+			}
+			for k, c := range matched {
+				restored[i+k].c = c
+			}
+		}
+	}
+	var b strings.Builder
+	for _, r := range restored {
+		for range r.n {
+			b.WriteRune(r.c)
 		}
 	}
 	return b.String()
@@ -1022,15 +1102,12 @@ func (l *amLexicon) word(raw string, min int) *amWord {
 					}
 				}
 				add(b.String(), 1)
+				add(l.restoreVowels(b.String()), 3)
 			}
 			if strings.IndexByte(s, '*') >= 0 {
 				add(l.latin(strings.ReplaceAll(s, "*", ""), false), 3)
 			}
-			second := l.latin(s, true)
-			for _, p := range l.respell {
-				second = strings.ReplaceAll(second, p[0], p[1])
-			}
-			add(second, 3)
+			add(l.respelled(l.latin(s, true)), 3)
 			add(l.loosened(plain), 4)
 		} else {
 			var b strings.Builder
@@ -1106,6 +1183,9 @@ func (l *amLexicon) read(text string, reversed bool) *amRead {
 			w := &amWord{forms: []amForm{l.form(a.String(), 1)}}
 			if b.String() != a.String() {
 				w.forms = append(w.forms, l.form(b.String(), 1))
+			}
+			if restored := l.restoreVowels(b.String()); restored != "" && restored != w.plain() {
+				w.forms = append(w.forms, l.form(restored, 3))
 			}
 			alt = append(alt, w)
 			changed = true
@@ -1237,9 +1317,24 @@ func (l *amLexicon) read(text string, reversed bool) *amRead {
 	}
 	for _, seq := range seqs {
 		for i := 0; i+1 < len(seq); i++ {
-			if !seq[i].cleared && !seq[i+1].cleared {
-				r.pairs = append(r.pairs, &amWord{forms: []amForm{l.form(seq[i].plain()+seq[i+1].plain(), 4)}})
+			a, b := seq[i], seq[i+1]
+			if a.cleared || b.cleared {
+				continue
 			}
+			w := &amWord{forms: []amForm{l.form(a.plain()+b.plain(), 4)}}
+			da, db := a.withDigits(), b.withDigits()
+			if da != "" || db != "" {
+				if da == "" {
+					da = a.plain()
+				}
+				if db == "" {
+					db = b.plain()
+				}
+				if restored := l.restoreVowels(da + db); restored != "" && restored != w.plain() {
+					w.forms = append(w.forms, l.form(restored, 4))
+				}
+			}
+			r.pairs = append(r.pairs, w)
 		}
 	}
 	return r
@@ -1780,14 +1875,16 @@ func (l *amLexicon) nameChecked(r *amRead, rules AutomodRules) AutomodNameVerdic
 		return b.String()
 	}
 	addForm(l.form(joined(func(w *amWord) *amForm { return &w.forms[0] }), 1))
-	addForm(l.form(joined(func(w *amWord) *amForm {
+	alternate := joined(func(w *amWord) *amForm {
 		for k := 1; k < len(w.forms); k++ {
 			if w.forms[k].min <= 1 {
 				return &w.forms[k]
 			}
 		}
 		return &w.forms[0]
-	}), 1))
+	})
+	addForm(l.form(alternate, 1))
+	addForm(l.form(l.restoreVowels(alternate), 3))
 	addForm(l.form(joined(func(w *amWord) *amForm {
 		for k := range w.forms {
 			if w.forms[k].min == 3 {

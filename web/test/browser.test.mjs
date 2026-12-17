@@ -195,6 +195,7 @@ test('the automod: slurs, threats and disguised ones refused, abuse held until t
   // Slurs, hate, death threats and urging self-harm are never sent, however they are written.
   for (const [text, why] of [
     ['n1gg3r', 'a slur'],
+    ['f8ggot', 'a slur'],
     ['k​i​k​e', 'a slur'],
     ['\u{1d427}\u{1d422}\u{1d420}\u{1d420}\u{1d41e}\u{1d42b}', 'a slur'],
     ['n.i.g.g.e.r', 'a slur'],
@@ -205,7 +206,7 @@ test('the automod: slurs, threats and disguised ones refused, abuse held until t
     ['||kys||', 'urging self-harm'],
   ]) await refused(text, why);
   await settle(bo.page);
-  assert.doesNotMatch(await listText(bo), /n1gg3r|kill you|kys|jews|g g e r/i);
+  assert.doesNotMatch(await listText(bo), /n1gg3r|f8ggot|kill you|kys|jews|g g e r/i);
 
   // Kindness about it is not refused.
   await say(ada, "please don't kill yourself, call 988");

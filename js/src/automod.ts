@@ -231,6 +231,11 @@ function latin(s: string, leet2: boolean): string {
   return out;
 }
 
+function respell(s: string): string {
+  for (const [from, to] of RESPELL) s = s.replaceAll(from, to);
+  return s;
+}
+
 /** Letters set apart by one symbol each ("n*i*g*g*a"): the letters, or null. */
 function apartOf(s: string): string | null {
   const c = [...s];
@@ -272,11 +277,10 @@ function word(raw: string, min: number): Word | null {
         let digits = '';
         for (const c of s) digits += lookalike(c) ?? lowerChar(c);
         add(digits, 1);
+        add(restoreVowels(digits), 3);
       }
       if (s.includes('*')) add(latin(s.replaceAll('*', ''), false), 3);
-      let second = latin(s, true);
-      for (const [from, to] of RESPELL) second = second.replaceAll(from, to);
-      add(second, 3);
+      add(respell(latin(s, true)), 3);
       let loose = '';
       for (const c of latin(s, false)) loose += LOOSE[c] ?? c;
       add(loose, 4);
@@ -328,7 +332,10 @@ function read(text: string, reversed = false): Read {
         if (!forms.some((f) => f.s === t)) forms.push({ s: t, min: 1 });
       };
       add(run.map((x) => latin(x.raw, false)).join(''));
-      add(run.map((x) => lowerChar(x.raw)).join(''));
+      const lowered = run.map((x) => lowerChar(x.raw)).join('');
+      add(lowered);
+      const restored = restoreVowels(lowered);
+      if (restored && !forms.some((f) => f.s === restored)) forms.push({ s: restored, min: 3 });
       alt.push({ forms, cleared: false, whole: false });
       changed = true;
     } else for (const x of run) alt.push(x.word);
@@ -387,9 +394,18 @@ function read(text: string, reversed = false): Read {
   }
   // Each two words side by side, run together.
   const pairs: Word[] = [];
+  const digits = (w: Word) => w.forms.find((f) => /[0-9]/.test(f.s));
   for (const seq of changed ? [tokens, alt] : [tokens]) {
     for (let i = 0; i + 1 < seq.length; i++) {
-      if (!seq[i]!.cleared && !seq[i + 1]!.cleared) pairs.push({ forms: [{ s: seq[i]!.forms[0]!.s + seq[i + 1]!.forms[0]!.s, min: 4 }], cleared: false, whole: true });
+      const a = seq[i]!, b = seq[i + 1]!;
+      if (a.cleared || b.cleared) continue;
+      const forms = [{ s: a.forms[0]!.s + b.forms[0]!.s, min: 4 }];
+      const da = digits(a), db = digits(b);
+      if (da || db) {
+        const restored = restoreVowels((da ?? a.forms[0]!).s + (db ?? b.forms[0]!).s);
+        if (restored && restored !== forms[0]!.s) forms.push({ s: restored, min: 4 });
+      }
+      pairs.push({ forms, cleared: false, whole: true });
     }
   }
   return { tokens, alt: changed ? alt : null, linked, pairs, links: links.length, mentions };
@@ -511,6 +527,45 @@ for (const x of READY) {
 }
 const HOLDING = READY.filter((x) => !x.pattern && x.t.x && x.t.s > 0);
 const PHRASES = READY.filter((x) => x.pattern && x.t.s > 0);
+
+// Only restore digits in long, unambiguous slurs, with the first letter and at least three letters shown.
+// Keep the surrounding text so the usual allow list, substring and whole-word rules still apply.
+const MASKABLE = HOLDING.filter(({ t }) => t.c === 'slur' && t.s === 4 && [...t.t].length >= 6).map((x) => runs(x.t.t));
+function restoreVowels(token: string): string {
+  if (token.length < 6 || !/[0-9]/.test(token)) return '';
+  const tr = runs(respell(token));
+  let letters: string[] | undefined;
+  const matched: string[] = [];
+  for (const mr of MASKABLE) {
+    start: for (let i = 0; i + mr.length <= tr.length; i++) {
+      if (tr[i]![0] !== mr[0]![0]) continue;
+      matched.length = 0;
+      let shown = 0, masked = false;
+      for (const [letter, n] of mr) {
+        // A double letter may span two runs, as in "g9".
+        for (let need = n; need > 0; ) {
+          const run = tr[i + matched.length];
+          if (!run) continue start;
+          const [c, count] = run;
+          if (c === letter) shown += Math.min(count, need);
+          else {
+            if (!isDigit(c.charCodeAt(0))) continue start;
+            if (LEET[c] !== letter) {
+              if (!'aeiou'.includes(letter)) continue start;
+              masked = true;
+            }
+          }
+          matched.push(letter);
+          need -= count;
+        }
+      }
+      if (!masked || shown < 3) continue;
+      letters ??= tr.map(([c]) => c);
+      for (let k = 0; k < matched.length; k++) letters[i + k] = matched[k]!;
+    }
+  }
+  return letters ? tr.map(([, n], i) => letters![i]!.repeat(n)).join('') : '';
+}
 
 /**
  * `form` (its characters) is the words of a phrase run together ("killyourself"), seven characters at least, with
@@ -714,7 +769,9 @@ function nameChecked(r: Read, rules: AutomodRules): AutomodNameVerdict {
   for (const w of [...r.tokens, ...(r.alt ?? []), ...r.linked]) if (!w.cleared) for (const f of w.forms) addForm(f.s, f.min);
   const kept = r.tokens.filter((w) => !w.cleared);
   addForm(kept.map((w) => w.forms[0]!.s).join(''), 1);
-  addForm(kept.map((w) => (w.forms.find((f) => f.min <= 1 && f !== w.forms[0]) ?? w.forms[0]!).s).join(''), 1);
+  const alternate = kept.map((w) => (w.forms.find((f) => f.min <= 1 && f !== w.forms[0]) ?? w.forms[0]!).s).join('');
+  addForm(alternate, 1);
+  addForm(restoreVowels(alternate), 3);
   addForm(kept.map((w) => (w.forms.find((f) => f.min === 3) ?? w.forms[0]!).s).join(''), 3);
   const firsts = new Set(forms.map((f) => firstOf(f.s)));
   const starry = forms.some((f) => f.s.includes('*'));

@@ -82,6 +82,14 @@ their `fold` characters folded. Ranges are `[first, last]` code points, in order
 9. **Pairs**: each two words side by side in either sequence, neither cleared, their plain forms run together, `min` 4,
    whole only — looked for only in one-word terms with `x` of six letters or more (`nig ger`, `fag got`).
 
+**Digits hiding vowels.** For a Latin piece with digits, the lowered run of spaced letters, or a pair (each word's
+first form containing digits, otherwise its plain form), also try the following reading. Apply `respell` with the
+digits retained. Compare runs against one-word `slur` terms of severity 4 with `x` and at least six letters. The
+first letter must match, and at least three letters of the term must be visible. Repetition adds no extra evidence.
+A digit may represent its usual `leet` letter or any vowel (`a e i o u`). Where a digit hides a vowel outside its
+usual reading, restore the matched letters, keeping repeats and surrounding text so the allow list still applies.
+This adds one form at `min` 3, or 4 for links and pairs. The plain reading stays the same.
+
 ## Matching
 
 Letters may be repeated (`niiiigger`): a form is compared as runs of one letter. A form **fits** a term where its runs
@@ -125,9 +133,10 @@ fit `nigger`).
 ## Names
 
 A name is read as a text is (both ways, where it holds U+202E), and its **forms** are every form of its words, of the
-other sequence and of its linked words, and three more: the plain forms run together (`min` 1); each word's first other
-form of `min` 1 (else its plain one) run together (1); each word's first form of `min` 3 (else its plain one) run
-together (3). A word an allowed phrase cleared ("maine coon") is left out of all of them, as it is in a message. Going through the terms in the lexicon's order, the first that matches makes the name unfit, with its
+other sequence and of its linked words. The plain forms are also run together (`min` 1), as are each word's first
+other form of `min` 1 (else its plain one) and each word's first form of `min` 3 (else its plain one). The joined
+alternate of `min` 1 is also checked with digits hiding vowels as above (`min` 3). A word an allowed phrase cleared
+("maine coon") is left out of all of them, as it is in a message. Going through the terms in the lexicon's order, the first that matches makes the name unfit, with its
 kind (a kind set to `allow` is passed over; a term of severity 0 is looked at as if 1):
 
 - a term with `n` and no `{set}`, spaces taken out: where it is `sub` and four code points or more, inside a form of

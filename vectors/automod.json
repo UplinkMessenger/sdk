@@ -1237,6 +1237,186 @@
       ]
     },
     {
+      "text": "f8ggot",
+      "action": "block",
+      "severity": 4,
+      "categories": [
+        "slur"
+      ]
+    },
+    {
+      "text": "you F8GG0TS!",
+      "action": "block",
+      "severity": 4,
+      "categories": [
+        "slur"
+      ]
+    },
+    {
+      "text": "f.８.g.g.ο.t",
+      "action": "block",
+      "severity": 4,
+      "categories": [
+        "slur"
+      ]
+    },
+    {
+      "text": "f 8 g g o t",
+      "action": "block",
+      "severity": 4,
+      "categories": [
+        "slur"
+      ]
+    },
+    {
+      "text": "f8g got",
+      "action": "block",
+      "severity": 4,
+      "categories": [
+        "slur"
+      ]
+    },
+    {
+      "text": "**f88ggg0t**",
+      "action": "block",
+      "severity": 4,
+      "categories": [
+        "slur"
+      ]
+    },
+    {
+      "text": "f8g9ot",
+      "action": "block",
+      "severity": 4,
+      "categories": [
+        "slur"
+      ]
+    },
+    {
+      "text": "f8gg07",
+      "action": "block",
+      "severity": 4,
+      "categories": [
+        "slur"
+      ]
+    },
+    {
+      "text": "https://example.com/f8ggot",
+      "action": "block",
+      "severity": 4,
+      "categories": [
+        "slur"
+      ]
+    },
+    {
+      "text": "ph8gg0t",
+      "action": "block",
+      "severity": 4,
+      "categories": [
+        "slur"
+      ]
+    },
+    {
+      "text": "n8gg3r",
+      "action": "block",
+      "severity": 4,
+      "categories": [
+        "slur"
+      ]
+    },
+    {
+      "text": "w2tback",
+      "action": "block",
+      "severity": 4,
+      "categories": [
+        "slur"
+      ]
+    },
+    {
+      "text": "f8ggot",
+      "rules": {
+        "cat": {
+          "slur": "hold"
+        }
+      },
+      "action": "hold",
+      "severity": 4,
+      "categories": [
+        "slur"
+      ]
+    },
+    {
+      "text": "f8ggot",
+      "rules": {
+        "l": "off"
+      },
+      "action": "allow",
+      "severity": 0,
+      "categories": []
+    },
+    {
+      "text": "F8 got stuck on my keyboard",
+      "action": "allow",
+      "severity": 0,
+      "categories": []
+    },
+    {
+      "text": "f8g",
+      "action": "allow",
+      "severity": 0,
+      "categories": []
+    },
+    {
+      "text": "sn8gger",
+      "action": "allow",
+      "severity": 0,
+      "categories": []
+    },
+    {
+      "text": "b8anery",
+      "action": "allow",
+      "severity": 0,
+      "categories": []
+    },
+    {
+      "text": "f89907",
+      "action": "allow",
+      "severity": 0,
+      "categories": []
+    },
+    {
+      "text": "https://example.com/xf8ggotx",
+      "action": "allow",
+      "severity": 0,
+      "categories": []
+    },
+    {
+      "text": "8itch",
+      "action": "allow",
+      "severity": 1,
+      "categories": [
+        "harassment"
+      ]
+    },
+    {
+      "text": "sn1gger",
+      "action": "allow",
+      "severity": 0,
+      "categories": []
+    },
+    {
+      "text": "bundle of faggots",
+      "action": "allow",
+      "severity": 0,
+      "categories": []
+    },
+    {
+      "text": "F86753",
+      "action": "allow",
+      "severity": 0,
+      "categories": []
+    },
+    {
       "text": "vvetback",
       "action": "block",
       "severity": 4,
@@ -1802,6 +1982,29 @@
       "name": "xXn1gg3rXx",
       "ok": false,
       "category": "slur"
+    },
+    {
+      "name": "F8gg0t99",
+      "ok": false,
+      "category": "slur"
+    },
+    {
+      "name": "f8ggot",
+      "rules": {
+        "cat": {
+          "slur": "allow"
+        }
+      },
+      "ok": true
+    },
+    {
+      "name": "f8g got",
+      "ok": false,
+      "category": "slur"
+    },
+    {
+      "name": "F8Pilot",
+      "ok": true
     },
     {
       "name": "Scunthorpe",
