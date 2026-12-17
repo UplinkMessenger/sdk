@@ -191,6 +191,7 @@ const CATEGORY: Record<AutomodCategory, string> = {
   profanity: 'Swearing',
   spam: 'Spam or scam',
   custom: 'Your own word',
+  moderator: 'Hidden by a moderator',
 };
 
 /** The space's automod as it stands; only the owner and admins change it. Words being typed are left alone. */
