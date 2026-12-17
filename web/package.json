@@ -1,7 +1,9 @@
 {
   "name": "@uplinkmessenger/uplink-chat",
   "version": "0.1.0",
-  "description": "A space's chat on any web page in one tag, <uplink-chat>, and a dashboard for its owner: Uplink, sealed end to end.",
+  "description": "Embed a live chat widget, livestream chat or a feed with comments in HTML, React or Next.js with the Uplink web component.",
+  "homepage": "https://uplinkmessenger.com/docs/sdk/web/",
+  "keywords": ["live-chat", "chat-widget", "web-component", "livestream", "comments", "uplink"],
   "license": "MIT",
   "type": "module",
   "main": "dist/uplink-chat.mjs",

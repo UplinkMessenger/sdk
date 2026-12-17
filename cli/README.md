@@ -1,6 +1,6 @@
 # uplink-cli
 
-`uplink`: make an [Uplink](https://satellite.im) space for your platform (its global chat, say), and run it from a
+`uplink`: make an [Uplink](https://uplinkmessenger.com/) space for your platform (its global chat, say), and run it from a
 terminal or a server. Everything said is sealed end to end.
 
 ```sh
@@ -21,5 +21,5 @@ from `UPLINK_HUB` or `--hub`, else the one the link names, else Uplink's own. `u
 Keep the owner's key off shared machines: whoever has it runs the space. The space's link is also its key, so whoever
 has it can read the space.
 
-[The guide](https://satellite.im/docs/sdk/cli.html) · built on [`uplink-core`](https://crates.io/crates/uplink-core) ·
+[The guide](https://uplinkmessenger.com/docs/sdk/cli/) · built on [`uplink-core`](https://crates.io/crates/uplink-core) ·
 MIT licensed.

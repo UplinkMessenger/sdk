@@ -3,6 +3,16 @@
 Uplink for JavaScript and TypeScript: spaces, their chat and roles, sealed end to end. Runs in the browser, Node 22 or
 later, Deno and Bun; elsewhere pass a `WebSocket` in (`Hub.connect(url, keys, device, { WebSocket })`).
 
+For a ready-made [website chat widget](https://uplinkmessenger.com/docs/sdk/web/), use the two-line HTML embed.
+For a custom interface or bot, install the TypeScript library and follow the [quickstart](https://uplinkmessenger.com/docs/sdk/#hello).
+
+```sh
+npm install @uplinkmessenger/uplink-sdk@0.1.0
+```
+
+This README also describes features in the source tree. Reactions, pins, push registration and members-only
+creation require a [source build](https://uplinkmessenger.com/docs/sdk/install/#source).
+
 Held byte for byte to the Uplink app and the Rust core by the repository's shared test vectors
 (`../vectors/core.json`): the same keys, names, links, rooms, sealed packets and signatures, so a space made here opens
 in the app and the other way round.
@@ -20,9 +30,9 @@ chat.on((e) => {
 });
 await chat.send('Welcome!');
 
-// Moderation, enforced by every device from the owner's signed roster:
-chat.setRole(someoneId, 'moderator');
-chat.ban(spammerId);
+// With the owner's key, you can also assign roles and moderate the room.
+// chat.setRole(someoneId, 'moderator');
+// chat.ban(spammerId);
 ```
 
 A message, an edit, a deletion and a kick are signed by whoever says them, and `message.signed` says whether a

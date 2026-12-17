@@ -117,3 +117,11 @@ jobs:
         working-directory: dart
       - run: npm ci && npm run test:browser
         working-directory: web
+      - name: HTML, React and Next.js examples using the published chat widget
+        working-directory: examples/website-chat
+        env:
+          NEXT_TELEMETRY_DISABLED: "1"
+        run: npm ci --ignore-scripts && npm run build && npm test
+      - name: Welcome bot and interactive cards using the npm release
+        working-directory: examples/welcome-bot
+        run: npm ci --ignore-scripts && npm test

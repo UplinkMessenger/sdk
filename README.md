@@ -1,10 +1,32 @@
 # Uplink SDK
 
-Build on [Uplink](https://satellite.im): give your platform a global chat, embed a circle's spaces in your own site or
-app, or drive Uplink from your own UI. Everything said is sealed end to end, exactly as in the app; the relay carries
-bytes it cannot read.
+Build chat rooms, comment feeds, bots and custom interfaces for [Uplink](https://uplinkmessenger.com/).
 
-> **Early work.** This repository is being built in the open. The checklist below is where it stands.
+## Add live chat to a website
+
+[Create a space in Uplink Admin](https://satellite.im/app/admin/). Keep the owner key private.
+Replace `YOUR_SPACE_LINK` with the public space link and paste both lines inside your HTML body.
+Anyone with the link can read the room. Use a separate private channel for sensitive support requests.
+
+```html
+<script src="https://satellite.im/sdk/uplink-chat-0.1.0-6ea9920f0f6c.js" integrity="sha384-Lv5C9dlB/m/qzWzAL5mV7DNvC/l9AbtV5fP68h1nVUih5QyTKKk7VKEUGgiD8aCz" crossorigin="anonymous" defer></script>
+<uplink-chat space="YOUR_SPACE_LINK" mode="chat" theme="auto"></uplink-chat>
+```
+
+Visitors pick a name and can talk to each other from their browsers. Use `mode="live"` beside a livestream
+or `mode="feed"` for posts with comments. Set writing permissions in Admin. No npm installation is needed.
+[Configure the widget](https://uplinkmessenger.com/docs/sdk/web/) or try the [HTML, React and Next.js examples](examples/website-chat/).
+
+## Build a custom chat client or bot
+
+```sh
+npm install @uplinkmessenger/uplink-sdk@0.1.0
+```
+
+Try the [welcome bot](examples/welcome-bot/) to greet players and answer `!rules` with an interactive card.
+The [first TypeScript program](https://uplinkmessenger.com/docs/sdk/#hello) runs with this release.
+Examples below cover the source tree. Reactions, pins, push registration and members-only creation in
+TypeScript require [a newer source build](https://uplinkmessenger.com/docs/sdk/install/#source).
 
 ## What is here
 
@@ -15,12 +37,12 @@ bytes it cannot read.
 | `go/` | `github.com/UplinkMessenger/uplink-sdk/go`: Go, written natively on the standard library's cryptography. |
 | `dart/` | `uplink_sdk`: Dart and Flutter (the web too), written natively on the cryptography the app itself uses. |
 | `cli/` | `uplink`: a command line to make a space, write in it, moderate it and keep it, from a terminal or a server. |
-| `web/` | `@uplinkmessenger/uplink-chat`: a space's chat on any web page with one tag, `<uplink-chat>`, and a dashboard for its owner. |
+| `web/` | [Live chat widget](web/README.md) and Uplink Admin. Load the pinned script above or build from source. |
 | `vectors/` | Test vectors every library must reproduce byte for byte: keys, names, signatures, a space's room, token and key, sealed and signed packets. |
 | [`PROTOCOL.md`](PROTOCOL.md) | The rules a space's chat is read by, the same in every library. |
 
 The guide and reference, with every example in each language, are at
-[satellite.im/docs/sdk](https://satellite.im/docs/sdk/).
+[uplinkmessenger.com/docs/sdk](https://uplinkmessenger.com/docs/sdk/).
 
 Each language has its own library, written the way that language's developers expect, where that makes sense. The
 Rust core is the reference: it is checked against the real app and relay, and it writes the vectors the others are
@@ -319,22 +341,6 @@ uplink keep                      # run on a server: hands latecomers the history
 The relay is the one the link names, or `--hub` / `UPLINK_HUB`. The space's signed roster is kept beside the key file (or in
 `--state`) between runs, so a change of roles starts from the last one even where the relay no longer has it.
 
-## On a web page
-
-`web/` puts a space's chat on any site with two lines, in Uplink's look, light or dark, and every colour open to the
-page's CSS:
-
-```html
-<script src="https://satellite.im/sdk/uplink-chat.js" defer></script>
-<uplink-chat space="https://satellite.im/join/#…"></uplink-chat>
-```
-
-The dashboard gives these lines with the script pinned to one version by its hash; use those.
-
-Each visitor gets a key of their own in their browser and picks a name. Its dashboard (`web/dist/admin/`, or
-[satellite.im/sdk/admin](https://satellite.im/sdk/admin/)) makes the space and, with the owner's key, sets who may
-write, gives roles, bans, writes as the team and deletes messages. See [`web/README.md`](web/README.md).
-
 ## Testing
 
 - `cargo test`, `cd js && npm test`, `cd go && go test ./...` and `cd dart && dart test`: each library against
@@ -360,7 +366,7 @@ write, gives roles, bans, writes as the team and deletes messages. See [`web/REA
 - [x] **Headless libraries:** Rust, JavaScript/TypeScript, Go and Dart, each held to the vectors and to the Rust core on
   a live relay
 - [x] **Global chat:** create a space for a platform, owned by the platform's key, with signed roles for moderators
-  ([the guide](https://satellite.im/docs/sdk/global-chat/), and `uplink new` / `uplink keep` from the command line)
+  ([the guide](https://uplinkmessenger.com/docs/sdk/global-chat/), and `uplink new` / `uplink keep` from the command line)
 - [x] **Automod** in every library alike: hate, slurs and threats blocked or held without a language model, a review
   list for moderators, unfit names hidden (`automod/`)
 - [x] **Push notifications** that carry no words: a leader's post and a reply to you, a reply named only by a bucket
@@ -369,11 +375,10 @@ write, gives roles, bans, writes as the team and deletes messages. See [`web/REA
 - [ ] **Embed a circle's spaces** through one platform-agnostic API
 - [ ] **UI kits** for Flutter, React Native, iOS and Android that match the app's look and behaviour
 - [x] **Drop-in modules:** live chat, global chat and more, with a web dashboard for admins (`<uplink-chat>` in
-  [`web/`](web/), at [satellite.im/sdk/uplink-chat.js](https://satellite.im/sdk/uplink-chat.js) and
-  [satellite.im/sdk/admin](https://satellite.im/sdk/admin/);
-  [the guide](https://satellite.im/docs/sdk/web/))
+  [`web/`](web/), [embed instructions](https://uplinkmessenger.com/docs/sdk/web/) and
+  [Uplink Admin](https://satellite.im/app/admin/))
 - [x] **API documentation** for every feature, with a picker for the language of the examples
-  ([satellite.im/docs/sdk](https://satellite.im/docs/sdk/); grows with each feature below)
+  ([uplinkmessenger.com/docs/sdk](https://uplinkmessenger.com/docs/sdk/); grows with each feature below)
 - [ ] **All of the app's major features** reachable through the APIs
 
 ## Licence

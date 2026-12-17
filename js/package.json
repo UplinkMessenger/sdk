@@ -1,7 +1,9 @@
 {
   "name": "@uplinkmessenger/uplink-sdk",
   "version": "0.1.0",
-  "description": "Uplink for JavaScript and TypeScript: spaces, their chat and roles, sealed end to end. Node and the browser.",
+  "description": "Build group chat, community feeds and chat bots in TypeScript or JavaScript with the Uplink SDK for browsers and Node.js.",
+  "homepage": "https://uplinkmessenger.com/docs/sdk/",
+  "keywords": ["chat-sdk", "group-chat", "live-chat", "chatbot", "typescript", "uplink"],
   "license": "MIT",
   "type": "module",
   "main": "dist/index.js",

@@ -1,0 +1,13 @@
+{
+  "name": "uplink-welcome-bot-example",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.18" },
+  "scripts": {
+    "start": "node bot.ts",
+    "test": "node --test bot.test.ts"
+  },
+  "dependencies": {
+    "@uplinkmessenger/uplink-sdk": "0.1.0"
+  }
+}

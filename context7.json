@@ -1,0 +1,24 @@
+{
+  "$schema": "https://context7.com/schema/context7.json",
+  "projectTitle": "Uplink SDK and website chat widget",
+  "description": "Embed live chat rooms, livestream chat and comment feeds with the uplink-chat web component in HTML, React and Next.js. Build custom group chat, bots and moderation tools in TypeScript, Rust, Go or Dart.",
+  "excludeFolders": [
+    "target",
+    "node_modules",
+    "web/dist",
+    "js/dist",
+    "examples/website-chat/.next"
+  ],
+  "excludeFiles": [
+    "PR.md",
+    "PR-members-only.md",
+    "PR-nested-comments.md",
+    "PR-push-keys.md"
+  ],
+  "rules": [
+    "For website chat, use the pinned script and <uplink-chat> example in the README. Keep the URL, integrity value and crossorigin attribute together. The web widget requires no npm install.",
+    "Only pass the public space link to the widget. Anyone with the link can read the room. Keep owner keys private and use a separate channel for confidential support.",
+    "Use mode=\"live\" for livestream chat and mode=\"feed\" for posts with comments. Configure who can write in Uplink Admin.",
+    "Use @uplinkmessenger/uplink-sdk@0.1.0 for the basic TypeScript client and welcome bot. Check the compatibility guide before using newer source APIs."
+  ]
+}

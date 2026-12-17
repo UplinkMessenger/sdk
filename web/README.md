@@ -1,23 +1,19 @@
-# uplink-chat
+# Uplink live chat widget for websites
 
-A space's chat on any web page with one tag, and a dashboard for whoever owns the space. It is the JavaScript library
-in `../js` with a face: messages are sealed in the visitor's browser and opened in the other visitors' browsers; the
-relay carries them and can't read them.
-
-```html
-<script src="https://satellite.im/sdk/uplink-chat.js" defer></script>
-<uplink-chat space="https://satellite.im/join/#…"></uplink-chat>
-```
-
-The dashboard gives these two lines with the script pinned: a file named for its version and contents, and its hash, so a
-visitor's browser runs that script and no other, whatever the server it comes from is made to send later:
+[Create a space in Uplink Admin](https://satellite.im/app/admin/). Keep the owner key private.
+Replace `YOUR_SPACE_LINK` with the public space link and paste both lines inside your HTML body.
+Anyone with the link can read the room. Use a separate private channel for sensitive support requests.
 
 ```html
-<script src="https://satellite.im/sdk/uplink-chat-<version>-<hash>.js" integrity="sha384-…" crossorigin="anonymous" defer></script>
+<script src="https://satellite.im/sdk/uplink-chat-0.1.0-6ea9920f0f6c.js" integrity="sha384-Lv5C9dlB/m/qzWzAL5mV7DNvC/l9AbtV5fP68h1nVUih5QyTKKk7VKEUGgiD8aCz" crossorigin="anonymous" defer></script>
+<uplink-chat space="YOUR_SPACE_LINK" mode="chat" theme="auto"></uplink-chat>
 ```
 
-Use the pinned lines. `uplink-chat.js` moves on with each release by itself, which also means a site trusts whoever can
-change that file with everything on its page. To move a pinned site to a newer release, take the lines again.
+Visitors pick a name and can talk to each other from their browsers. Use `mode="live"` beside a livestream
+or `mode="feed"` for posts with comments. Set writing permissions in Admin. No npm installation is needed.
+[Configure the widget](https://uplinkmessenger.com/docs/sdk/web/) or try the [HTML, React and Next.js examples](../examples/website-chat/).
+
+Keep the versioned script URL and its integrity hash together. To upgrade, copy both again from the guide.
 
 Each visitor's browser makes a key the first time and keeps it in this site's storage, so they come back as the same
 person. They pick a name before they first write. People in the Uplink app who have the link are in the same chat.
@@ -81,7 +77,7 @@ await chat.send('In with you.', { thread: post.id });   // a comment under a pos
 
 ```js
 const chat = document.querySelector('uplink-chat');
-chat.addEventListener('uplink-ready', (e) => console.log('in as', e.detail.id));
+chat.addEventListener('uplink-ready', () => console.log('Connected'));
 chat.addEventListener('uplink-message', (e) => console.log(e.detail.message.name, e.detail.message.text));
 chat.addEventListener('uplink-error', (e) => console.warn(e.detail.error));
 
@@ -93,7 +89,7 @@ chat.chat;                  // the library's SpaceChat, for everything else it c
 chat.reconnect();
 ```
 
-With a bundler, `import '@uplinkmessenger/uplink-chat'` defines the element and exports `UplinkChat` and `Keys`.
+For a bundler, build from source and import `dist/uplink-chat.mjs` from that build. It defines the element and exports `UplinkChat` and `Keys`. The widget has no public npm release.
 
 ## Cards
 
@@ -145,7 +141,7 @@ didn't sign, as the app's aren't yet, the tag reads "Owner · unverified": who w
 
 ## The dashboard
 
-`dist/admin/` is a static page: host it anywhere, or use [satellite.im/sdk/admin](https://satellite.im/sdk/admin/).
+`dist/admin/` is a static page: host it anywhere, or use [Uplink Admin](https://satellite.im/app/admin/).
 It makes a space (and the key that owns it), gives the two lines for a site, and with the owner's or an admin's key:
 
 - who may write: everyone; leaders post and everyone comments (newcomers write only in a post's comments); or only

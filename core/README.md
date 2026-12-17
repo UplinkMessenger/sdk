@@ -1,6 +1,6 @@
 # uplink-core
 
-[Uplink](https://satellite.im)'s protocol in Rust: an install's keys and name, signing in to a relay's hub, and spaces
+[Uplink](https://uplinkmessenger.com/)'s protocol in Rust: an install's keys and name, signing in to a relay's hub, and spaces
 with their chat, roles and automod, all sealed end to end. The relay carries bytes it cannot read.
 
 It is the reference the TypeScript, Go and Dart libraries are held to, by shared test vectors.
@@ -29,7 +29,7 @@ A space's link is also its key: whoever has it can read the space.
 
 ## More
 
-- [The guide and reference](https://satellite.im/docs/sdk/), with every example in each language
+- [The guide and reference](https://uplinkmessenger.com/docs/sdk/), with every example in each language
 - [What a space's chat believes](https://github.com/UplinkMessenger/uplink-sdk/blob/main/PROTOCOL.md): who may say what,
   and how it is checked
 - [`uplink-cli`](https://crates.io/crates/uplink-cli), the command line built on this library

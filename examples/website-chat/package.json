@@ -1,0 +1,20 @@
+{
+  "name": "uplink-website-chat-examples",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test browser.test.mjs",
+    "bundle": "esbuild react.jsx --bundle --outfile=public/react.js --minify",
+    "dev": "npm run bundle && next dev --hostname 127.0.0.1",
+    "build": "npm run bundle && next build",
+    "start": "next start --hostname 127.0.0.1"
+  },
+  "dependencies": {
+    "next": "16.5.3",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
+}
