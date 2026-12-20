@@ -1,11 +1,12 @@
 //! `uplink`: make a space for your platform (its global chat, say), and run it from the command line or a server.
 //!
 //! ```sh
-//! uplink new "Acme Lobby"        # a key and a space it owns: keep the two lines it prints
-//! uplink tail                    # the chat as JSON lines, what is held and then what comes
-//! uplink send "Welcome!"
-//! uplink role <id> moderator     # and admin, member, ban, unban, remove, mute, unmute, delete
-//! uplink keep                    # stay in the room, so whoever comes is handed the history and the roster
+//! uplink new "Acme Lobby" --key-file owner.key    # save the key privately and print the link
+//! export UPLINK_SPACE="paste the printed space link here"
+//! uplink --key-file owner.key tail                    # the chat as JSON lines, what is held and then what comes
+//! uplink --key-file owner.key send "Welcome!"
+//! uplink --key-file owner.key role <id> moderator     # and admin, member, ban, unban, remove, mute, unmute, delete
+//! uplink --key-file owner.key keep                    # stay in the room, so whoever comes is handed the history and the roster
 //! ```
 //!
 //! The space and its owner's key come from `UPLINK_SPACE` and `UPLINK_KEY` (or `--space` and `--key-file`); the relay
@@ -27,11 +28,10 @@ const USAGE: &str = r##"uplink: make a space for your platform and run its chat
 
 Making one:
   uplink new <name> [--kind text|voice|files|open] [--relay <host>]
-      Makes a key and a space it owns, and prints both. Keep them: UPLINK_KEY is the
-      space's owner (whoever holds it decides its roles), UPLINK_SPACE is its link.
-      With --key-file <path> that isn't there yet, the key goes in it (readable by you
-      alone) and is not printed.
-  uplink keys                  Makes a key alone (--key-file as above).
+      Prints UPLINK_SPACE. A new owner key requires --key-file <new path>
+      or an explicit --show-key. An existing key file is reused.
+  uplink keys --key-file <new path>   Make a key for this account alone.
+  --show-key     Print a newly generated key to stdout. Keep it out of logs.
   uplink id                    The name (id) of UPLINK_KEY: what others see you as.
   uplink info [<link>]         What a link holds.
 
@@ -73,6 +73,7 @@ struct Args {
     key_file: Option<PathBuf>,
     state: Option<PathBuf>,
     allow_v1: bool,
+    show_key: bool,
     allow_insecure: bool,
     space: Option<String>,
     hub: Option<String>,
@@ -93,6 +94,7 @@ fn parse(mut it: impl Iterator<Item = String>) -> Result<Args, String> {
             "--key" => a.key = Some(value("--key")?),
             "--key-file" => a.key_file = Some(value("--key-file")?.into()),
             "--state" => a.state = Some(value("--state")?.into()),
+            "--show-key" => a.show_key = true,
             "--allow-v1" => a.allow_v1 = true,
             "--allow-insecure" => a.allow_insecure = true,
             "--space" => a.space = Some(value("--space")?),
@@ -115,7 +117,31 @@ fn parse(mut it: impl Iterator<Item = String>) -> Result<Args, String> {
             _ => a.words.push(w),
         }
     }
+    if a.show_key && (a.key.is_some() || a.key_file.is_some()) {
+        return Err("use --show-key only for a newly generated key without a key file".into());
+    }
     Ok(a)
+}
+
+fn configured_args(
+    words: impl Iterator<Item = String>,
+    legacy: Option<&str>,
+) -> Result<Args, String> {
+    let mut args = parse(words)?;
+    args.allow_v1 = legacy_sign_in(args.allow_v1, legacy)?;
+    Ok(args)
+}
+
+fn legacy_sign_in(flag: bool, setting: Option<&str>) -> Result<bool, String> {
+    if flag {
+        return Ok(true);
+    }
+    match setting.unwrap_or("").trim() {
+        "1" => Ok(true),
+        "" | "0" => Ok(false),
+        v if v.eq_ignore_ascii_case("false") || v.eq_ignore_ascii_case("off") => Ok(false),
+        _ => Err("UPLINK_ALLOW_V1 must be 1 to opt in, or 0, false or off to disable".into()),
+    }
 }
 
 fn env(name: &str) -> Option<String> {
@@ -144,13 +170,15 @@ impl Args {
     /// Whether a key was given at all.
     fn has_key(&self) -> bool {
         self.key.is_some()
-            || self.key_file.as_ref().is_some_and(|p| p.exists())
-            || env("UPLINK_KEY").is_some()
+            || self
+                .key_file
+                .as_ref()
+                .map_or_else(|| env("UPLINK_KEY").is_some(), |path| path.exists())
     }
 
     fn connect_options(&self) -> ConnectOptions {
         ConnectOptions {
-            allow_v1: self.allow_v1 || env("UPLINK_ALLOW_V1").is_some_and(|v| v != "0"),
+            allow_v1: self.allow_v1,
             allow_insecure: self.allow_insecure,
         }
     }
@@ -249,28 +277,138 @@ fn warn_if_others_read(path: &Path) {
 #[cfg(not(unix))]
 fn warn_if_others_read(_: &Path) {}
 
-/// Writes a new key to `path`, which must not exist, readable by its owner alone.
-fn write_key(path: &Path, keys: &Keys) -> Result<(), String> {
-    let mut options = std::fs::OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
+#[cfg(unix)]
+fn private_key_file(path: &Path) -> std::io::Result<std::fs::File> {
+    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+    let f = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(path)?;
+    if f.metadata()?.permissions().mode() & 0o077 != 0 {
+        return Err(std::io::Error::other(
+            "cannot restrict the key file to its owner",
+        ));
     }
-    let mut f = options
-        .open(path)
-        .map_err(|e| format!("{}: {e}", path.display()))?;
-    std::io::Write::write_all(
-        &mut f,
-        format!("UPLINK_KEY={}\n", keys.scalar_hex()).as_bytes(),
-    )
-    .map_err(|e| format!("{}: {e}", path.display()))
+    Ok(f)
+}
+
+#[cfg(windows)]
+fn private_key_file(path: &Path) -> std::io::Result<std::fs::File> {
+    use std::os::windows::{ffi::OsStrExt, io::FromRawHandle};
+    use std::ptr::null_mut;
+    use windows_sys::Win32::{
+        Foundation::{LocalFree, GENERIC_WRITE, INVALID_HANDLE_VALUE},
+        Security::{
+            Authorization::{
+                ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
+            },
+            SECURITY_ATTRIBUTES,
+        },
+        Storage::FileSystem::{
+            CreateFileW, GetVolumeInformationByHandleW, CREATE_NEW, FILE_ATTRIBUTE_NORMAL,
+        },
+        System::SystemServices::FILE_PERSISTENT_ACLS,
+    };
+    let mut name: Vec<u16> = path.as_os_str().encode_wide().collect();
+    if name.contains(&0) {
+        return Err(std::io::Error::other("invalid key path"));
+    }
+    name.push(0);
+    // Give only the file owner access, with parent ACL inheritance disabled from creation.
+    let acl = windows_sys::core::w!("D:P(A;;FA;;;OW)");
+    let mut descriptor = null_mut();
+    // SAFETY: both strings are NUL terminated. The descriptor lives through CreateFileW
+    // and the only successful handle is transferred to File, which closes it.
+    unsafe {
+        if ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            acl,
+            SDDL_REVISION_1,
+            &mut descriptor,
+            null_mut(),
+        ) == 0
+        {
+            return Err(std::io::Error::last_os_error());
+        }
+        let attrs = SECURITY_ATTRIBUTES {
+            nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
+            lpSecurityDescriptor: descriptor,
+            bInheritHandle: 0,
+        };
+        let h = CreateFileW(
+            name.as_ptr(),
+            GENERIC_WRITE,
+            0,
+            &attrs,
+            CREATE_NEW,
+            FILE_ATTRIBUTE_NORMAL,
+            null_mut(),
+        );
+        let error = std::io::Error::last_os_error();
+        LocalFree(descriptor);
+        if h == INVALID_HANDLE_VALUE {
+            return Err(error);
+        }
+        let f = std::fs::File::from_raw_handle(h);
+        let mut flags = 0;
+        if GetVolumeInformationByHandleW(
+            h,
+            null_mut(),
+            0,
+            null_mut(),
+            null_mut(),
+            &mut flags,
+            null_mut(),
+            0,
+        ) == 0
+            || flags & FILE_PERSISTENT_ACLS == 0
+        {
+            return Err(std::io::Error::other(
+                "cannot confirm support for key file permissions",
+            ));
+        }
+        Ok(f)
+    }
+}
+
+#[cfg(not(any(unix, windows)))]
+fn private_key_file(_: &Path) -> std::io::Result<std::fs::File> {
+    Err(std::io::Error::other(
+        "private key file storage unsupported on this platform",
+    ))
+}
+
+fn write_key(path: &Path, keys: &Keys) -> Result<(), String> {
+    use std::io::Write;
+    private_key_file(path)
+        .and_then(|mut f| {
+            writeln!(f, "UPLINK_KEY={}", keys.scalar_hex())?;
+            f.sync_all()
+        })
+        .map_err(|e| format!("{}: {e}", path.display()))
+}
+
+fn save_new_key(a: &Args, keys: &Keys) -> Result<(), String> {
+    if let Some(path) = &a.key_file {
+        write_key(path, keys)?;
+        println!(
+            "# New key saved in {}. Keep this file private.",
+            path.display()
+        );
+    } else if a.show_key {
+        println!("UPLINK_KEY={}", keys.scalar_hex());
+    } else {
+        return Err(
+            "choose --key-file <new path> to save the key privately, or --show-key to print it"
+                .into(),
+        );
+    }
+    Ok(())
 }
 
 #[tokio::main]
 async fn main() -> ExitCode {
-    let args = match parse(std::env::args().skip(1)) {
+    let args = match configured_args(std::env::args().skip(1), env("UPLINK_ALLOW_V1").as_deref()) {
         Ok(a) => a,
         Err(e) => {
             eprintln!("uplink: {e}\n\n{USAGE}");
@@ -300,16 +438,7 @@ async fn run(a: Args) -> Result<(), String> {
         }
         ["keys"] => {
             let k = Keys::generate();
-            if let Some(path) = &a.key_file {
-                write_key(path, &k)?;
-                println!(
-                    "# A new key, in {}: whoever holds it is this name.",
-                    path.display()
-                );
-            } else {
-                println!("# A new key. Keep UPLINK_KEY secret: whoever holds it is this name.");
-                println!("UPLINK_KEY={}", k.scalar_hex());
-            }
+            save_new_key(&a, &k)?;
             println!("# Its name (id): {}", k.id());
             Ok(())
         }
@@ -391,18 +520,8 @@ fn new_space(a: &Args, name: &str) -> Result<(), String> {
     if let Some(r) = &a.relay {
         space = space.on_relay(r);
     }
-    if let (true, Some(path)) = (made, &a.key_file) {
-        write_key(path, &keys)?;
-        println!(
-            "# {name}: a space owned by a new key, in {}: whoever holds it decides who may write, moderate and ban.",
-            path.display()
-        );
-    } else if made {
-        println!("# {name}: a space owned by a new key. Keep both lines, the key secret.");
-        println!(
-            "# UPLINK_KEY is the owner: whoever holds it decides who may write, moderate and ban."
-        );
-        println!("UPLINK_KEY={}", keys.scalar_hex());
+    if made {
+        save_new_key(a, &keys)?;
     } else {
         println!(
             "# {name}: a space owned by the key you gave ({}).",
@@ -770,6 +889,34 @@ mod tests {
     }
 
     #[test]
+    fn legacy_requires_deliberate_opt_in() {
+        let options = |flag: bool, value: Option<&str>| {
+            let mut config = vec!["tail".to_string()];
+            if flag {
+                config.push("--allow-v1".to_string());
+            }
+            configured_args(config.into_iter(), value).map(|args| args.connect_options().allow_v1)
+        };
+        for value in [
+            None,
+            Some(""),
+            Some("  "),
+            Some("0"),
+            Some(" 0 "),
+            Some("false"),
+            Some("OFF"),
+        ] {
+            assert!(!options(false, value).unwrap());
+            assert!(options(true, value).unwrap());
+        }
+        assert!(options(false, Some("1")).unwrap());
+        assert!(options(false, Some("yes")).is_err());
+        assert!(options(true, Some("invalid")).unwrap());
+        assert!(!args(&["tail"]).connect_options().allow_v1);
+        assert!(args(&["tail", "--allow-v1"]).connect_options().allow_v1);
+    }
+
+    #[test]
     fn a_key_file_holds_a_key_and_a_new_one_is_its_owners_alone() {
         let dir = std::env::temp_dir().join(format!("uplink-cli-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -788,6 +935,24 @@ mod tests {
             assert_eq!(
                 std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
                 0o600
+            );
+        }
+        #[cfg(windows)]
+        {
+            let acl = std::process::Command::new("powershell.exe")
+                .args(["-NoProfile", "-NonInteractive", "-Command", r#"
+                    $ErrorActionPreference = 'Stop'
+                    $acl = Get-Acl -LiteralPath $env:UPLINK_TEST_KEY_PATH
+                    $rules = $acl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier])
+                    if (!$acl.AreAccessRulesProtected -or $rules.Count -ne 1 -or
+                        $rules[0].IdentityReference.Value -ne 'S-1-3-4' -or
+                        $rules[0].AccessControlType -ne 'Allow') { exit 1 }
+                "#])
+                .env("UPLINK_TEST_KEY_PATH", &path)
+                .status().unwrap();
+            assert!(
+                acl.success(),
+                "key file must have an owner-only protected ACL"
             );
         }
         assert_eq!(

@@ -1335,6 +1335,7 @@ dependencies = [
  "serde_json",
  "tokio",
  "uplink-core",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

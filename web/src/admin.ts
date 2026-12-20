@@ -74,7 +74,7 @@ async function open(): Promise<void> {
   go.textContent = 'Opening…';
   try {
     await connect(s, k);
-    $<HTMLInputElement>('key').value = '';
+    clearCreation();
   } catch (err) {
     say('go-err', errorText(err));
   } finally {
@@ -483,19 +483,40 @@ function byId(then: (c: SpaceChat, id: string) => void): void {
   }, 'p-err');
 }
 
+function clearCreation(): void {
+  $<HTMLInputElement>('key').value = '';
+  $('made-key').textContent = '';
+  $('made-link').textContent = '';
+  // The button's callback also retained the generated Keys object.
+  $('made-open').onclick = null;
+  $<HTMLButtonElement>('made-open').disabled = true;
+  $('made-reveal').onclick = null;
+  show('made-reveal', true);
+  show('made-copy', false);
+  show('made', false);
+}
+
 function make(): void {
   const name = $<HTMLInputElement>('new-name').value.trim() || 'Chat';
   const relay = $<HTMLInputElement>('new-relay').value.trim().replace(/^wss?:\/\//, '').replace(/\/.*$/, '');
   const k = Keys.generate();
   let s = Space.create(name, k);
   if (relay) s = s.onRelay(relay);
+  clearCreation();
   $('made-link').textContent = s.link;
-  $('made-key').textContent = k.scalarHex;
+  $('made-reveal').onclick = () => {
+    $('made-key').textContent = k.scalarHex;
+    show('made-reveal', false);
+    show('made-copy', true);
+    $<HTMLButtonElement>('made-open').disabled = false;
+  };
   show('made', true);
   $('made-open').onclick = () => {
     $<HTMLInputElement>('link').value = s.link;
     $<HTMLInputElement>('key').value = k.scalarHex;
     void open();
+    // open() reads both fields before its first await. Confirmation retires the panel even if offline.
+    clearCreation();
   };
 }
 
@@ -533,6 +554,7 @@ function post(): void {
 $('go').addEventListener('click', () => void open());
 for (const id of ['link', 'key', 'hub', 'as']) $(id).addEventListener('keydown', (e) => e.key === 'Enter' && void open());
 $('make').addEventListener('click', make);
+$('made-discard').addEventListener('click', clearCreation);
 $('new-name').addEventListener('keydown', (e) => e.key === 'Enter' && make());
 for (const b of document.querySelectorAll<HTMLButtonElement>('[data-copy]')) b.addEventListener('click', () => void copy(b));
 $('e-mode').addEventListener('change', drawEmbed);
@@ -559,6 +581,7 @@ $('post').addEventListener('keydown', (e) => {
 });
 $('s-close').addEventListener('click', () => {
   close();
+  clearCreation();
   space = null;
   keys = null;
   show('space', false);

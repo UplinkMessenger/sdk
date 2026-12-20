@@ -43,9 +43,9 @@
           <label>Link: put it on your pages</label>
           <div class="copyline"><code id="made-link"></code><button class="btn small" data-copy="made-link">Copy</button></div>
           <label>Owner key: keep it secret</label>
-          <div class="copyline"><code id="made-key"></code><button class="btn small" data-copy="made-key">Copy</button></div>
+          <div class="copyline"><code id="made-key"></code><button id="made-reveal" class="btn small">Reveal owner key</button><button id="made-copy" class="btn small" data-copy="made-key" hidden>Copy</button></div>
           <p class="warn">Keep the key somewhere safe, like a password manager. Nobody can get it back for you, and anyone who has it owns the space.</p>
-          <div class="actions"><button id="made-open" class="btn primary">Open it</button></div>
+          <div class="actions"><button id="made-open" class="btn primary" disabled>I saved the key. Open space</button><button id="made-discard" class="btn">Discard</button></div>
         </div>
       </div>
     </div>

@@ -84,10 +84,16 @@ test('the dashboard makes a space; visitors talk, reply, edit and delete; the ow
   await dash.fill('#new-name', 'Browser test');
   await dash.click('#make');
   const link = await dash.textContent('#made-link');
+  assert.equal(await dash.textContent('#made-key'), '');
+  assert.equal(await dash.isDisabled('#made-open'), true);
+  await dash.click('#made-reveal');
   assert.match((await dash.textContent('#made-key')) ?? '', /^[0-9a-f]{64}$/);
   await dash.fill('#hub', HUB);
   await dash.click('#made-open');
   await dash.waitForSelector('#space:not([hidden])');
+  assert.equal(await dash.textContent('#made-key'), '');
+  assert.equal(await dash.inputValue('#key'), '');
+  assert.equal(await dash.evaluate(() => document.getElementById('made-open').onclick === null), true);
   assert.equal(await dash.textContent('#s-role'), 'Owner');
   assert.match((await dash.textContent('#e-code')) ?? '', /<uplink-chat space="https:\/\/satellite\.im\/join\/#/);
 
@@ -175,6 +181,7 @@ test('the automod: slurs, threats and disguised ones refused, abuse held until t
   await dash.click('#make');
   const link = await dash.textContent('#made-link');
   await dash.fill('#hub', HUB);
+  await dash.click('#made-reveal');
   await dash.click('#made-open');
   await dash.waitForSelector('#space:not([hidden])');
   assert.equal(await dash.inputValue('#a-level'), 'standard');
@@ -325,6 +332,7 @@ test('a feed: leaders post, everyone comments under a post, in its thread', { sk
   await dash.click('#make');
   const link = await dash.textContent('#made-link');
   await dash.fill('#hub', HUB);
+  await dash.click('#made-reveal');
   await dash.click('#made-open');
   await dash.waitForSelector('#space:not([hidden])');
   await dash.selectOption('#e-mode', 'feed');
@@ -381,6 +389,7 @@ test('the lines for a site pin the script; the dashboard runs nothing but its ow
   await dash.fill('#new-name', 'Pinned');
   await dash.click('#make');
   await dash.fill('#hub', HUB);
+  await dash.click('#made-reveal');
   await dash.click('#made-open');
   await dash.waitForSelector('#space:not([hidden])');
   assert.deepEqual(blocked, [], 'nothing of the dashboard itself is blocked');

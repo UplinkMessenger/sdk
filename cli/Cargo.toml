@@ -18,3 +18,6 @@ path = "src/main.rs"
 uplink-core = { path = "../core", version = "0.1.1" }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "signal"] }
 serde_json = { version = "1", features = ["preserve_order"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Security_Authorization", "Win32_Storage_FileSystem", "Win32_System_SystemServices"] }
