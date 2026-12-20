@@ -942,7 +942,8 @@ mod tests {
             let acl = std::process::Command::new("powershell.exe")
                 .args(["-NoProfile", "-NonInteractive", "-Command", r#"
                     $ErrorActionPreference = 'Stop'
-                    $acl = Get-Acl -LiteralPath $env:UPLINK_TEST_KEY_PATH
+                    # Windows PowerShell can inherit a module path for a different PowerShell version.
+                    $acl = [System.IO.File]::GetAccessControl($env:UPLINK_TEST_KEY_PATH)
                     $rules = $acl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier])
                     if (!$acl.AreAccessRulesProtected -or $rules.Count -ne 1 -or
                         $rules[0].IdentityReference.Value -ne 'S-1-3-4' -or
