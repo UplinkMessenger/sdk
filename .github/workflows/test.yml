@@ -1,10 +1,11 @@
 # Every library against the shared vectors, and against each other on a relay of the run's own. Nothing here has a
 # secret or may write to the repository; each action is pinned to a commit.
-name: test
+name: SDK
 
 on:
   push:
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -65,7 +66,7 @@ jobs:
         with:
           go-version-file: go/go.mod
           cache: false
-      - run: test -z "$(gofmt -l .)" && go vet ./... && go test ./...
+      - run: test -z "$(gofmt -l .)" && go vet ./... && go test -count=1 -cover ./...
         working-directory: go
       - name: No known vulnerability the library reaches
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
@@ -120,7 +121,7 @@ jobs:
       - run: cargo build --locked -p uplink-core --example chat && cargo test --workspace --locked
       - run: npm ci --ignore-scripts && npm test
         working-directory: js
-      - run: go test ./...
+      - run: go test -count=1 -cover ./...
         working-directory: go
       - run: dart pub get && dart test
         working-directory: dart
