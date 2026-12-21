@@ -1,7 +1,7 @@
 package uplink
 
 // Against a real relay: UPLINK_TEST_HUB=ws://127.0.0.1:8787/hub go test ./... Skipped without it.
-// A relay of your own for it: dart run bin/relay.dart --port 8787 in github.com/UplinkMessenger/uplink-relay.
+// A relay of your own for it: dart run bin/relay.dart --port 8787 in github.com/UplinkMessenger/relay.
 
 import (
 	"bufio"

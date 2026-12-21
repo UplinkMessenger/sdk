@@ -81,7 +81,7 @@ or leaves it out, or where the hub says it was put out of the room.
 
 ## The relay's admission check (specified, not built here)
 
-The relay is `UplinkMessenger/uplink-relay`, not this repository. `PROTOCOL.md` ("Members-only spaces: the hub") says
+The relay is `UplinkMessenger/relay`, not this repository. `PROTOCOL.md` ("Members-only spaces: the hub") says
 what it must do; in short:
 
 1. A join carrying `mo: {base, owner}` makes the room members-only where `room = sha256("ghost-members|" ‖ base ‖ owner)[0..16]`.
@@ -133,7 +133,7 @@ Run after merging main (nested comments #1, push hints #2) into this branch, and
 - Dart: `dart analyze` clean; `dart test` 79 pass (26 live tests skipped).
 - `web/`: `npm run check`, `npm test` (14 pass) and `npm run build`.
 - The relay-run tests in Rust and Dart were run 15 and 6 times over without a failure.
-- Not run: the live tests against a real relay (no relay here), and the docs' example check (`uplink-docs`).
+- Not run: the live tests against a real relay (no relay here), and the docs' example check (`docs`).
 
 ## API changes to note
 

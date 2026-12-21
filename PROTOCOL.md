@@ -506,7 +506,7 @@ when each joined) and can say packets under epoch 0, which nobody believes unles
 
 ## Members-only spaces: the hub
 
-What the relay (`UplinkMessenger/uplink-relay`) must do so a removed member can't stay in the room. Every rule it
+What the relay (`UplinkMessenger/relay`) must do so a removed member can't stay in the room. Every rule it
 needs is a pure function in each library (`membersRoom`, `MemberList.fromJson`, `replaces`, `membersFrom`, `admits`).
 Until a relay does this, the space still holds: a removed member opens nothing sealed after their removal, but can
 stay in the room, read the list, and say packets nobody takes.

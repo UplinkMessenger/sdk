@@ -320,7 +320,7 @@ The relay is the one the link names, or `--hub` / `UPLINK_HUB`. The space's sign
 - `cargo test`, `cd js && npm test`, `cd go && go test ./...` and `cd dart && dart test`: each library against
   `vectors/core.json`, and `vectors/members.json` for members-only spaces.
 - With a relay of your own (`GHOST_HUB_NAMES=127.0.0.1:8787 dart run bin/relay.dart --port 8787` in
-  [uplink-relay](https://github.com/UplinkMessenger/uplink-relay)) and `UPLINK_TEST_HUB=ws://127.0.0.1:8787/hub`, the
+  [relay](https://github.com/UplinkMessenger/relay)) and `UPLINK_TEST_HUB=ws://127.0.0.1:8787/hub`, the
   live tests run too: two installs talk, a latecomer catches up, a ban holds, and JavaScript, Go and Dart each hear the
   Rust core
   (`cargo build --example chat` first).
@@ -328,7 +328,7 @@ The relay is the one the link names, or `--hub` / `UPLINK_HUB`. The space's sign
   two visitors talk, reply, edit and delete while the owner sets who writes, bans and posts, a card's clicks reach
   the page, and in a feed a leader posts while a newcomer may only comment.
 - The docs' examples: `node sdk/check.mjs <this checkout>` in
-  [uplink-docs](https://github.com/UplinkMessenger/uplink-docs) builds every example the docs show against these
+  [docs](https://github.com/UplinkMessenger/docs) builds every example the docs show against these
   libraries. Run it after changing a public name.
 
 `.github/workflows/test.yml` runs all of it on every push, the live tests on a relay it starts itself.

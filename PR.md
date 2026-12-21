@@ -2,7 +2,7 @@
 
 HelloTrade wants a phone to light up when a leader posts, and when someone replies to you, without the relay (or Apple,
 or Google) learning what was said or, as far as we can, who was replied to. This PR adds that to all four libraries,
-with shared vectors, and writes down what the relay must do. The relay itself is `UplinkMessenger/uplink-relay`, not
+with shared vectors, and writes down what the relay must do. The relay itself is `UplinkMessenger/relay`, not
 this repository: its part is specified, not built.
 
 > The brief pointed at `CLAUDE.md` for Ask 3's write-up; no such file is in the repository or its history, so this
@@ -73,7 +73,7 @@ a deep comment the comment it hangs from; it changes `parentOf` (or the field it
 - `chat.send` and its errors are as they were: "blocked by the automod: …", and a held message's `automod.action` is
   `hold`. A hint that fails to go never fails the send.
 
-## What the relay team builds (`uplink-relay`)
+## What the relay team builds (`relay`)
 
 All of it is in `PROTOCOL.md`, "Push" → "The relay". In short:
 
@@ -101,7 +101,7 @@ All of it is in `PROTOCOL.md`, "Push" → "The relay". In short:
   message, unregistering, unregistering by itself when kicked, and nothing at all to a relay without pushes.
 - Every suite passes as before: `cargo test --workspace`, `npm test` and `tsc` (and the RN example type-checks),
   `go vet` and `go test`, `dart analyze` and `dart test`, and `web/`'s check, tests and build. The live tests against a
-  relay weren't run here: they need `uplink-relay`, which doesn't send pushes yet, so no push frame is sent there.
+  relay weren't run here: they need `relay`, which doesn't send pushes yet, so no push frame is sent there.
 - CI: the push vectors are checked against the Rust output, and the RN example is type-checked.
 
 ## Not done here

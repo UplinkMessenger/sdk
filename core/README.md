@@ -30,7 +30,7 @@ A space's link is also its key: whoever has it can read the space.
 ## More
 
 - [The guide and reference](https://uplinkmessenger.com/docs/sdk/), with every example in each language
-- [What a space's chat believes](https://github.com/UplinkMessenger/uplink-sdk/blob/main/PROTOCOL.md): who may say what,
+- [What a space's chat believes](https://github.com/UplinkMessenger/sdk/blob/main/PROTOCOL.md): who may say what,
   and how it is checked
 - [`uplink-cli`](https://crates.io/crates/uplink-cli), the command line built on this library
 
