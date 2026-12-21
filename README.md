@@ -1,5 +1,7 @@
 [![Uplink Chat SDK · View the latest CI results](https://raw.githubusercontent.com/UplinkMessenger/Uplink/project-status/sdk.svg)](https://uplinkmessenger.com/tests/?repo=sdk)
 
+[![SDK CI](https://uplinkmessenger.com/ci-badges/sdk.svg)](https://github.com/UplinkMessenger/sdk/actions/workflows/test.yml?query=branch%3Amain)
+
 Add chat to a website, build a bot or write your own client in TypeScript, Rust, Go or Dart.
 
 **[SDK docs](https://uplinkmessenger.com/docs/sdk/)  ·  [Install a client](https://uplinkmessenger.com/docs/sdk/install/)  ·  [API reference](https://uplinkmessenger.com/docs/sdk/reference/)**
