@@ -63,3 +63,32 @@ through `parse`, not `JSON.parse`, which can't tell `1.0` from `1`.
 npm test                                             # the shared vectors and the unit tests
 UPLINK_TEST_HUB=ws://127.0.0.1:8787/hub npm test     # and against a relay of your own
 ```
+
+## Register premium usernames from a local script
+
+Use the current SDK source with a matching build of Uplink. The published 0.1.0 client predates this feature. Open Uplink, sign in, unlock the app and enable its local API in Settings → API. Leave network access off. Supply the full local API token to your trusted process as `UPLINK_API_TOKEN`. Keep it out of websites, source files, command history and logs. This token also grants other app API operations.
+
+Run these commands from `js/` after installing the locked dependencies. The first example checks names and quotes a total without reserving anything. The second opens Wallet for review.
+
+```sh
+npm run build
+node examples/register-usernames.mjs maya luna
+node examples/register-usernames.mjs --review maya luna
+```
+
+The [example](examples/register-usernames.mjs) uses the following flow.
+
+```ts
+import { UsernameRegistrations } from '@uplinkmessenger/uplink-sdk';
+
+const client = new UsernameRegistrations(process.env.UPLINK_API_TOKEN!);
+const plan = await client.prepare(['@Maya', 'maya', 'luna']);
+console.log(plan.names, plan.totalWei);  // Deduplicated. Gas is separate.
+const request = await client.register(plan.names);
+const progress = await client.progress(request.ticket);
+console.table(progress.states);
+```
+
+The client connects only to 127.0.0.1. Pass a second argument for a custom port (default 8765). Use 1–32 names per request. The app rejects a list containing a protected or malformed entry. A review opens on the signed-in device. The person chooses the wallet and starts the availability checks, then approves each mint separately for 1 MON plus gas. Connecting the username to a profile requires a second approval. All ordinary eligibility, hold and rate limits apply.
+
+Poll the returned ticket while the review is open. Only `registered` confirms a new mint. `ready` means available to review. A `pending` transaction can still settle after the screen closes. Stop if the request closes or becomes unavailable. Never resubmit automatically. Tickets expire after at most one hour or when a later request replaces them. See [Uplink's integration guide](https://github.com/UplinkMessenger/Uplink/blob/main/docs/plugin-guides/username-marketplace.md#bulk-registration) for the full state list.

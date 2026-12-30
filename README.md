@@ -6,6 +6,8 @@ Add chat to a website, build a bot or write your own client in TypeScript, Rust,
 
 **[SDK docs](https://uplinkmessenger.com/docs/sdk/)  ·  [Install a client](https://uplinkmessenger.com/docs/sdk/install/)  ·  [API reference](https://uplinkmessenger.com/docs/sdk/reference/)**
 
+[Prepare and review premium usernames in bulk](js/README.md#register-premium-usernames-from-a-local-script) with a local TypeScript script and the Uplink Wallet. Requires matching source builds.
+
 ### Add chat to your website
 
 [Create a space](https://satellite.im/app/admin/), then replace `YOUR_SPACE_LINK` with the public link. Anyone with the link can read the room. **Keep the owner key private.**
